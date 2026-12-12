@@ -7,6 +7,7 @@ void main() {
       final raw = NotificationRoutePayload.departureReminder(
         groupId: 1,
         itineraryItemId: '12',
+        recipientUserId: 7,
       ).toJsonString();
 
       final parsed = NotificationRoutePayload.tryParse(raw);
@@ -14,6 +15,7 @@ void main() {
       expect(parsed!.type, NotificationRouteType.departureReminder);
       expect(parsed.groupId, 1);
       expect(parsed.itineraryItemId, '12');
+      expect(parsed.recipientUserId, 7);
       expect(raw.contains('token'), isFalse);
       expect(raw.contains('password'), isFalse);
     });
@@ -27,6 +29,7 @@ void main() {
       expect(annParsed?.type, NotificationRouteType.announcement);
       expect(annParsed?.groupId, 2);
       expect(annParsed?.announcementId, 5);
+      expect(annParsed?.recipientUserId, isNull);
 
       final chatRaw = NotificationRoutePayload.chatMessage(
         groupId: 3,
@@ -42,6 +45,12 @@ void main() {
       expect(NotificationRoutePayload.tryParse(null), isNull);
       expect(NotificationRoutePayload.tryParse(''), isNull);
       expect(NotificationRoutePayload.tryParse('{bad json'), isNull);
+      expect(
+        NotificationRoutePayload.tryParse(
+          '{"type":"announcement","group_id":1,"announcement_id":2,"recipient_user_id":0}',
+        ),
+        isNull,
+      );
       expect(
         NotificationRoutePayload.tryParse(
           '{"type":"announcement","group_id":1}',

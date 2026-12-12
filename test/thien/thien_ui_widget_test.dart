@@ -1078,6 +1078,7 @@ void main() {
                 announcementController: annCtrl,
                 reminderController: remCtrl,
                 availableGroups: groups,
+                currentUserId: 2,
                 pendingNotificationRoute: pending,
                 pendingRouteSeq: seq,
                 onPendingRouteConsumed: () => pending = null,
@@ -1097,11 +1098,29 @@ void main() {
       );
       expect(readCalls, 0);
 
+      setHostState(() {
+        pending = NotificationRoutePayload.announcement(
+          groupId: 1,
+          announcementId: 88,
+          recipientUserId: 3,
+        );
+        seq++;
+      });
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Thông báo này thuộc tài khoản khác trên thiết bị.'),
+        findsOneWidget,
+      );
+      expect(readCalls, 0);
+
       // Gửi route hợp lệ của đoàn 1 (chưa có trong list ban đầu) -> refresh rồi mở chi tiết & markAsRead
       setHostState(() {
         pending = NotificationRoutePayload.announcement(
           groupId: 1,
           announcementId: 88,
+          recipientUserId: 2,
         );
         seq++;
       });

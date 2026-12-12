@@ -22,6 +22,17 @@ return [
     'ws' => [
         'host' => getenv('CMP177_WS_HOST') ?: '0.0.0.0',
         'port' => (int) (getenv('CMP177_WS_PORT') ?: 8081),
+        'limits' => [
+            'header_bytes' => 8192,
+            'frame_bytes' => 16384,
+            'message_bytes' => 16384,
+            'buffer_bytes' => 32768,
+            'clients' => 64,
+            'handshake_seconds' => 5,
+            'idle_seconds' => 90,
+            'frames_per_second' => 5,
+            'burst_frames' => 20,
+        ],
     ],
     'app' => [
         // Chỉ định thời gian chờ xác thực khung đầu tiên trên WebSocket (giây)

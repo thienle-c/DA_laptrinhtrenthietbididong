@@ -1,21 +1,12 @@
 <?php
 declare(strict_types=1);
 
-/**
- * WebSocket Server thuần PHP (RFC 6455) cho phân hệ Thiên (CMP177).
- * Chạy bằng CLI: `php backend/websocket/server.php`
- *
- * Bảo mật & nghiệp vụ:
- * 1. Client phải gửi frame `auth` với Bearer token hợp lệ trong 5 giây đầu.
- * 2. Kiểm tra quyền thành viên active với MySQL khi `join_group` và mỗi lần `send_message`.
- * 3. Lưu MySQL thành công (idempotent theo client_msg_id) trước khi ack & broadcast.
- */
-
 if (PHP_SAPI !== 'cli') {
-    fwrite(STDERR, "WebSocket server chi duoc chay qua PHP CLI.\n");
+    http_response_code(404);
     exit(1);
 }
 
+require_once __DIR__ . '/Protocol.php';
 require_once __DIR__ . '/../core/Database.php';
 require_once __DIR__ . '/../core/AuthMiddleware.php';
 require_once __DIR__ . '/../core/AuthorizationPolicy.php';
@@ -23,12 +14,48 @@ require_once __DIR__ . '/../core/Validation.php';
 require_once __DIR__ . '/../core/ChatRepository.php';
 
 $config = Database::loadConfig();
-$pdo = Database::connect($config);
+$limits = ($config['ws']['limits'] ?? []) + [
+    'header_bytes' => 8192,
+    'frame_bytes' => 16384,
+    'message_bytes' => 16384,
+    'buffer_bytes' => 32768,
+    'clients' => 64,
+    'handshake_seconds' => 5,
+    'auth_seconds' => $config['app']['ws_auth_timeout_seconds'] ?? 5,
+    'idle_seconds' => 90,
+    'frames_per_second' => 5,
+    'burst_frames' => 20,
+];
+foreach ($limits as $value) {
+    if (!is_int($value) || $value < 1) {
+        fwrite(STDERR, "[CMP177-WS] Limits must be positive integers.\n");
+        exit(1);
+    }
+}
+if ($limits['frame_bytes'] > 65535 || $limits['frame_bytes'] < 125
+    || $limits['buffer_bytes'] < max($limits['header_bytes'], $limits['frame_bytes'] + 8)
+) {
+    fwrite(STDERR, "[CMP177-WS] Frame or input buffer configuration is invalid.\n");
+    exit(1);
+}
+
+$lockName = 'cmp177:outbox:' . substr(hash('sha256', $config['db']['name']), 0, 48);
+try {
+    $pdo = Database::connect($config);
+    $pdo->query('SELECT announcement_id FROM announcement_ws_outbox LIMIT 0');
+    $lock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+    $lock->execute([$lockName]);
+    if ((int) $lock->fetchColumn() !== 1) {
+        fwrite(STDERR, "[CMP177-WS] Another WebSocket worker owns this database.\n");
+        exit(1);
+    }
+} catch (PDOException $e) {
+    fwrite(STDERR, "[CMP177-WS] Check MySQL connection and migration 002.\n");
+    exit(1);
+}
 
 $host = $config['ws']['host'] ?? '0.0.0.0';
 $port = (int) ($config['ws']['port'] ?? 8081);
-$authTimeout = (int) ($config['app']['ws_auth_timeout_seconds'] ?? 5);
-
 $server = stream_socket_server("tcp://{$host}:{$port}", $errno, $errstr);
 if ($server === false) {
     fwrite(STDERR, "Khong the mo WebSocket tai {$host}:{$port} - {$errstr} ({$errno})\n");
@@ -37,130 +64,191 @@ if ($server === false) {
 stream_set_blocking($server, false);
 echo "[CMP177-WS] Dang lang nghe tai ws://{$host}:{$port}\n";
 
-/** @var array<int, array<string, mixed>> $clients */
 $clients = [];
-
+$nextPoll = 0.0;
 while (true) {
     $read = [$server];
     foreach ($clients as $client) {
         $read[] = $client['socket'];
     }
-    $write = null;
-    $except = null;
-
-    $changed = @stream_select($read, $write, $except, 1);
-    if ($changed === false) {
+    $write = $except = null;
+    if (@stream_select($read, $write, $except, 0, 250000) === false) {
         continue;
+    }
+
+    $now = wsNow();
+    foreach ($clients as $id => $client) {
+        if ($client['deadline'] > $now) {
+            continue;
+        }
+        if (!$client['handshake']) {
+            @fwrite($client['socket'], WebSocketProtocol::httpError('408 Request Timeout'));
+            wsCloseClient($clients, $id);
+        } else {
+            if ($client['user'] === null) {
+                wsSendJson($client['socket'], ['type' => 'error', 'code' => 'AUTH_TIMEOUT']);
+            }
+            wsCloseClient($clients, $id, 1008);
+        }
     }
 
     if (in_array($server, $read, true)) {
         $conn = @stream_socket_accept($server, 0);
         if ($conn !== false) {
             stream_set_blocking($conn, false);
-            $id = (int) $conn;
-            $clients[$id] = [
-                'id' => $id,
-                'socket' => $conn,
-                'handshake' => false,
-                'buffer' => '',
-                'connected_at' => time(),
-                'token' => null,
-                'user' => null,
-                'groups' => [],
-            ];
-        }
-        $key = array_search($server, $read, true);
-        if ($key !== false) {
-            unset($read[$key]);
+            if (count($clients) >= $limits['clients']) {
+                @fwrite($conn, WebSocketProtocol::httpError('503 Service Unavailable'));
+                fclose($conn);
+            } else {
+                $clients[(int) $conn] = [
+                    'socket' => $conn,
+                    'handshake' => false,
+                    'buffer' => '',
+                    'fragment' => null,
+                    'deadline' => $now + $limits['handshake_seconds'],
+                    'budget' => (float) $limits['burst_frames'],
+                    'budget_at' => $now,
+                    'token' => null,
+                    'user' => null,
+                    'groups' => [],
+                ];
+            }
         }
     }
 
-    foreach ($read as $sock) {
-        $id = (int) $sock;
-        if (!isset($clients[$id])) {
-            continue;
-        }
-        $chunk = @fread($sock, 8192);
-        if ($chunk === false || $chunk === '') {
-            if (@feof($sock) || $chunk === false) {
-                wsCloseClient($clients, $id);
-            }
-            continue;
-        }
-
-        if (!$clients[$id]['handshake']) {
-            $clients[$id]['buffer'] .= $chunk;
-            if (str_contains($clients[$id]['buffer'], "\r\n\r\n")) {
-                if (!wsPerformHandshake($clients[$id])) {
-                    wsCloseClient($clients, $id);
-                }
-            }
-            continue;
-        }
-
-        $clients[$id]['buffer'] .= $chunk;
-        while (($frame = wsDecodeFrame($clients[$id]['buffer'])) !== null) {
-            if ($frame['opcode'] === 0x8) { // Close
-                wsCloseClient($clients, $id);
-                break;
-            }
-            if ($frame['opcode'] === 0x9) { // Ping
-                wsSendRaw($clients[$id]['socket'], wsEncodeFrame($frame['payload'], 0xA));
+    try {
+        foreach ($read as $socket) {
+            if ($socket === $server || !is_resource($socket) || !isset($clients[(int) $socket])) {
                 continue;
             }
-            if ($frame['opcode'] === 0x1) { // Text
-                wsHandleMessage($pdo, $clients, $id, $frame['payload']);
-                if (!isset($clients[$id])) {
-                    break;
-                }
-            }
+            wsRead($pdo, $clients, (int) $socket, $limits);
         }
-    }
-
-    // Ngắt kết nối nếu client chưa xác thực trong thời gian quy định
-    $now = time();
-    foreach ($clients as $id => $client) {
-        if ($client['handshake'] && $client['user'] === null && ($now - $client['connected_at']) > $authTimeout) {
-            wsSendJson($client['socket'], [
-                'type' => 'error',
-                'code' => 'AUTH_TIMEOUT',
-                'message' => 'Hết thời gian xác thực kết nối WebSocket.',
-            ]);
-            wsCloseClient($clients, $id);
+        if ($now >= $nextPoll) {
+            $nextPoll = $now + 0.5;
+            wsPollAnnouncements($pdo, $clients);
         }
+    } catch (PDOException $e) {
+        // A failed database check must not leave clients authorized on stale state.
+        fwrite(STDERR, "[CMP177-WS] Database unavailable. Restart the WebSocket process after recovery.\n");
+        foreach (array_keys($clients) as $id) {
+            wsCloseClient($clients, $id, $clients[$id]['handshake'] ? 1011 : null);
+        }
+        exit(1);
     }
 }
 
-function wsPerformHandshake(array &$client): bool
+function wsNow(): float
 {
-    $raw = $client['buffer'];
-    $headerEnd = strpos($raw, "\r\n\r\n");
-    if ($headerEnd === false) {
-        return false;
+    return hrtime(true) / 1e9;
+}
+
+function wsRead(PDO $pdo, array &$clients, int $id, array $limits): void
+{
+    $client = &$clients[$id];
+    $socket = $client['socket'];
+    $free = $limits['buffer_bytes'] - strlen($client['buffer']);
+    if (!$client['handshake']) {
+        $free = min($free, $limits['header_bytes'] - strlen($client['buffer']));
     }
-    $headers = substr($raw, 0, $headerEnd);
-    $client['buffer'] = substr($raw, $headerEnd + 4);
-
-    if (!preg_match('/Sec-WebSocket-Key:\s*(.+)\r\n/i', $headers, $matches)) {
-        return false;
+    if ($free <= 0) {
+        wsCloseClient($clients, $id, 1009);
+        return;
     }
-    $key = trim($matches[1]);
-    $accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
+    $chunk = @fread($socket, min(4096, $free));
+    if ($chunk === false || ($chunk === '' && feof($socket))) {
+        wsCloseClient($clients, $id);
+        return;
+    }
 
-    $response = "HTTP/1.1 101 Switching Protocols\r\n"
-        . "Upgrade: websocket\r\n"
-        . "Connection: Upgrade\r\n"
-        . "Sec-WebSocket-Accept: {$accept}\r\n\r\n";
+    $client['buffer'] .= $chunk;
+    if (!$client['handshake']) {
+        $end = strpos($client['buffer'], "\r\n\r\n");
+        if ($end === false) {
+            if (strlen($client['buffer']) >= $limits['header_bytes']) {
+                @fwrite($socket, WebSocketProtocol::httpError('431 Request Header Fields Too Large'));
+                wsCloseClient($clients, $id);
+            }
+            return;
+        }
+        $response = WebSocketProtocol::handshake(substr($client['buffer'], 0, $end));
+        if (@fwrite($socket, $response) !== strlen($response) || !str_starts_with($response, 'HTTP/1.1 101 ')) {
+            wsCloseClient($clients, $id);
+            return;
+        }
+        $client['buffer'] = substr($client['buffer'], $end + 4);
+        $client['handshake'] = true;
+        $client['deadline'] = wsNow() + $limits['auth_seconds'];
+    }
 
-    @fwrite($client['socket'], $response);
-    $client['handshake'] = true;
-    return true;
+    try {
+        while (isset($clients[$id]) && ($frame = WebSocketProtocol::decode($client['buffer'], $limits['frame_bytes'])) !== null) {
+            $now = wsNow();
+            $client['budget'] = min(
+                $limits['burst_frames'],
+                $client['budget'] + ($now - $client['budget_at']) * $limits['frames_per_second']
+            );
+            $client['budget_at'] = $now;
+            if ($now >= $client['deadline'] || $client['budget'] < 1) {
+                throw new WebSocketProtocolError('Deadline or rate limit exceeded', 1008);
+            }
+            $client['budget'] -= 1;
+            wsHandleFrame($pdo, $clients, $id, $frame, $limits);
+            if (isset($clients[$id]) && $client['user'] !== null) {
+                $client['deadline'] = wsNow() + $limits['idle_seconds'];
+            }
+        }
+    } catch (WebSocketProtocolError $e) {
+        wsCloseClient($clients, $id, $e->getCode());
+    }
+}
+
+function wsHandleFrame(PDO $pdo, array &$clients, int $id, array $frame, array $limits): void
+{
+    $client = &$clients[$id];
+    $opcode = $frame['opcode'];
+    $payload = $frame['payload'];
+    if ($opcode === 8) {
+        WebSocketProtocol::validateClose($payload);
+        wsWrite($client['socket'], WebSocketProtocol::encode($payload, 8));
+        wsCloseClient($clients, $id);
+        return;
+    }
+    if ($opcode === 9) {
+        wsWrite($client['socket'], WebSocketProtocol::encode($payload, 10));
+        return;
+    }
+    if ($opcode === 10) {
+        return;
+    }
+    if (($opcode === 0) !== ($client['fragment'] !== null)) {
+        throw new WebSocketProtocolError('Unexpected continuation or data frame', 1002);
+    }
+    if ($opcode === 2) {
+        throw new WebSocketProtocolError('Binary messages are unsupported', 1003);
+    }
+    if (strlen($client['fragment'] ?? '') + strlen($payload) > $limits['message_bytes']) {
+        throw new WebSocketProtocolError('Message too large', 1009);
+    }
+    $message = ($client['fragment'] ?? '') . $payload;
+    $client['fragment'] = $frame['fin'] ? null : $message;
+    if ($frame['fin']) {
+        WebSocketProtocol::validateText($message);
+        wsHandleMessage($pdo, $clients, $id, $message);
+    }
+}
+
+function wsGroupId(mixed $value): int
+{
+    if (!is_int($value) && !is_string($value)) {
+        return 0;
+    }
+    return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 }
 
 function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $payload): void
 {
-    $data = json_decode($payload, true);
-    if (!is_array($data) || !isset($data['type'])) {
+    $data = json_decode($payload, true, 16);
+    if (!is_array($data) || !is_string($data['type'] ?? null)) {
         wsSendJson($clients[$clientId]['socket'], [
             'type' => 'error',
             'code' => 'INVALID_PAYLOAD',
@@ -169,13 +257,17 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
         return;
     }
 
-    $type = (string) $data['type'];
+    $type = $data['type'];
     if ($type === 'ping') {
         wsSendJson($clients[$clientId]['socket'], ['type' => 'pong']);
         return;
     }
 
     if ($type === 'auth') {
+        if ($clients[$clientId]['user'] !== null) {
+            wsCloseClient($clients, $clientId, 1008);
+            return;
+        }
         $token = is_string($data['token'] ?? null) ? $data['token'] : '';
         $user = AuthMiddleware::authenticateToken($pdo, $token);
         if ($user === null) {
@@ -184,7 +276,7 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
                 'code' => 'SESSION_EXPIRED',
                 'message' => 'Token hết hạn hoặc không hợp lệ.',
             ]);
-            wsCloseClient($clients, $clientId);
+            wsCloseClient($clients, $clientId, 1008);
             return;
         }
         $clients[$clientId]['token'] = $token;
@@ -214,13 +306,13 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
             'code' => 'SESSION_EXPIRED',
             'message' => 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.',
         ]);
-        wsCloseClient($clients, $clientId);
+        wsCloseClient($clients, $clientId, 1008);
         return;
     }
     $clients[$clientId]['user'] = $user;
 
     if ($type === 'join_group') {
-        $groupId = isset($data['group_id']) ? (int) $data['group_id'] : 0;
+        $groupId = wsGroupId($data['group_id'] ?? null);
         $membership = AuthorizationPolicy::findActiveMembership($pdo, $groupId, $user['id']);
         if ($membership === null) {
             wsSendJson($clients[$clientId]['socket'], [
@@ -240,8 +332,8 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
     }
 
     if ($type === 'send_message') {
-        $groupId = isset($data['group_id']) ? (int) $data['group_id'] : 0;
-        $clientMsgIdRaw = $data['client_msg_id'] ?? null;
+        $groupId = wsGroupId($data['group_id'] ?? null);
+        $clientMsgIdRaw = is_string($data['client_msg_id'] ?? null) ? $data['client_msg_id'] : null;
 
         $membership = AuthorizationPolicy::findActiveMembership($pdo, $groupId, $user['id']);
         if ($membership === null) {
@@ -307,54 +399,31 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
         return;
     }
 
-    if ($type === 'announcement_created') {
-        $groupId = isset($data['group_id']) ? (int) $data['group_id'] : 0;
-        $announcementId = isset($data['announcement_id']) ? (int) $data['announcement_id'] : 0;
-        $membership = AuthorizationPolicy::findActiveMembership($pdo, $groupId, $user['id']);
-        if ($membership === null || !AuthorizationPolicy::canPostAnnouncement($membership)) {
-            wsSendJson($clients[$clientId]['socket'], [
-                'type' => 'error',
-                'code' => 'FORBIDDEN_POST_ANNOUNCEMENT',
-                'message' => 'Không có quyền phát thông báo mới cho đoàn.',
-            ]);
-            return;
-        }
+    wsSendJson($clients[$clientId]['socket'], [
+        'type' => 'error',
+        'code' => 'UNSUPPORTED_EVENT',
+        'message' => 'Loại sự kiện WebSocket không được hỗ trợ.',
+    ]);
+}
 
-        $stmt = $pdo->prepare(
-            'SELECT ga.id, ga.group_id, tg.name AS group_name, ga.author_id,
-                    u.full_name AS author_name, ga.title, ga.body,
-                    ga.related_itinerary_item_id,
-                    DATE_FORMAT(ga.created_at_utc, "%Y-%m-%dT%H:%i:%sZ") AS created_at
-             FROM group_announcements ga
-             INNER JOIN tour_groups tg ON tg.id = ga.group_id
-             INNER JOIN users u ON u.id = ga.author_id
-             WHERE ga.id = :id AND ga.group_id = :group_id
-             LIMIT 1'
-        );
-        $stmt->execute([':id' => $announcementId, ':group_id' => $groupId]);
-        $row = $stmt->fetch();
-        if ($row) {
-            wsBroadcastToGroup($pdo, $clients, $groupId, [
-                'type' => 'announcement_new',
-                'group_id' => $groupId,
-                'announcement' => [
-                    'id' => (int) $row['id'],
-                    'group_id' => (int) $row['group_id'],
-                    'group_name' => (string) $row['group_name'],
-                    'author_id' => (int) $row['author_id'],
-                    'author_name' => (string) $row['author_name'],
-                    'title' => (string) $row['title'],
-                    'body' => (string) $row['body'],
-                    'category' => 'general',
-                    'related_itinerary_id' => $row['related_itinerary_item_id'] !== null
-                        ? (string) $row['related_itinerary_item_id']
-                        : null,
-                    'created_at' => (string) $row['created_at'],
-                    'is_read' => false,
-                    'read_at' => null,
-                ],
-            ]);
-        }
+function wsPollAnnouncements(PDO $pdo, array &$clients): void
+{
+    $events = $pdo->query(
+        'SELECT q.announcement_id, a.group_id
+         FROM announcement_ws_outbox q
+         INNER JOIN group_announcements a ON a.id = q.announcement_id
+         ORDER BY q.announcement_id LIMIT 32'
+    )->fetchAll();
+    $delete = $pdo->prepare('DELETE FROM announcement_ws_outbox WHERE announcement_id = ?');
+    foreach ($events as $event) {
+        $groupId = (int) $event['group_id'];
+        $announcementId = (int) $event['announcement_id'];
+        wsBroadcastToGroup($pdo, $clients, $groupId, [
+            'type' => 'announcement_new',
+            'group_id' => $groupId,
+            'announcement' => ['id' => $announcementId],
+        ]);
+        $delete->execute([$announcementId]);
     }
 }
 
@@ -364,9 +433,13 @@ function wsBroadcastToGroup(PDO $pdo, array &$clients, int $groupId, array $payl
         if ($client['user'] === null || empty($client['groups'][$groupId])) {
             continue;
         }
-        // Kiểm tra lại quyền thành viên trước khi đẩy tin realtime
-        $stillMember = AuthorizationPolicy::findActiveMembership($pdo, $groupId, (int) $client['user']['id']);
-        if ($stillMember === null) {
+        $user = AuthMiddleware::authenticateToken($pdo, $client['token']);
+        if ($user === null || $user['id'] !== $client['user']['id']) {
+            wsSendJson($client['socket'], ['type' => 'error', 'code' => 'SESSION_EXPIRED']);
+            wsCloseClient($clients, $id, 1008);
+            continue;
+        }
+        if (AuthorizationPolicy::findActiveMembership($pdo, $groupId, $user['id']) === null) {
             unset($clients[$id]['groups'][$groupId]);
             continue;
         }
@@ -378,81 +451,24 @@ function wsSendJson($socket, array $payload): void
 {
     $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($json !== false) {
-        wsSendRaw($socket, wsEncodeFrame($json, 0x1));
+        wsWrite($socket, WebSocketProtocol::encode($json));
     }
 }
 
-function wsSendRaw($socket, string $frame): void
+function wsWrite($socket, string $frame): void
 {
-    @fwrite($socket, $frame);
+    if (@fwrite($socket, $frame) !== strlen($frame)) {
+        // Fail a slow connection rather than retaining an unbounded output queue.
+        @stream_socket_shutdown($socket, STREAM_SHUT_RDWR);
+    }
 }
 
-function wsCloseClient(array &$clients, int $id): void
+function wsCloseClient(array &$clients, int $id, ?int $code = null): void
 {
-    if (isset($clients[$id])) {
-        @fclose($clients[$id]['socket']);
-        unset($clients[$id]);
+    $socket = $clients[$id]['socket'];
+    if ($code !== null) {
+        wsWrite($socket, WebSocketProtocol::encode(pack('n', $code), 8));
     }
+    fclose($socket);
+    unset($clients[$id]);
 }
-
-function wsEncodeFrame(string $payload, int $opcode = 0x1): string
-{
-    $firstByte = 0x80 | ($opcode & 0x0F);
-    $len = strlen($payload);
-    if ($len <= 125) {
-        return chr($firstByte) . chr($len) . $payload;
-    }
-    if ($len <= 65535) {
-        return chr($firstByte) . chr(126) . pack('n', $len) . $payload;
-    }
-    return chr($firstByte) . chr(127) . pack('J', $len) . $payload;
-}
-
-function wsDecodeFrame(string &$buffer): ?array
-{
-    $len = strlen($buffer);
-    if ($len < 2) {
-        return null;
-    }
-    $firstByte = ord($buffer[0]);
-    $secondByte = ord($buffer[1]);
-    $opcode = $firstByte & 0x0F;
-    $masked = ($secondByte & 0x80) !== 0;
-    $payloadLen = $secondByte & 0x7F;
-    $offset = 2;
-
-    if ($payloadLen === 126) {
-        if ($len < 4) {
-            return null;
-        }
-        $payloadLen = unpack('n', substr($buffer, 2, 2))[1];
-        $offset = 4;
-    } elseif ($payloadLen === 127) {
-        if ($len < 10) {
-            return null;
-        }
-        $payloadLen = unpack('J', substr($buffer, 2, 8))[1];
-        $offset = 10;
-    }
-
-    $maskLen = $masked ? 4 : 0;
-    if ($len < $offset + $maskLen + $payloadLen) {
-        return null;
-    }
-
-    $maskKey = $masked ? substr($buffer, $offset, 4) : '';
-    $offset += $maskLen;
-    $payload = substr($buffer, $offset, $payloadLen);
-    $buffer = substr($buffer, $offset + $payloadLen);
-
-    if ($masked) {
-        $unmasked = '';
-        for ($i = 0; $i < $payloadLen; $i++) {
-            $unmasked .= $payload[$i] ^ $maskKey[$i % 4];
-        }
-        $payload = $unmasked;
-    }
-
-    return ['opcode' => $opcode, 'payload' => $payload];
-}
-

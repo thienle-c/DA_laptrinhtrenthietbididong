@@ -48,6 +48,9 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
   static const String _initialToken = String.fromEnvironment(
     'CMP177_TEST_TOKEN',
   );
+  static const _testReminderId = 99001;
+  static const _testScheduledReminderId = 99002;
+  static const _testAnnouncementId = 99003;
 
   final FlutterLocalNotificationGateway _notificationGateway =
       FlutterLocalNotificationGateway();
@@ -72,14 +75,17 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
     );
     final launchPayload = await _notificationGateway
         .getLaunchNotificationPayload();
-    if (launchPayload != null) {
+    if (mounted && launchPayload != null) {
       final parsed = NotificationRoutePayload.tryParse(launchPayload);
       if (parsed != null) {
         debugPrint(
           '[CMP177-NOTIF] launch_payload type=${parsed.type.wireValue} group_id=${parsed.groupId} ann=${parsed.announcementId} it=${parsed.itineraryItemId}',
         );
-        _pendingRoute = parsed;
-        _pendingRouteSeq++;
+        // Android can deliver the same launch via both plugin entry points.
+        if (_pendingRoute == null) {
+          _pendingRoute = parsed;
+          _pendingRouteSeq++;
+        }
       }
     }
 
@@ -102,6 +108,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
   void _handleNotificationTapPayload(String? rawPayload) {
     final parsed = NotificationRoutePayload.tryParse(rawPayload);
     if (parsed == null || !mounted) return;
+    if (_pendingRoute?.toJsonString() == parsed.toJsonString()) return;
     debugPrint(
       '[CMP177-NOTIF] tap_payload type=${parsed.type.wireValue} group_id=${parsed.groupId} ann=${parsed.announcementId} it=${parsed.itineraryItemId}',
     );
@@ -232,6 +239,13 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
     final currentUserId = _scope?.session.userId;
     if (currentUserId != null) {
       await _clearUserReminders(currentUserId);
+      for (final id in [
+        _testReminderId,
+        _testScheduledReminderId,
+        _testAnnouncementId,
+      ]) {
+        await _notificationGateway.cancelReminder(id);
+      }
     }
     await _disposeCurrentScope();
     _authProvider.setSession(null);
@@ -239,6 +253,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
       setState(() {
         _scope = null;
         _loginError = null;
+        _pendingRoute = null;
       });
     }
   }
@@ -272,10 +287,11 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
     final payload = NotificationRoutePayload.departureReminder(
       groupId: groupId,
       itineraryItemId: itineraryId,
+      recipientUserId: scope.session.userId,
     ).toJsonString();
 
     await _notificationGateway.showImmediateNotification(
-      notificationId: 99001,
+      notificationId: _testReminderId,
       title: 'Kiểm thử bấm nhắc khởi hành',
       body: firstRecord != null
           ? '${firstRecord.title} (${firstRecord.groupName})'
@@ -295,11 +311,13 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
     final payload = NotificationRoutePayload.departureReminder(
       groupId: groupId,
       itineraryItemId: itineraryId,
+      recipientUserId: scope.session.userId,
     ).toJsonString();
 
-    final targetUtc = DateTime.now().toUtc().add(const Duration(seconds: 15));
+    final scheduledUtc = DateTime.now().toUtc();
+    final targetUtc = scheduledUtc.add(const Duration(seconds: 15));
     final res = await _notificationGateway.scheduleDepartureReminder(
-      notificationId: 99002,
+      notificationId: _testScheduledReminderId,
       title: 'Nhắc lịch thử nghiệm (+15s)',
       body: firstRecord != null
           ? '${firstRecord.title} • Kiểm thử hẹn giờ thực tế'
@@ -308,7 +326,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
       payload: payload,
     );
     debugPrint(
-      '[CMP177-NOTIF] scheduled_15s success=${res.success} denied=${res.permissionDenied} err=${res.errorMessage}',
+      '[CMP177-NOTIF] scheduled_15s start=${scheduledUtc.toIso8601String()} target=${targetUtc.toIso8601String()} success=${res.success} denied=${res.permissionDenied} err=${res.errorMessage}',
     );
   }
 
@@ -322,10 +340,11 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
     final payload = NotificationRoutePayload.announcement(
       groupId: groupId,
       announcementId: ann.id,
+      recipientUserId: scope.session.userId,
     ).toJsonString();
 
     await _notificationGateway.showImmediateNotification(
-      notificationId: 99003,
+      notificationId: _testAnnouncementId,
       title: 'Thông báo đoàn: ${ann.title}',
       body: ann.body,
       payload: payload,
@@ -365,6 +384,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
               availableGroups: scope.groups,
               isIntegrationTestMode: true,
               currentUserLabel: scope.userRoleLabel,
+              currentUserId: scope.session.userId,
               onLogoutOrSwitchAccount: _logoutOrSwitchAccount,
               onSendTestReminderNotification: _sendTestReminderNotification,
               onScheduleShortTestReminder: _scheduleShortTestReminder,

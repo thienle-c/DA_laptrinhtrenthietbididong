@@ -22,6 +22,7 @@ class ThienHubScreen extends StatefulWidget {
     this.isDevMockMode = false,
     this.isIntegrationTestMode = false,
     this.currentUserLabel,
+    this.currentUserId,
     this.onLogoutOrSwitchAccount,
     this.onSendTestReminderNotification,
     this.onScheduleShortTestReminder,
@@ -38,6 +39,7 @@ class ThienHubScreen extends StatefulWidget {
   final bool isDevMockMode;
   final bool isIntegrationTestMode;
   final String? currentUserLabel;
+  final int? currentUserId;
   final VoidCallback? onLogoutOrSwitchAccount;
   final VoidCallback? onSendTestReminderNotification;
   final VoidCallback? onScheduleShortTestReminder;
@@ -76,19 +78,25 @@ class _ThienHubScreenState extends State<ThienHubScreen> {
 
   void _applyPendingRoute(NotificationRoutePayload? route) {
     if (route == null) return;
-    final hasGroupAccess = widget.availableGroups.any(
-      (g) => g.isActiveMember && g.groupId == route.groupId,
-    );
+    final routeSeq = widget.pendingRouteSeq;
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
+      if (!mounted || routeSeq != widget.pendingRouteSeq) return;
       widget.onPendingRouteConsumed?.call();
 
-      if (!hasGroupAccess) {
+      final wrongRecipient =
+          route.recipientUserId != null &&
+          route.recipientUserId != widget.currentUserId;
+      if (wrongRecipient ||
+          !widget.availableGroups.any(
+            (g) => g.isActiveMember && g.groupId == route.groupId,
+          )) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Tài khoản hiện tại không còn quyền truy cập đoàn của thông báo này.',
+              wrongRecipient
+                  ? 'Thông báo này thuộc tài khoản khác trên thiết bị.'
+                  : 'Tài khoản hiện tại không còn quyền truy cập đoàn của thông báo này.',
             ),
           ),
         );
@@ -99,7 +107,7 @@ class _ThienHubScreenState extends State<ThienHubScreen> {
         case NotificationRouteType.announcement:
           // Tải lại từ máy chủ trước khi mở chi tiết để đảm bảo dữ liệu thật mới nhất
           await widget.announcementController.refresh();
-          if (!mounted) return;
+          if (!mounted || routeSeq != widget.pendingRouteSeq) return;
           setState(() {
             _tabIndex = 1;
             _pendingAnnouncementId = route.announcementId;

@@ -78,17 +78,16 @@ class AnnouncementController extends ChangeNotifier {
     _eventSub = repository.realtimeEvents.listen((event) {
       if (event.type == 'announcement_new') {
         final raw = event.payload['announcement'];
-        final eventGroupId = (event.payload['group_id'] as num?)?.toInt();
-        if (filterGroupId != null &&
-            eventGroupId != null &&
-            eventGroupId != filterGroupId) {
+        final eventGroupId = event.payload['group_id'];
+        final incomingId = raw is Map<String, dynamic> ? raw['id'] : null;
+        if (eventGroupId is! int ||
+            incomingId is! int ||
+            incomingId <= 0 ||
+            (filterGroupId != null && eventGroupId != filterGroupId)) {
           return;
         }
-        final incomingId = raw is Map<String, dynamic>
-            ? (raw['id'] as num?)?.toInt()
-            : null;
         // Đồng bộ lại từ REST API để xác thực dữ liệu và quyền từ MySQL
-        _syncFromIncomingEvent(expectedId: incomingId);
+        unawaited(_syncFromIncomingEvent(eventGroupId, incomingId));
       }
     });
 
@@ -218,13 +217,12 @@ class AnnouncementController extends ChangeNotifier {
     }
   }
 
-  Future<void> _syncFromIncomingEvent({int? expectedId}) async {
+  Future<void> _syncFromIncomingEvent(int groupId, int announcementId) async {
     await refresh();
-    if (_state != AnnouncementScreenState.ready || _items.isEmpty) return;
-
-    final target = expectedId != null
-        ? _items.where((a) => a.id == expectedId).firstOrNull
-        : _items.firstOrNull;
+    if (_disposed || _state != AnnouncementScreenState.ready) return;
+    final target = _items
+        .where((a) => a.id == announcementId && a.groupId == groupId)
+        .firstOrNull;
     if (target == null) return;
     if (target.id == _currentlyViewingAnnouncementId) return;
     if (_notifiedIncomingIds.add(target.id)) {

@@ -133,6 +133,7 @@ try {
         $insertSql = 'INSERT INTO group_announcements
                       (group_id, author_id, title, body, related_itinerary_item_id, created_at_utc)
                       VALUES (:group_id, :author_id, :title, :body, :related_itinerary_item_id, UTC_TIMESTAMP())';
+        $pdo->beginTransaction();
         $stmt = $pdo->prepare($insertSql);
         $stmt->execute([
             ':group_id' => $groupId,
@@ -143,6 +144,8 @@ try {
         ]);
 
         $newId = (int) $pdo->lastInsertId();
+        $enqueue = $pdo->prepare('INSERT INTO announcement_ws_outbox (announcement_id) VALUES (?)');
+        $enqueue->execute([$newId]);
         $fetchSql = 'SELECT ga.id, ga.group_id, tg.name AS group_name, ga.author_id,
                             u.full_name AS author_name, ga.title, ga.body,
                             ga.related_itinerary_item_id,
@@ -155,6 +158,7 @@ try {
         $fetchStmt = $pdo->prepare($fetchSql);
         $fetchStmt->execute([':id' => $newId]);
         $row = $fetchStmt->fetch();
+        $pdo->commit();
 
         Response::ok([
             'announcement' => [
@@ -178,6 +182,9 @@ try {
 
     Response::error(405, 'METHOD_NOT_ALLOWED', 'Phương thức HTTP không được hỗ trợ.');
 } catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     error_log('[announcements/index] ' . $e->getMessage());
     Response::error(500, 'SERVER_ERROR', 'Lỗi máy chủ khi xử lý thông báo đoàn.');
 }

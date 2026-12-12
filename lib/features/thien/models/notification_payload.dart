@@ -25,38 +25,45 @@ class NotificationRoutePayload {
     this.announcementId,
     this.itineraryItemId,
     this.messageId,
+    this.recipientUserId,
   });
 
   factory NotificationRoutePayload.departureReminder({
     required int groupId,
     required String itineraryItemId,
+    int? recipientUserId,
   }) {
     return NotificationRoutePayload(
       type: NotificationRouteType.departureReminder,
       groupId: groupId,
       itineraryItemId: itineraryItemId,
+      recipientUserId: recipientUserId,
     );
   }
 
   factory NotificationRoutePayload.announcement({
     required int groupId,
     required int announcementId,
+    int? recipientUserId,
   }) {
     return NotificationRoutePayload(
       type: NotificationRouteType.announcement,
       groupId: groupId,
       announcementId: announcementId,
+      recipientUserId: recipientUserId,
     );
   }
 
   factory NotificationRoutePayload.chatMessage({
     required int groupId,
     int? messageId,
+    int? recipientUserId,
   }) {
     return NotificationRoutePayload(
       type: NotificationRouteType.chatMessage,
       groupId: groupId,
       messageId: messageId,
+      recipientUserId: recipientUserId,
     );
   }
 
@@ -65,6 +72,7 @@ class NotificationRoutePayload {
   final int? announcementId;
   final String? itineraryItemId;
   final int? messageId;
+  final int? recipientUserId;
 
   String toJsonString() {
     final map = <String, Object>{
@@ -74,6 +82,7 @@ class NotificationRoutePayload {
       if (itineraryItemId != null && itineraryItemId!.isNotEmpty)
         'itinerary_item_id': itineraryItemId!,
       'message_id': ?messageId,
+      'recipient_user_id': ?recipientUserId,
     };
     return jsonEncode(map);
   }
@@ -86,6 +95,11 @@ class NotificationRoutePayload {
       final type = NotificationRouteType.fromWire(decoded['type'] as String?);
       final groupId = (decoded['group_id'] as num?)?.toInt();
       if (type == null || groupId == null || groupId <= 0) return null;
+      final recipient = decoded['recipient_user_id'];
+      if (recipient != null && (recipient is! int || recipient <= 0)) {
+        return null;
+      }
+      final recipientUserId = recipient as int?;
 
       switch (type) {
         case NotificationRouteType.departureReminder:
@@ -95,6 +109,7 @@ class NotificationRoutePayload {
           return NotificationRoutePayload.departureReminder(
             groupId: groupId,
             itineraryItemId: itId,
+            recipientUserId: recipientUserId,
           );
         case NotificationRouteType.announcement:
           final annId = (decoded['announcement_id'] as num?)?.toInt();
@@ -102,12 +117,14 @@ class NotificationRoutePayload {
           return NotificationRoutePayload.announcement(
             groupId: groupId,
             announcementId: annId,
+            recipientUserId: recipientUserId,
           );
         case NotificationRouteType.chatMessage:
           final msgId = (decoded['message_id'] as num?)?.toInt();
           return NotificationRoutePayload.chatMessage(
             groupId: groupId,
             messageId: msgId,
+            recipientUserId: recipientUserId,
           );
       }
     } catch (_) {

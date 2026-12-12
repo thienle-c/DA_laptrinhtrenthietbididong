@@ -304,6 +304,7 @@ class ReminderRepository {
     final payload = NotificationRoutePayload.departureReminder(
       groupId: record.groupId,
       itineraryItemId: record.itineraryItemId,
+      recipientUserId: record.userId,
     ).toJsonString();
 
     return notificationGateway.scheduleDepartureReminder(

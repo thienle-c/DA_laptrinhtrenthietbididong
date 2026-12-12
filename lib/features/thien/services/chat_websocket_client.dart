@@ -87,6 +87,7 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
     }
 
     await _closeSocketOnly();
+    if (_manualDisconnect || _accessToken != token) return;
     _setState(
       isReconnect
           ? WsConnectionState.reconnecting
@@ -97,6 +98,7 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
       final channel = _channelFactory(Uri.parse(wsUrl));
       _channel = channel;
       await channel.ready;
+      if (_manualDisconnect || _channel != channel) return;
 
       _subscription = channel.stream.listen(
         _handleRawMessage,
@@ -112,9 +114,6 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
 
       // Gửi khung xác thực ngay khi mở kết nối
       _sendRawJson({'type': 'auth', 'token': token});
-      _reconnectAttempt = 0;
-      _setState(WsConnectionState.connected);
-
       _pingTimer?.cancel();
       _pingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
         if (_state == WsConnectionState.connected) {
@@ -132,14 +131,35 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return;
       final type = decoded['type'] as String? ?? '';
-      if (type == 'auth_ok' && _activeGroupId != null) {
-        _sendRawJson({'type': 'join_group', 'group_id': _activeGroupId});
+      if (type == 'auth_ok') {
+        if (_activeGroupId == null) {
+          _markConnected();
+        } else {
+          _sendRawJson({'type': 'join_group', 'group_id': _activeGroupId});
+        }
+      } else if (type == 'joined_group' &&
+          decoded['group_id'] == _activeGroupId) {
+        _markConnected();
       }
       if (!_eventController.isClosed) {
         _eventController.add(WsIncomingEvent(type: type, payload: decoded));
       }
+      if (type == 'error' &&
+          (decoded['code'] == 'SESSION_EXPIRED' ||
+              (decoded['code'] == 'FORBIDDEN_GROUP' &&
+                  decoded['group_id'] == _activeGroupId &&
+                  _state != WsConnectionState.connected))) {
+        unawaited(disconnect());
+      }
     } catch (_) {
       // Bỏ qua khung JSON lỗi định dạng
+    }
+  }
+
+  void _markConnected() {
+    if (_state != WsConnectionState.connected) {
+      _reconnectAttempt = 0;
+      _setState(WsConnectionState.connected);
     }
   }
 
@@ -194,10 +214,12 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
 
   Future<void> _closeSocketOnly() async {
     _pingTimer?.cancel();
-    await _subscription?.cancel();
+    final subscription = _subscription;
+    final channel = _channel;
     _subscription = null;
-    await _channel?.sink.close();
     _channel = null;
+    await subscription?.cancel();
+    await channel?.sink.close();
   }
 
   @override
