@@ -106,18 +106,21 @@ class _DepartureRemindersScreenState extends State<DepartureRemindersScreen> {
                       ? '$syncLabel (Đang xem bản lưu cục bộ — không thể biết lịch đã đổi/hủy trên máy chủ khi chưa có mạng).'
                       : '$syncLabel • Nhắc cục bộ trên thiết bị hoạt động cả khi ngoại tuyến đối với lịch đã đồng bộ.',
                   color: ctrl.fromOfflineCache
-                      ? ThienTheme.warning
-                      : ThienTheme.primary,
+                      ? ThienTheme.resolve(context, ThienTheme.warning)
+                      : ThienTheme.resolve(context, ThienTheme.primary),
                 ),
                 if (ctrl.permissionDenied)
-                  const ThienConnectionBanner(
+                  ThienConnectionBanner(
                     label: 'Thiết bị chưa cấp quyền thông báo. Bạn có thể cấp quyền trong Cài đặt ứng dụng nếu muốn nhận chuông nhắc.',
-                    color: ThienTheme.danger,
+                    color: ThienTheme.resolve(context, ThienTheme.danger),
                   ),
                 if (ctrl.statusMessage != null && !ctrl.permissionDenied)
                   ThienConnectionBanner(
                     label: ctrl.statusMessage!,
-                    color: ThienTheme.textSecondary,
+                    color: ThienTheme.resolve(
+                      context,
+                      ThienTheme.textSecondary,
+                    ),
                   ),
                 Expanded(
                   child: ThienResponsiveContainer(child: _buildBody(ctrl)),
@@ -140,7 +143,10 @@ class _DepartureRemindersScreenState extends State<DepartureRemindersScreen> {
     }
 
     final records = ctrl.records
-        .where((record) => widget.groupId == null || record.groupId == widget.groupId)
+        .where(
+          (record) =>
+              widget.groupId == null || record.groupId == widget.groupId,
+        )
         .toList();
     final highlighted = records.indexWhere(
       (record) => record.itineraryItemId == widget.highlightedItineraryItemId,
@@ -219,28 +225,32 @@ class _ReminderCard extends StatelessWidget {
     final Color statusColor;
     if (record.isCancelled) {
       statusText = 'Lịch đã hủy — nhắc đã được tắt';
-      statusColor = ThienTheme.danger;
+      statusColor = ThienTheme.resolve(context, ThienTheme.danger);
     } else if (isPast) {
       statusText = 'Đã qua giờ khởi hành';
-      statusColor = ThienTheme.textSecondary;
+      statusColor = ThienTheme.resolve(context, ThienTheme.textSecondary);
     } else if (record.enabled && record.lastScheduledAtUtc != null) {
       statusText = 'Đã đặt nhắc cục bộ lúc $triggerStr';
-      statusColor = ThienTheme.success;
+      statusColor = ThienTheme.resolve(context, ThienTheme.success);
     } else if (record.enabled) {
       statusText = 'Chưa đăng ký được với hệ thống thiết bị';
-      statusColor = ThienTheme.warning;
+      statusColor = ThienTheme.resolve(context, ThienTheme.warning);
     } else {
       statusText = 'Đang tắt nhắc';
-      statusColor = ThienTheme.textSecondary;
+      statusColor = ThienTheme.resolve(context, ThienTheme.textSecondary);
     }
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isHighlighted ? ThienTheme.unreadTint : ThienTheme.card,
+        color: isHighlighted
+            ? ThienTheme.resolve(context, ThienTheme.unreadTint)
+            : ThienTheme.resolve(context, ThienTheme.card),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isHighlighted ? ThienTheme.primary : ThienTheme.border,
+          color: isHighlighted
+              ? ThienTheme.resolve(context, ThienTheme.primary)
+              : ThienTheme.resolve(context, ThienTheme.border),
           width: isHighlighted ? 1.5 : 1,
         ),
       ),
@@ -256,7 +266,7 @@ class _ReminderCard extends StatelessWidget {
                     Text(
                       record.groupName,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: ThienTheme.primary,
+                        color: ThienTheme.resolve(context, ThienTheme.primary),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -264,7 +274,10 @@ class _ReminderCard extends StatelessWidget {
                     Text(
                       record.title,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: ThienTheme.textPrimary,
+                        color: ThienTheme.resolve(
+                          context,
+                          ThienTheme.textPrimary,
+                        ),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -283,8 +296,9 @@ class _ReminderCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             'Khởi hành: $departureStr',
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(color: ThienTheme.textPrimary),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: ThienTheme.resolve(context, ThienTheme.textPrimary),
+            ),
           ),
           if (record.meetingPoint != null &&
               record.meetingPoint!.trim().isNotEmpty)
@@ -292,8 +306,9 @@ class _ReminderCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 'Điểm hẹn: ${record.meetingPoint}',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: ThienTheme.textSecondary),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: ThienTheme.resolve(context, ThienTheme.textSecondary),
+                ),
               ),
             ),
           const SizedBox(height: 8),
@@ -304,8 +319,9 @@ class _ReminderCard extends StatelessWidget {
             children: [
               Text(
                 'Nhắc trước:',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: ThienTheme.textSecondary),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: ThienTheme.resolve(context, ThienTheme.textSecondary),
+                ),
               ),
               DropdownButton<int>(
                 value:

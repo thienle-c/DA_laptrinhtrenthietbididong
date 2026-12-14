@@ -105,6 +105,60 @@ Future<void> main(List<String> args) async {
   }
 
   try {
+    const itineraryPath = '/itineraries/index.php';
+    final itineraryIds = (credentials['itinerary_item_ids'] as List)
+        .cast<int>();
+    for (final role in ['leader', 'member']) {
+      final page = await request(role, '$itineraryPath?group_id=$group');
+      final items = (page.payload['data']['items'] as List);
+      check(
+        page.status == 200 &&
+            items.isNotEmpty &&
+            items.every(
+              (item) =>
+                  item['group_id'] == group &&
+                  (item['starts_at_utc'] as String).endsWith('Z'),
+            ) &&
+            (page.payload['data']['server_time_utc'] as String).endsWith('Z'),
+        '$role itinerary group and UTC contract',
+      );
+    }
+    for (final role in ['outsider', 'bookedonly']) {
+      check(
+        (await request(role, '$itineraryPath?group_id=$group')).status == 403,
+        '$role itinerary group restriction',
+      );
+    }
+    final listGroups = await request('bookedonly', itineraryPath);
+    check(
+      listGroups.status == 200 &&
+          (listGroups.payload['data']['groups'] as List).isEmpty,
+      'booking-only itinerary discovery contains no groups',
+    );
+    check(
+      (await request('invalid', itineraryPath)).status == 401,
+      'invalid itinerary token rejected',
+    );
+    const detailPath = '/itineraries/detail.php';
+    final detail = await request(
+      'member',
+      '$detailPath?group_id=$group&itinerary_item_id=${itineraryIds.first}',
+    );
+    check(
+      detail.status == 200 &&
+          detail.payload['data']['item']['itinerary_item_id'] ==
+              itineraryIds.first,
+      'scoped itinerary detail',
+    );
+    check(
+      (await request(
+            'member',
+            '$detailPath?group_id=$group&itinerary_item_id=${itineraryIds.last}',
+          )).status ==
+          404,
+      'other-group item is absent in an authorized group',
+    );
+
     final boundedRequest = await http.getUrl(
       Uri.parse('http://127.0.0.1:8081/'),
     );

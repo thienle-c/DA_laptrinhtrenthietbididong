@@ -18,13 +18,11 @@ class AnnouncementRepository {
     int? groupId,
     int limit = 30,
     int offset = 0,
-    int? announcementId,
   }) async {
     final query = <String, String>{
       'limit': limit.toString(),
       'offset': offset.toString(),
       if (groupId != null) 'group_id': groupId.toString(),
-      if (announcementId != null) 'announcement_id': announcementId.toString(),
     };
 
     final data = await httpClient.getJson(
@@ -42,6 +40,24 @@ class AnnouncementRepository {
       items: items,
       canPost: (data['can_post'] as bool?) ?? false,
     );
+  }
+
+  Future<GroupAnnouncement?> fetchNotificationTarget(
+    int groupId,
+    int id,
+  ) async {
+    final result = await httpClient.getJson(
+      '/announcements/index.php',
+      queryParameters: {
+        'group_id': groupId.toString(),
+        'announcement_id': id.toString(),
+      },
+    );
+    return (result['items'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(GroupAnnouncement.fromJson)
+        .where((item) => item.id == id && item.groupId == groupId)
+        .firstOrNull;
   }
 
   Future<GroupAnnouncement> createAnnouncement({

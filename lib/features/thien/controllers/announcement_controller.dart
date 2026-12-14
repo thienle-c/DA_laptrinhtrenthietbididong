@@ -169,15 +169,6 @@ class AnnouncementController extends ChangeNotifier {
     }
   }
 
-  Future<GroupAnnouncement?> fetchNotificationTarget(int id) async {
-    if (filterGroupId == null) return null;
-    final result = await repository.fetchAnnouncements(
-      groupId: filterGroupId,
-      announcementId: id,
-    );
-    return result.items.where((item) => item.id == id && item.groupId == filterGroupId).firstOrNull;
-  }
-
   Future<String?> createAnnouncement({
     required int groupId,
     required String title,

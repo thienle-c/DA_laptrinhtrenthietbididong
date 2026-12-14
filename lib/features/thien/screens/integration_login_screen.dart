@@ -112,10 +112,16 @@ class _IntegrationLoginScreenState extends State<IntegrationLoginScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: ThienTheme.primary.withValues(alpha: 0.08),
+                    color: ThienTheme.resolve(
+                      context,
+                      ThienTheme.primary,
+                    ).withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: ThienTheme.primary.withValues(alpha: 0.28),
+                      color: ThienTheme.resolve(
+                        context,
+                        ThienTheme.primary,
+                      ).withValues(alpha: 0.28),
                     ),
                   ),
                   child: Column(
@@ -124,7 +130,10 @@ class _IntegrationLoginScreenState extends State<IntegrationLoginScreen> {
                       Text(
                         'Chế độ tích hợp kiểm thử (Thiên)',
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: ThienTheme.primary,
+                          color: ThienTheme.resolve(
+                            context,
+                            ThienTheme.primary,
+                          ),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -132,7 +141,10 @@ class _IntegrationLoginScreenState extends State<IntegrationLoginScreen> {
                       Text(
                         'Màn hình này chỉ dùng Bearer token từ dữ liệu seed để kiểm thử với PHP/MySQL/WebSocket thật; không thay thế đăng nhập chính thức của Tâm.',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: ThienTheme.textPrimary,
+                          color: ThienTheme.resolve(
+                            context,
+                            ThienTheme.textPrimary,
+                          ),
                           height: 1.4,
                         ),
                       ),
@@ -141,9 +153,9 @@ class _IntegrationLoginScreenState extends State<IntegrationLoginScreen> {
                 ),
                 if (widget.hasPendingNotification) ...[
                   const SizedBox(height: 12),
-                  const ThienConnectionBanner(
+                  ThienConnectionBanner(
                     label: 'Bạn vừa mở ứng dụng từ một thông báo. Hãy xác thực phiên để mở đúng nội dung.',
-                    color: ThienTheme.primary,
+                    color: ThienTheme.resolve(context, ThienTheme.primary),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -195,16 +207,22 @@ class _IntegrationLoginScreenState extends State<IntegrationLoginScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: ThienTheme.danger.withValues(alpha: 0.08),
+                      color: ThienTheme.resolve(
+                        context,
+                        ThienTheme.danger,
+                      ).withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: ThienTheme.danger.withValues(alpha: 0.3),
+                        color: ThienTheme.resolve(
+                          context,
+                          ThienTheme.danger,
+                        ).withValues(alpha: 0.3),
                       ),
                     ),
                     child: Text(
                       _errorText!,
-                      style: const TextStyle(
-                        color: ThienTheme.danger,
+                      style: TextStyle(
+                        color: ThienTheme.resolve(context, ThienTheme.danger),
                         fontSize: 13,
                       ),
                     ),
@@ -216,7 +234,10 @@ class _IntegrationLoginScreenState extends State<IntegrationLoginScreen> {
                   child: FilledButton(
                     onPressed: _submitting ? null : _submit,
                     style: FilledButton.styleFrom(
-                      backgroundColor: ThienTheme.primary,
+                      backgroundColor: ThienTheme.resolve(
+                        context,
+                        ThienTheme.primary,
+                      ),
                     ),
                     child: _submitting
                         ? const Row(

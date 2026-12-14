@@ -7,15 +7,13 @@ import '../models/itinerary.dart';
 
 /// One transaction replaces a roster and its server timestamp together.
 class ItineraryLocalDb {
-  ItineraryLocalDb({DatabaseFactory? factory, String? databasePath})
-    : _factory = factory,
-      _file = databasePath;
+  ItineraryLocalDb({this.factory, String? databasePath}) : _file = databasePath;
 
-  final DatabaseFactory? _factory;
+  final DatabaseFactory? factory;
   final String? _file;
   Future<Database>? _opening;
   Future<Database> get _database =>
-      _opening ??= _open(_factory ?? databaseFactory, _file);
+      _opening ??= _open(factory ?? databaseFactory, _file);
   static const _metadata = 'itinerary_sync_metadata';
   static const _items = 'cached_itinerary_items';
 
@@ -52,17 +50,28 @@ class ItineraryLocalDb {
     final db = await _database;
     return db.transaction((tx) async {
       final args = [account.server, account.userId, groupId];
-      final meta = await tx.query(_metadata, where: _groupWhere, whereArgs: args);
+      final meta = await tx.query(
+        _metadata,
+        where: _groupWhere,
+        whereArgs: args,
+      );
       if (meta.isEmpty) return null;
       final rows = await tx.query(
-        _items, where: _groupWhere, whereArgs: args, orderBy: 'position',
+        _items,
+        where: _groupWhere,
+        whereArgs: args,
+        orderBy: 'position',
       );
       return ItinerarySnapshot(
         groupId: groupId,
         groupName: meta.single['group_name'] as String,
-        items: rows.map((row) => ItineraryItem.fromJson(
-          jsonDecode(row['payload'] as String) as Map<String, dynamic>,
-        )).toList(growable: false),
+        items: rows
+            .map(
+              (row) => ItineraryItem.fromJson(
+                jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+              ),
+            )
+            .toList(growable: false),
         serverTimeUtc: DateTime.parse(meta.single['last_synced_at'] as String),
       );
     });
@@ -71,25 +80,39 @@ class ItineraryLocalDb {
   Future<Map<int, String>> groups(ItineraryAccount account) async {
     final db = await _database;
     final rows = await db.query(
-      _metadata, where: _accountWhere, whereArgs: [account.server, account.userId],
+      _metadata,
+      where: _accountWhere,
+      whereArgs: [account.server, account.userId],
       orderBy: 'group_name, group_id',
     );
-    return {for (final row in rows) row['group_id'] as int: row['group_name'] as String};
+    return {
+      for (final row in rows)
+        row['group_id'] as int: row['group_name'] as String,
+    };
   }
 
   Future<void> write(
-    ItineraryAccount account, ItinerarySnapshot snapshot, {required bool download}
-  ) async {
+    ItineraryAccount account,
+    ItinerarySnapshot snapshot, {
+    required bool download,
+  }) async {
     final db = await _database;
     await db.transaction((tx) async {
       final key = {
-        'server': account.server, 'user_id': account.userId, 'group_id': snapshot.groupId,
+        'server': account.server,
+        'user_id': account.userId,
+        'group_id': snapshot.groupId,
       };
       final args = key.values.toList();
-      final old = await tx.query(_metadata, where: _groupWhere, whereArgs: args);
+      final old = await tx.query(
+        _metadata,
+        where: _groupWhere,
+        whereArgs: args,
+      );
       if ((!download && old.isEmpty) ||
-          (old.isNotEmpty && DateTime.parse(old.single['last_synced_at'] as String)
-              .isAfter(snapshot.serverTimeUtc))) {
+          (old.isNotEmpty &&
+              DateTime.parse(old.single['last_synced_at'] as String)
+                  .isAfter(snapshot.serverTimeUtc))) {
         return;
       }
       await tx.delete(_metadata, where: _groupWhere, whereArgs: args);
@@ -104,7 +127,10 @@ class ItineraryLocalDb {
           throw const FormatException('Itinerary item group mismatch');
         }
         batch.insert(_items, {
-          ...key, 'item_id': item.id, 'position': index, 'payload': jsonEncode(item.toJson()),
+          ...key,
+          'item_id': item.id,
+          'position': index,
+          'payload': jsonEncode(item.toJson()),
         });
       }
       await batch.commit(noResult: true);
@@ -116,7 +142,7 @@ class ItineraryLocalDb {
     await db.delete(
       _metadata,
       where: groupId == null ? _accountWhere : _groupWhere,
-      whereArgs: [account.server, account.userId, if (groupId != null) groupId],
+      whereArgs: [account.server, account.userId, ?groupId],
     );
   }
 

@@ -149,16 +149,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             child: Column(
               children: [
                 if (ctrl.connectionState == WsConnectionState.reconnecting)
-                  const ThienConnectionBanner(
+                  ThienConnectionBanner(
                     label: 'Mất kết nối thời gian thực, đang thử nối lại. Không thể gửi tin khi ngoại tuyến.',
-                    color: ThienTheme.warning,
+                    color: ThienTheme.resolve(context, ThienTheme.warning),
                   )
                 else if (ctrl.connectionState ==
                         WsConnectionState.disconnected &&
                     ctrl.screenState == ChatScreenState.ready)
-                  const ThienConnectionBanner(
+                  ThienConnectionBanner(
                     label: 'Chưa kết nối kênh chat thời gian thực.',
-                    color: ThienTheme.textSecondary,
+                    color: ThienTheme.resolve(
+                      context,
+                      ThienTheme.textSecondary,
+                    ),
                   ),
                 Expanded(
                   child: ThienResponsiveContainer(
@@ -300,9 +303,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final canType = ctrl.screenState == ChatScreenState.ready;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      decoration: const BoxDecoration(
-        color: ThienTheme.card,
-        border: Border(top: BorderSide(color: ThienTheme.border)),
+      decoration: BoxDecoration(
+        color: ThienTheme.resolve(context, ThienTheme.card),
+        border: Border(
+          top: BorderSide(
+            color: ThienTheme.resolve(context, ThienTheme.border),
+          ),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -338,7 +345,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               tooltip: 'Gửi tin nhắn',
               onPressed: canType ? _handleSend : null,
               style: IconButton.styleFrom(
-                backgroundColor: ThienTheme.primary,
+                backgroundColor: ThienTheme.resolve(
+                  context,
+                  ThienTheme.primary,
+                ),
                 foregroundColor: Colors.white,
               ),
               icon: const Icon(Icons.send),
@@ -364,19 +374,19 @@ class _ConnectionStatusText extends StatelessWidget {
     final (String text, Color color) = switch (state) {
       WsConnectionState.connected => (
         'Đã kết nối thời gian thực',
-        ThienTheme.success,
+        ThienTheme.resolve(context, ThienTheme.success),
       ),
       WsConnectionState.connecting => (
         'Đang kết nối...',
-        ThienTheme.textSecondary,
+        ThienTheme.resolve(context, ThienTheme.textSecondary),
       ),
       WsConnectionState.reconnecting => (
         'Đang kết nối lại...',
-        ThienTheme.warning,
+        ThienTheme.resolve(context, ThienTheme.warning),
       ),
       WsConnectionState.disconnected => (
         'Ngoại tuyến',
-        ThienTheme.textSecondary,
+        ThienTheme.resolve(context, ThienTheme.textSecondary),
       ),
     };
 
@@ -416,13 +426,17 @@ class _DateSeparator extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: ThienTheme.border.withValues(alpha: 0.45),
+            color: ThienTheme.resolve(
+              context,
+              ThienTheme.border,
+            ).withValues(alpha: 0.45),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             label,
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: ThienTheme.textSecondary),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: ThienTheme.resolve(context, ThienTheme.textSecondary),
+            ),
           ),
         ),
       ),
@@ -445,11 +459,15 @@ class _MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final timeLabel = DateFormat('HH:mm')
         .format(message.createdAtUtc.toLocal());
-    final bgColor = isOwn ? ThienTheme.ownBubble : ThienTheme.otherBubble;
-    final fgColor = isOwn ? Colors.white : ThienTheme.textPrimary;
+    final bgColor = isOwn
+        ? ThienTheme.ownBubble
+        : ThienTheme.resolve(context, ThienTheme.otherBubble);
+    final fgColor = isOwn
+        ? Colors.white
+        : ThienTheme.resolve(context, ThienTheme.textPrimary);
     final subColor = isOwn
         ? Colors.white.withValues(alpha: 0.85)
-        : ThienTheme.textSecondary;
+        : ThienTheme.resolve(context, ThienTheme.textSecondary);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -464,7 +482,7 @@ class _MessageBubble extends StatelessWidget {
               child: Text(
                 message.senderName,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: ThienTheme.textSecondary,
+                  color: ThienTheme.resolve(context, ThienTheme.textSecondary),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -478,7 +496,11 @@ class _MessageBubble extends StatelessWidget {
               decoration: BoxDecoration(
                 color: bgColor,
                 borderRadius: BorderRadius.circular(12),
-                border: isOwn ? null : Border.all(color: ThienTheme.border),
+                border: isOwn
+                    ? null
+                    : Border.all(
+                        color: ThienTheme.resolve(context, ThienTheme.border),
+                      ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -531,9 +553,9 @@ class _MessageBubble extends StatelessWidget {
                 children: [
                   Text(
                     message.errorMessage ?? 'Không gửi được tin nhắn.',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: ThienTheme.danger,
+                      color: ThienTheme.resolve(context, ThienTheme.danger),
                     ),
                   ),
                   SizedBox(
@@ -543,7 +565,10 @@ class _MessageBubble extends StatelessWidget {
                       icon: const Icon(Icons.refresh, size: 18),
                       label: const Text('Thử lại'),
                       style: TextButton.styleFrom(
-                        foregroundColor: ThienTheme.danger,
+                        foregroundColor: ThienTheme.resolve(
+                          context,
+                          ThienTheme.danger,
+                        ),
                       ),
                     ),
                   ),

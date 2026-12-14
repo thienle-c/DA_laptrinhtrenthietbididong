@@ -43,7 +43,7 @@ try {
                         AND gm.status = 'active'
                      INNER JOIN tour_groups tg ON tg.id = ii.group_id
                      ORDER BY ii.starts_at_utc ASC, ii.id ASC";
-    $itStmt = $pdo->prepare($itStmtSql = $itinerarySql);
+    $itStmt = $pdo->prepare($itinerarySql);
     $itStmt->execute([':user_id' => $user['id']]);
     $itineraryItems = array_map(static function (array $row): array {
         return [
