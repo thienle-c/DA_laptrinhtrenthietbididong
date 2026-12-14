@@ -18,6 +18,7 @@ import '../features/thien/services/chat_websocket_client.dart';
 import '../features/thien/services/local_notification_gateway.dart';
 import '../features/thien/services/thien_api_exception.dart';
 import '../features/thien/services/thien_http_client.dart';
+import '../features/map/screens/personal_map_screen.dart';
 import '../features/viet/repositories/itinerary_repository.dart';
 import '../features/viet/screens/itinerary_screen.dart';
 import '../ui_preview/widgets/preview_widgets.dart' show InfoCard, SectionHeading;
@@ -286,7 +287,17 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
                     onTap: () => setState(() { _setGroup(group.groupId); _tab = 1; })),
                 if (_groups.isEmpty) const InfoCard(title: 'Chưa được xếp vào đoàn'),
                 const InfoCard(title: 'Quản lý đoàn và điểm danh', subtitle: 'Chờ tích hợp từ Thuận'),
-                const InfoCard(title: 'Bản đồ và chia sẻ vị trí', subtitle: 'Chờ tích hợp từ Thiện'),
+                InfoCard(
+                  title: 'Bản đồ và vị trí cá nhân',
+                  subtitle: 'Xem bản đồ OpenStreetMap và định vị GPS',
+                  icon: Icons.map_outlined,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          PersonalMapScreen(groupName: group?.groupName),
+                    ),
+                  ),
+                ),
               ]),
               if (group == null)
                 const Center(child: Text('Chưa được xếp vào đoàn'))
