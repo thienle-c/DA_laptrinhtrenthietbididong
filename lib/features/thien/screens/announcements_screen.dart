@@ -19,6 +19,7 @@ class AnnouncementsScreen extends StatefulWidget {
     this.isDevMockMode = false,
     this.pendingOpenAnnouncementId,
     this.onPendingAnnouncementHandled,
+    this.verifyPendingAnnouncement = false,
   });
 
   final AnnouncementController controller;
@@ -29,6 +30,7 @@ class AnnouncementsScreen extends StatefulWidget {
   final bool isDevMockMode;
   final int? pendingOpenAnnouncementId;
   final VoidCallback? onPendingAnnouncementHandled;
+  final bool verifyPendingAnnouncement;
 
   @override
   State<AnnouncementsScreen> createState() => _AnnouncementsScreenState();
@@ -45,6 +47,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         widget.controller.initialize();
+        _tryOpenPendingAnnouncement();
       }
     });
   }
@@ -76,18 +79,30 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     if (targetId == null || _detailOpen || _lastOpenedPendingId == targetId) {
       return;
     }
-    if (widget.controller.state != AnnouncementScreenState.ready) {
+    if (!widget.verifyPendingAnnouncement &&
+        widget.controller.state != AnnouncementScreenState.ready) {
       return;
     }
     final match = widget.controller.items
         .where((a) => a.id == targetId)
         .firstOrNull;
     _lastOpenedPendingId = targetId;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      final controller = widget.controller;
+      GroupAnnouncement? target = match;
+      if (widget.verifyPendingAnnouncement) {
+        try {
+          target = await controller.fetchNotificationTarget(targetId);
+        } catch (_) {
+          target = null;
+        }
+      }
+      if (!mounted || controller != widget.controller ||
+          widget.pendingOpenAnnouncementId != targetId) return;
       widget.onPendingAnnouncementHandled?.call();
-      if (match != null) {
-        _openDetail(match);
+      if (target != null) {
+        _openDetail(target);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

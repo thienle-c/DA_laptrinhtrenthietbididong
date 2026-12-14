@@ -17,6 +17,16 @@ try {
         $groupId = isset($_GET['group_id']) && $_GET['group_id'] !== '' ? (int) $_GET['group_id'] : null;
         $limit = max(1, min(100, isset($_GET['limit']) ? (int) $_GET['limit'] : 30));
         $offset = max(0, isset($_GET['offset']) ? (int) $_GET['offset'] : 0);
+        $announcementId = null;
+        if (array_key_exists('announcement_id', $_GET)) {
+            $announcementId = filter_var($_GET['announcement_id'], FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1],
+            ]);
+            if ($announcementId === false || $groupId === null) {
+                Response::error(400, 'INVALID_ANNOUNCEMENT', 'Cần mã thông báo và mã đoàn hợp lệ.');
+            }
+            $offset = 0;
+        }
 
         $canPost = false;
         if ($groupId !== null) {
@@ -39,6 +49,7 @@ try {
         }
 
         $groupFilter = $groupId !== null ? 'AND ga.group_id = :group_id' : '';
+        $idFilter = $announcementId !== null ? 'AND ga.id = :announcement_id' : '';
         $sql = "SELECT ga.id, ga.group_id, tg.name AS group_name, ga.author_id,
                        u.full_name AS author_name, ga.title, ga.body, ga.category,
                        ga.related_itinerary_item_id,
@@ -55,7 +66,7 @@ try {
                 LEFT JOIN announcement_reads ar
                     ON ar.announcement_id = ga.id
                    AND ar.user_id = :read_user_id
-                WHERE 1=1 {$groupFilter}
+                WHERE 1=1 {$groupFilter} {$idFilter}
                 ORDER BY ga.created_at_utc DESC, ga.id DESC
                 LIMIT :lim OFFSET :off";
 
@@ -64,6 +75,9 @@ try {
         $stmt->bindValue(':read_user_id', $user['id'], PDO::PARAM_INT);
         if ($groupId !== null) {
             $stmt->bindValue(':group_id', $groupId, PDO::PARAM_INT);
+        }
+        if ($announcementId !== null) {
+            $stmt->bindValue(':announcement_id', $announcementId, PDO::PARAM_INT);
         }
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
         $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
@@ -88,6 +102,9 @@ try {
             ];
         }, $stmt->fetchAll());
 
+        if ($announcementId !== null && $items === []) {
+            Response::error(404, 'ANNOUNCEMENT_NOT_FOUND', 'Không tìm thấy thông báo trong đoàn.');
+        }
         Response::ok([
             'items' => $items,
             'can_post' => $canPost,

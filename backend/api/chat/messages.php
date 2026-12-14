@@ -21,6 +21,17 @@ try {
         }
 
         $membership = AuthorizationPolicy::requireActiveMember($pdo, $groupId, $user['id']);
+        if (array_key_exists('message_id', $_GET)) {
+            $messageId = filter_var($_GET['message_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($messageId === false) {
+                Response::error(400, 'INVALID_MESSAGE', 'Mã tin nhắn không hợp lệ.');
+            }
+            $message = ChatRepository::findById($pdo, $messageId);
+            if ($message === null || $message['group_id'] !== $groupId) {
+                Response::error(404, 'MESSAGE_NOT_FOUND', 'Không tìm thấy tin nhắn trong đoàn.');
+            }
+            Response::ok(['message' => $message]);
+        }
         $beforeId = isset($_GET['before_id']) && $_GET['before_id'] !== '' ? (int) $_GET['before_id'] : null;
         $afterId = isset($_GET['after_id']) && $_GET['after_id'] !== '' ? (int) $_GET['after_id'] : null;
         $limit = isset($_GET['limit']) ? (int) $_GET['limit'] : 30;

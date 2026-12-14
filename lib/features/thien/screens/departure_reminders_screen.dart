@@ -11,6 +11,7 @@ class DepartureRemindersScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.highlightedItineraryItemId,
+    this.groupId,
     this.onSendTestNotification,
     this.onScheduleShortTestReminder,
     this.onSendTestAnnouncementNotification,
@@ -18,6 +19,7 @@ class DepartureRemindersScreen extends StatefulWidget {
 
   final DepartureReminderController controller;
   final String? highlightedItineraryItemId;
+  final int? groupId;
   final VoidCallback? onSendTestNotification;
   final VoidCallback? onScheduleShortTestReminder;
   final VoidCallback? onSendTestAnnouncementNotification;
@@ -137,11 +139,18 @@ class _DepartureRemindersScreenState extends State<DepartureRemindersScreen> {
       );
     }
 
-    if (ctrl.loading && ctrl.records.isEmpty) {
+    final records = ctrl.records
+        .where((record) => widget.groupId == null || record.groupId == widget.groupId)
+        .toList();
+    final highlighted = records.indexWhere(
+      (record) => record.itineraryItemId == widget.highlightedItineraryItemId,
+    );
+    if (highlighted > 0) records.insert(0, records.removeAt(highlighted));
+    if (ctrl.loading && records.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (ctrl.records.isEmpty) {
+    if (records.isEmpty) {
       return ThienStateView(
         icon: Icons.event_available_outlined,
         title: 'Chưa có lịch khởi hành',
@@ -155,10 +164,10 @@ class _DepartureRemindersScreenState extends State<DepartureRemindersScreen> {
       onRefresh: () => ctrl.initializeAndSync(),
       child: ListView.separated(
         padding: const EdgeInsets.all(12),
-        itemCount: ctrl.records.length,
+        itemCount: records.length,
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
-          final record = ctrl.records[index];
+          final record = records[index];
           return _ReminderCard(
             record: record,
             isHighlighted:

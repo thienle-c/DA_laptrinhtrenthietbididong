@@ -24,7 +24,7 @@ final class AuthMiddleware
     /**
      * Trả về thông tin user nếu token hợp lệ, ngược lại trả null.
      *
-     * @return array{id:int, full_name:string, role:string}|null
+     * @return array{id:int, full_name:string, role:string, expires_at_utc:string}|null
      */
     public static function authenticateToken(PDO $pdo, string $plainToken): ?array
     {
@@ -34,7 +34,8 @@ final class AuthMiddleware
         }
 
         $tokenHash = hash('sha256', $plainToken);
-        $sql = "SELECT u.id, u.full_name, u.system_role AS role
+        $sql = "SELECT u.id, u.full_name, u.system_role AS role,
+                       DATE_FORMAT(ut.expires_at_utc, '%Y-%m-%dT%H:%i:%sZ') AS expires_at_utc
                 FROM user_tokens ut
                 INNER JOIN users u ON u.id = ut.user_id
                 WHERE ut.token_hash = :token_hash
@@ -55,13 +56,14 @@ final class AuthMiddleware
             'id' => (int) $row['id'],
             'full_name' => (string) $row['full_name'],
             'role' => (string) $row['role'],
+            'expires_at_utc' => (string) $row['expires_at_utc'],
         ];
     }
 
     /**
      * Dùng cho REST API: tự động trả 401 nếu thiếu hoặc hết hạn token.
      *
-     * @return array{id:int, full_name:string, role:string}
+     * @return array{id:int, full_name:string, role:string, expires_at_utc:string}
      */
     public static function requireUser(PDO $pdo): array
     {

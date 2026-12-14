@@ -147,11 +147,12 @@ class AnnouncementController extends ChangeNotifier {
   }
 
   Future<void> markAsRead(int announcementId) async {
-    final idx = _items.indexWhere((a) => a.id == announcementId);
-    if (idx == -1 || _items[idx].isRead) return;
+    if (_items.any((item) => item.id == announcementId && item.isRead)) return;
 
     try {
       final readAt = await repository.markAsRead(announcementId);
+      final idx = _items.indexWhere((a) => a.id == announcementId);
+      if (idx == -1) return;
       _items[idx] = _items[idx].copyWith(
         isRead: true,
         readAtUtc: readAt ?? DateTime.now().toUtc(),
@@ -166,6 +167,15 @@ class AnnouncementController extends ChangeNotifier {
     } catch (_) {
       // Giữ nguyên trạng thái chưa đọc nếu đồng bộ máy chủ thất bại
     }
+  }
+
+  Future<GroupAnnouncement?> fetchNotificationTarget(int id) async {
+    if (filterGroupId == null) return null;
+    final result = await repository.fetchAnnouncements(
+      groupId: filterGroupId,
+      announcementId: id,
+    );
+    return result.items.where((item) => item.id == id && item.groupId == filterGroupId).firstOrNull;
   }
 
   Future<String?> createAnnouncement({

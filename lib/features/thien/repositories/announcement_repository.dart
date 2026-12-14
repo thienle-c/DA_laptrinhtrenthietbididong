@@ -18,11 +18,13 @@ class AnnouncementRepository {
     int? groupId,
     int limit = 30,
     int offset = 0,
+    int? announcementId,
   }) async {
     final query = <String, String>{
       'limit': limit.toString(),
       'offset': offset.toString(),
       if (groupId != null) 'group_id': groupId.toString(),
+      if (announcementId != null) 'announcement_id': announcementId.toString(),
     };
 
     final data = await httpClient.getJson(
