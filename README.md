@@ -51,31 +51,28 @@ flutter devices
 ### MySQL
 
 1. Bật MySQL từ Laragon và kiểm tra `127.0.0.1:3306`. Dùng terminal Laragon hoặc đường dẫn đầy đủ tới `php.exe` và `mysql.exe` nếu chưa có trong PATH.
-2. Khởi tạo database **mới và trống** bằng [schema 15 bảng](backend/database/schema/00_cmp177_full_schema.sql). Tệp tự tạo và chọn `cmp177_tour_manager`. Các migration `000` và `001` thuộc luồng tích hợp cũ, không chạy chồng lên schema đầy đủ. Backup và đối chiếu schema trước khi đổi trên cơ sở dữ liệu đang dùng chung.
-3. Áp dụng [migration 002](backend/database/migrations/002_announcement_ws_outbox.sql) sau khi đã có `group_announcements` và trước khi chạy API/WS mới. Trên database hiện hữu chỉ áp dụng riêng migration này khi nhóm đã thống nhất. Migration thêm một bảng có khóa ngoại, giữ 15 bảng nghiệp vụ và chỉ xếp hàng các thông báo mới tạo qua REST.
+2. Với database **mới và trống**, dùng [schema 16 bảng, 24 khóa ngoại](backend/database/schema/00_cmp177_full_schema.sql). Tệp tự tạo và chọn `cmp177_tour_manager`. Bỏ qua migration 002 và 003 khi cài từ schema này. Các tệp 000 và 001 nằm trong [legacy/reference](backend/database/legacy/reference/) để tra cứu.
+3. Với database dùng chung hiện hữu, xác nhận quyền nâng cấp, sao lưu ngoài Git và thử khôi phục trên bản sao. Chạy [002](backend/database/migrations/002_announcement_ws_outbox.sql) nếu thiếu outbox, rồi chạy [003](backend/database/migrations/003_announcement_category.sql) một lần nếu thiếu cột category. Đối với cấu trúc khác, đối chiếu riêng trước khi nâng cấp. [Quy trình database](backend/database/SCHEMA_README.md)
 4. Sao chép `backend/config/config.example.php` thành `backend/config/config.php` và đặt thông tin MySQL. REST và WebSocket cần dùng cùng database. Khi dùng cấu hình mẫu trực tiếp, có thể đặt `CMP177_DB_HOST`, `CMP177_DB_PORT`, `CMP177_DB_NAME`, `CMP177_DB_USER` và `CMP177_DB_PASS`.
 
 ```powershell
 # Chỉ dùng trên database mới
 mysql -h 127.0.0.1 -P 3306 -u root -p -e "SOURCE backend/database/schema/00_cmp177_full_schema.sql"
-# Chọn đúng database đã có group_announcements
-mysql -h 127.0.0.1 -P 3306 -u root -p -D cmp177_tour_manager -e "SOURCE backend/database/migrations/002_announcement_ws_outbox.sql"
 ```
 
-Có thể chạy cùng hai tệp trên bằng HeidiSQL. Trong SQL console của database đích, kiểm tra số bảng và khóa ngoại.
+Có thể chạy schema bằng HeidiSQL. Trong SQL console của database đích, kiểm tra số bảng, khóa ngoại và cột phân loại.
 
 ```sql
 SELECT VERSION(), DATABASE();
 SHOW TABLES;
 SELECT COUNT(*) FROM information_schema.TABLES
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE';
-SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
-FROM information_schema.KEY_COLUMN_USAGE
-WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL;
-SHOW CREATE TABLE announcement_ws_outbox;
+SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+WHERE CONSTRAINT_SCHEMA = DATABASE();
+SHOW COLUMNS FROM group_announcements LIKE 'category';
 ```
 
-Cài mới có 15 bảng trước migration 002 và 16 bảng sau migration. Seed là dữ liệu kiểm thử tùy chọn, chỉ chạy trên database thử nghiệm trống. Xem [quan hệ bảng](backend/database/SCHEMA_README.md).
+Để chạy QA, sao chép schema ra ngoài repo và thay tên database ở cả `CREATE DATABASE` và `USE` bằng một tên mới dạng `cmp177_ws_test_<8 ký tự hex>`. Cấu hình REST và WebSocket cùng trỏ tới database QA đó. Seed chỉ chạy trên database QA cục bộ có đủ bảng và còn trống. PDO dùng UTC, API trả timestamp có hậu tố `Z` và Flutter hiển thị theo giờ thiết bị.
 
 ### Khởi động REST và WebSocket
 
@@ -85,7 +82,7 @@ Trong terminal tại thư mục gốc, chạy PHP REST trên cổng 8080. Nếu 
 php -S 0.0.0.0:8080 -t backend/api
 ```
 
-Chạy WebSocket ở terminal riêng, mặc định cổng 8081. Mỗi database dùng một worker với PHP CLI, kết nối MySQL và migration 002.
+Chạy WebSocket ở terminal riêng, mặc định cổng 8081. Mỗi database dùng một worker với PHP CLI và MySQL đã có outbox. Thông báo có bốn loại `general`, `schedule_change`, `departure`, `urgent`.
 
 ```powershell
 php backend/websocket/server.php
@@ -114,7 +111,7 @@ Emulator dùng `http://10.0.2.2:8080` và `ws://10.0.2.2:8081` để truy cập 
 
 ### Tài khoản kiểm thử
 
-Trên database thử nghiệm trống tên `cmp177_tour_manager`, cấu hình biến `CMP177_DB_*` theo [script seed](backend/database/seeds/seed_cmp177.php), dùng `CMP177_DB_PASSWORD` và đặt `CMP177_ALLOW_SEED=YES`. Chạy `php backend/database/seeds/seed_cmp177.php`. Script in vị trí tệp JSON trong thư mục tạm `cmp177_test_tokens` trên máy tạo seed. Nhập Bearer token vào màn hình truy cập tích hợp. Token seed có thời hạn 24 giờ.
+Trên database QA cục bộ trống có tên dạng `cmp177_ws_test_<8 ký tự hex>`, cấu hình biến `CMP177_DB_*` theo [script seed](backend/database/seeds/seed_cmp177.php), dùng `CMP177_DB_PASSWORD` và đặt `CMP177_ALLOW_SEED=YES`. Chạy `php backend/database/seeds/seed_cmp177.php`. Script in vị trí tệp JSON trong thư mục tạm `cmp177_test_tokens`. Nhập Bearer token vào màn hình truy cập tích hợp. Token seed có thời hạn 24 giờ. Dùng `php backend/tests/verify_cmp177_seed.php` với cùng cấu hình ngay sau seed. Database QA đã có hoạt động kiểm thử cần đối chiếu với dữ liệu thực tế của lượt chạy.
 
 | Vai trò | Quyền trong dữ liệu mẫu |
 | --- | --- |

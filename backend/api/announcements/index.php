@@ -40,11 +40,11 @@ try {
 
         $groupFilter = $groupId !== null ? 'AND ga.group_id = :group_id' : '';
         $sql = "SELECT ga.id, ga.group_id, tg.name AS group_name, ga.author_id,
-                       u.full_name AS author_name, ga.title, ga.body,
+                       u.full_name AS author_name, ga.title, ga.body, ga.category,
                        ga.related_itinerary_item_id,
-                       DATE_FORMAT(ga.created_at_utc, \"%Y-%m-%dT%H:%i:%sZ\") AS created_at,
+                       DATE_FORMAT(ga.created_at_utc, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
                        IF(ar.read_at_utc IS NULL, 0, 1) AS is_read,
-                       DATE_FORMAT(ar.read_at_utc, \"%Y-%m-%dT%H:%i:%sZ\") AS read_at
+                       DATE_FORMAT(ar.read_at_utc, '%Y-%m-%dT%H:%i:%sZ') AS read_at
                 FROM group_announcements ga
                 INNER JOIN group_members gm
                     ON gm.group_id = ga.group_id
@@ -78,8 +78,7 @@ try {
                 'author_name' => (string) $row['author_name'],
                 'title' => (string) $row['title'],
                 'body' => (string) $row['body'],
-                // Schema chung hiện chưa có cột category; trả mặc định 'general' để tương thích Flutter
-                'category' => 'general',
+                'category' => (string) $row['category'],
                 'related_itinerary_id' => $row['related_itinerary_item_id'] !== null
                     ? (string) $row['related_itinerary_item_id']
                     : null,
@@ -123,23 +122,41 @@ try {
 
         $rawItineraryId = $body['related_itinerary_item_id'] ?? ($body['related_itinerary_id'] ?? null);
         $relatedItineraryItemId = null;
-        if (is_int($rawItineraryId) || (is_string($rawItineraryId) && ctype_digit(trim($rawItineraryId)))) {
-            $parsedId = (int) $rawItineraryId;
-            if ($parsedId > 0) {
-                $relatedItineraryItemId = $parsedId;
+        if ($rawItineraryId !== null) {
+            if (!is_int($rawItineraryId) && !is_string($rawItineraryId)) {
+                Response::error(422, 'INVALID_ITINERARY', 'Mã lịch trình không hợp lệ.');
+            }
+            $digits = trim((string) $rawItineraryId);
+            $normalizedId = ltrim($digits, '0');
+            $relatedItineraryItemId = filter_var($normalizedId, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1],
+            ]);
+            if (!ctype_digit($digits) || $relatedItineraryItemId === false) {
+                Response::error(422, 'INVALID_ITINERARY', 'Mã lịch trình không hợp lệ.');
             }
         }
 
         $insertSql = 'INSERT INTO group_announcements
-                      (group_id, author_id, title, body, related_itinerary_item_id, created_at_utc)
-                      VALUES (:group_id, :author_id, :title, :body, :related_itinerary_item_id, UTC_TIMESTAMP())';
+                      (group_id, author_id, title, body, category, related_itinerary_item_id, created_at_utc)
+                      VALUES (:group_id, :author_id, :title, :body, :category, :related_itinerary_item_id, UTC_TIMESTAMP())';
         $pdo->beginTransaction();
+        if ($relatedItineraryItemId !== null) {
+            $itinerary = $pdo->prepare(
+                'SELECT id FROM itinerary_items WHERE id = ? AND group_id = ? LOCK IN SHARE MODE'
+            );
+            $itinerary->execute([$relatedItineraryItemId, $groupId]);
+            if ($itinerary->fetchColumn() === false) {
+                $pdo->rollBack();
+                Response::error(422, 'INVALID_ITINERARY', 'Lịch trình không thuộc đoàn này.');
+            }
+        }
         $stmt = $pdo->prepare($insertSql);
         $stmt->execute([
             ':group_id' => $groupId,
             ':author_id' => $user['id'],
             ':title' => $validated['title'],
             ':body' => $validated['body'],
+            ':category' => $validated['category'],
             ':related_itinerary_item_id' => $relatedItineraryItemId,
         ]);
 
@@ -147,9 +164,9 @@ try {
         $enqueue = $pdo->prepare('INSERT INTO announcement_ws_outbox (announcement_id) VALUES (?)');
         $enqueue->execute([$newId]);
         $fetchSql = 'SELECT ga.id, ga.group_id, tg.name AS group_name, ga.author_id,
-                            u.full_name AS author_name, ga.title, ga.body,
+                            u.full_name AS author_name, ga.title, ga.body, ga.category,
                             ga.related_itinerary_item_id,
-                            DATE_FORMAT(ga.created_at_utc, "%Y-%m-%dT%H:%i:%sZ") AS created_at
+                            DATE_FORMAT(ga.created_at_utc, \'%Y-%m-%dT%H:%i:%sZ\') AS created_at
                      FROM group_announcements ga
                      INNER JOIN tour_groups tg ON tg.id = ga.group_id
                      INNER JOIN users u ON u.id = ga.author_id
@@ -169,7 +186,7 @@ try {
                 'author_name' => (string) $row['author_name'],
                 'title' => (string) $row['title'],
                 'body' => (string) $row['body'],
-                'category' => 'general',
+                'category' => (string) $row['category'],
                 'related_itinerary_id' => $row['related_itinerary_item_id'] !== null
                     ? (string) $row['related_itinerary_item_id']
                     : null,

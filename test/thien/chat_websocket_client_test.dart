@@ -6,6 +6,39 @@ import 'package:android_project1/features/thien/services/chat_websocket_client.d
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('A stalled handshake cannot block the next connection', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var attempts = 0;
+    server.listen((request) async {
+      attempts++;
+      if (attempts == 1) return; // Leave the first upgrade unanswered.
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((raw) {
+        if (jsonDecode(raw as String)['type'] == 'auth') {
+          socket.add('{"type":"auth_ok"}');
+        }
+      });
+    });
+    final client = ChatWebSocketClient(
+      wsUrl: 'ws://127.0.0.1:${server.port}',
+      connectTimeout: const Duration(milliseconds: 300),
+    );
+    addTearDown(() async {
+      await client.dispose();
+      await server.close(force: true);
+    });
+
+    final connected = client.connectionStates.firstWhere(
+      (state) => state == WsConnectionState.connected,
+    );
+    await client
+        .connect(accessToken: 'fixture')
+        .timeout(const Duration(seconds: 2));
+    expect(client.currentState, WsConnectionState.reconnecting);
+    await connected.timeout(const Duration(seconds: 6));
+    expect(attempts, 2);
+  });
+
   test(
     'WebSocket is ready only after auth and the group acknowledgement',
     () async {

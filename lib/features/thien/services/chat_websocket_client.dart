@@ -35,9 +35,11 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
   ChatWebSocketClient({
     required this.wsUrl,
     WebSocketChannel Function(Uri uri)? channelFactory,
+    this.connectTimeout = const Duration(seconds: 5),
   }) : _channelFactory = channelFactory ?? WebSocketChannel.connect;
 
   final String wsUrl;
+  final Duration connectTimeout;
   final WebSocketChannel Function(Uri uri) _channelFactory;
 
   final _stateController = StreamController<WsConnectionState>.broadcast();
@@ -86,7 +88,8 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
       return;
     }
 
-    await _closeSocketOnly();
+    // Detach the old socket immediately. A lost network can stall its close.
+    unawaited(_closeSocketOnly());
     if (_manualDisconnect || _accessToken != token) return;
     _setState(
       isReconnect
@@ -94,21 +97,20 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
           : WsConnectionState.connecting,
     );
 
+    WebSocketChannel? channel;
     try {
-      final channel = _channelFactory(Uri.parse(wsUrl));
+      channel = _channelFactory(Uri.parse(wsUrl));
       _channel = channel;
-      await channel.ready;
+      await channel.ready.timeout(connectTimeout);
       if (_manualDisconnect || _channel != channel) return;
 
       _subscription = channel.stream.listen(
         _handleRawMessage,
-        onError: (_) => _scheduleReconnect(),
+        onError: (_) {
+          if (_channel == channel) _scheduleReconnect();
+        },
         onDone: () {
-          if (!_manualDisconnect) {
-            _scheduleReconnect();
-          } else {
-            _setState(WsConnectionState.disconnected);
-          }
+          if (_channel == channel) _scheduleReconnect();
         },
       );
 
@@ -121,7 +123,7 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
         }
       });
     } catch (_) {
-      _scheduleReconnect();
+      if (_channel == channel) _scheduleReconnect();
     }
   }
 
@@ -168,7 +170,7 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
       _setState(WsConnectionState.disconnected);
       return;
     }
-    _pingTimer?.cancel();
+    unawaited(_closeSocketOnly());
     _setState(WsConnectionState.reconnecting);
     _reconnectTimer?.cancel();
 
@@ -218,8 +220,14 @@ class ChatWebSocketClient implements ChatRealtimeTransport {
     final channel = _channel;
     _subscription = null;
     _channel = null;
-    await subscription?.cancel();
-    await channel?.sink.close();
+    try {
+      await Future.wait([
+        if (subscription != null) subscription.cancel(),
+        if (channel != null) channel.sink.close(),
+      ]).timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // A detached socket cannot prevent another connection or logout.
+    }
   }
 
   @override

@@ -57,6 +57,12 @@ class GroupChatController extends ChangeNotifier {
     }
 
     _groupName = initialGroupName;
+    if (groupId <= 0) {
+      _screenState = ChatScreenState.forbidden;
+      _errorMessage = 'Bạn chưa được xếp vào đoàn.';
+      _notify();
+      return;
+    }
     _screenState = ChatScreenState.loading;
     _errorMessage = null;
     _notify();

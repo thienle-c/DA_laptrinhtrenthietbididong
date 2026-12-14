@@ -49,4 +49,13 @@ app.*.map.json
 
 # Local backend secrets config (copy from backend/config/config.example.php)
 backend/config/config.php
+.env
+.env.*
+!.env.example
+credentials_*.json
+*.apk
+/cmp177_sql_backend_update.zip
+/cmp177_sql_backend_update/
+/qa-artifacts/
+/db-backups/
 

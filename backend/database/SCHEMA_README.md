@@ -1,102 +1,88 @@
-# CMP177 - Cơ sở dữ liệu dùng chung (ĐỀ XUẤT)
+# Cơ sở dữ liệu dùng chung CMP177
 
-**Dành cho cả 5 thành viên:** Tâm, Thuận, Việt, Thiên, Thiện. Hệ thống: Flutter/Dart → PHP REST API → MySQL; SQLite chỉ dùng dữ liệu cục bộ, WebSocket cho sự kiện thời gian thực. Không Firebase.
+Schema dùng chung gồm **16 bảng và 24 ràng buộc khóa ngoại** trên MySQL 8.0. Backend PHP dùng MySQL cho dữ liệu dùng chung. Flutter dùng SQLite cho nhắc khởi hành cục bộ.
 
-> **Quan trọng:** Đây là schema khởi tạo mới, được xây dựng theo phạm vi chức năng nhóm đã trao đổi, **chưa được đối chiếu với toàn bộ repository thực tế**. Không được coi đây là migration nâng cấp an toàn cho cơ sở dữ liệu hiện hữu. Chỉ dùng khi nhóm thống nhất schema và DB chưa có bảng trùng tên. File SQL không có seed, không có mật khẩu.
+| Phụ trách | Bảng |
+| --- | --- |
+| Tâm | `users`, `user_tokens`, `tours`, `tour_departures`, `tour_bookings` |
+| Thuận | `tour_groups`, `group_members`, `checkin_sessions`, `checkin_records` |
+| Việt | `itinerary_items` |
+| Thiên | `group_messages`, `group_announcements`, `announcement_reads` |
+| Thiện | `location_shares`, `group_locations` |
+| Hệ thống | `announcement_ws_outbox` |
 
-## 1. Chạy trên Laragon
+## Cài mới
 
-Ảnh cấu hình của bạn cho biết **Apache cổng 800** và **MySQL cổng 3306**. Cổng Apache không phải cổng MySQL; WebSocket cần cổng riêng (chẳng hạn 8081) nếu nhóm thống nhất.
+Chạy [schema đầy đủ](schema/00_cmp177_full_schema.sql) trên MySQL mới hoặc database trống. File tự tạo và chọn `cmp177_tour_manager`. Schema đã bao gồm outbox và category. Bỏ qua migration 002 và 003.
 
-1. Mở Laragon và bật **Start All**; kiểm tra MySQL đang chạy ở `127.0.0.1:3306`.
-2. Dùng HeidiSQL / phpMyAdmin đi kèm Laragon (nếu đã cài), kết nối MySQL, mở tệp `backend/database/schema/00_cmp177_full_schema.sql`, chạy trên **cơ sở dữ liệu mới**. Tệp tự tạo DB `cmp177_tour_manager`.
-3. Hoặc trong PowerShell ở thư mục gốc dự án, dùng cú pháp (đường dẫn `mysql.exe` phụ thuộc phiên bản Laragon; dùng executable hiện có):
+Để tạo fixture cô lập, sao chép SQL ra thư mục tạm, đổi đúng tên đích trong cả `CREATE DATABASE` và `USE` thành `cmp177_ws_test_<8 ký tự hex>`. Xác minh tên chưa tồn tại, rồi chạy bản sao. Cấu hình REST, WebSocket và seed trỏ cùng database đó. Hướng dẫn [cấu hình và seed](../../README.md#mysql).
 
-   ```powershell
-   mysql -h 127.0.0.1 -P 3306 -u root -p -e "SELECT VERSION();"
-   mysql -h 127.0.0.1 -P 3306 -u root -p -e "SOURCE backend/database/schema/00_cmp177_full_schema.sql"
-   ```
+## Nâng cấp schema dùng chung hiện hữu
 
-   Nếu MySQL CLI không nhận `SOURCE` hoặc vị trí hiện tại khác, mở tệp SQL trong HeidiSQL. Nhập mật khẩu khi công cụ hỏi; **không ghi mật khẩu vào Git**.
-4. Kiểm tra bằng SQL:
+1. Xác nhận database, phiên bản, kiểu bảng, số bản ghi và cấu trúc thực tế. Tạm ngừng ghi và dừng worker khi cần đối chiếu outbox. Sao lưu schema và dữ liệu bên ngoài repository, kiểm tra mã thoát và thử khôi phục vào database cô lập. Với InnoDB dùng `mysqldump --single-transaction` và tránh chạy DDL khi dump đang chạy. [Tài liệu MySQL](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html#option_mysqldump_single-transaction)
+2. Nếu `announcement_ws_outbox` chưa có, chạy [002](migrations/002_announcement_ws_outbox.sql). Nếu bảng đã có, kiểm tra khóa chính `announcement_id` và FK tới `group_announcements.id` với `ON DELETE CASCADE`.
+3. Nếu `group_announcements.category` chưa có, chạy [003](migrations/003_announcement_category.sql) một lần. Dữ liệu cũ nhận `general`. Nếu cột đã đúng, bỏ qua. Với cấu trúc khác, xác định phương án chuyển đổi riêng trước khi triển khai.
+4. Đối chiếu dữ liệu và khóa ngoại, rồi triển khai REST và WebSocket cùng phiên bản. Database dùng chung cần được chủ sở hữu phê duyệt trước khi nâng cấp.
 
-   ```sql
-   USE cmp177_tour_manager;
-   SHOW TABLES;
-   SELECT COUNT(*) AS table_count FROM information_schema.tables
-     WHERE table_schema = 'cmp177_tour_manager' AND table_type='BASE TABLE';
-   ```
+Ví dụ sao lưu bằng PowerShell sau khi xác nhận tên database đích. MySQL sẽ hỏi mật khẩu.
 
-   Kỳ vọng **15 bảng**, nếu DB vừa tạo trống trước khi nhập. **Chưa xác minh chạy thật với máy Laragon của bạn.**
+```powershell
+$dbTarget = 'cmp177_tour_manager'
+$backup = Join-Path $env:TEMP ("{0}-before-003-{1}.sql" -f $dbTarget, (Get-Date -Format yyyyMMdd-HHmmss))
+mysqldump -h 127.0.0.1 -P 3306 -u root -p --single-transaction --no-tablespaces --skip-add-drop-table --set-gtid-purged=OFF "--result-file=$backup" $dbTarget
+if ($LASTEXITCODE -ne 0) { throw 'Backup MySQL failed' }
+Get-Item -LiteralPath $backup
+Get-FileHash -LiteralPath $backup -Algorithm SHA256
+```
 
-## 2. Danh sách bảng và phân công
+```sql
+SELECT DATABASE(), VERSION(), @@session.time_zone;
+SHOW TABLES LIKE 'announcement_ws_outbox';
+SHOW COLUMNS FROM group_announcements LIKE 'category';
+SELECT COUNT(*) FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE';
+SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+WHERE CONSTRAINT_SCHEMA = DATABASE();
+```
 
-| Người phụ trách | Bảng chính | Mục đích |
-|---|---|---|
-| **Tâm** | `users`, `user_tokens`, `tours`, `tour_departures`, `tour_bookings` | Tài khoản, đăng nhập, danh mục tour, đợt khởi hành và lượt đặt/hủy |
-| **Thuận** | `tour_groups`, `group_members`, `checkin_sessions`, `checkin_records` | Quản lý đoàn, phân vai và điểm danh QR + GPS |
-| **Việt** | `itinerary_items` | Lịch trình chung do server quản lý; sao chép sang SQLite để xem offline |
-| **Thiên** | `group_messages`, `group_announcements`, `announcement_reads` | Chat theo đoàn, thông báo và trạng thái đã đọc |
-| **Thiện** | `location_shares`, `group_locations` | Đồng ý chia sẻ và vị trí mới nhất của thành viên đã bật chia sẻ |
+Chỉ chạy `SHOW CREATE TABLE` với bảng đã xác nhận tồn tại. Hai SQL trong [legacy/reference](legacy/reference/) ghi lại schema thử nghiệm cũ của Thiên, chỉ dùng để tra cứu. Database xuất phát từ bộ SQL đó cần kế hoạch chuyển đổi riêng. Xem [lịch sử khác biệt](SCHEMA_INTEGRATION_REPORT.md).
 
-Lưu ý `tour_groups` gắn với `tour_departures`; `tour_bookings` là lượt đặt tour; `group_members` là quyền tham gia đoàn, **không tự suy ra từ booking**.
+## Thông báo, ngày giờ và quan hệ
 
-## 3. Quan hệ cốt lõi
+- `category` là ENUM `general`, `schedule_change`, `departure`, `urgent` với mặc định `general`. REST nhận `related_itinerary_item_id` hoặc alias `related_itinerary_id`; trường JSON trả về vẫn dùng `related_itinerary_id`. Mốc được liên kết phải thuộc chính đoàn đăng thông báo.
+- PDO đặt múi giờ **phiên** là `+00:00`. Cột `*_utc` chứa UTC, các timestamp của API dùng hậu tố `Z`. Flutter chuyển sang giờ thiết bị để hiển thị. Giữ nguyên giá trị lịch sử khi múi giờ nguồn chưa được xác định.
+- Outbox có một hàng tối đa cho mỗi thông báo. REST tạo thông báo và outbox trong cùng giao dịch. Worker chỉ gửi tín hiệu realtime để app tải nội dung và quyền truy cập qua REST.
 
 ```mermaid
 erDiagram
-    users ||--o{ user_tokens : has
-    users ||--o{ tour_bookings : places
+    users ||--o{ user_tokens : owns
     tours ||--o{ tour_departures : schedules
+    users ||--o{ tour_bookings : makes
     tour_departures ||--o{ tour_bookings : receives
     tour_departures ||--o{ tour_groups : contains
     tour_groups ||--o{ group_members : includes
     users ||--o{ group_members : joins
-    tour_bookings o|--o{ group_members : can_link
+    tour_bookings o|--o{ group_members : links
     tour_groups ||--o{ itinerary_items : follows
-    tour_groups ||--o{ group_messages : has
+    tour_groups ||--o{ group_messages : contains
     users ||--o{ group_messages : sends
-    tour_groups ||--o{ group_announcements : has
+    tour_groups ||--o{ group_announcements : contains
     users ||--o{ group_announcements : publishes
-    itinerary_items o|--o{ group_announcements : relates_to
-    group_announcements ||--o{ announcement_reads : tracked_by
-    users ||--o{ announcement_reads : reads
+    itinerary_items o|--o{ group_announcements : concerns
+    group_announcements ||--o| announcement_ws_outbox : enqueues
+    group_announcements ||--o{ announcement_reads : tracks
+    users ||--o{ announcement_reads : marks
     tour_groups ||--o{ checkin_sessions : holds
-    itinerary_items o|--o{ checkin_sessions : relates_to
-    checkin_sessions ||--o{ checkin_records : contains
+    itinerary_items o|--o{ checkin_sessions : concerns
+    users ||--o{ checkin_sessions : creates
+    checkin_sessions ||--o{ checkin_records : records
     users ||--o{ checkin_records : checks_in
     group_members ||--o| location_shares : controls
     location_shares ||--o| group_locations : permits
 ```
 
-## 4. Quy tắc dữ liệu còn cần nhóm chốt
+## Quy tắc nghiệp vụ cần nhóm chốt
 
-- **Xếp đoàn:** Booking `confirmed` chưa tự động tạo `group_members`. Backend có chức năng xếp đoàn riêng. Nếu `group_members.booking_id` có giá trị, server phải kiểm tra booking thuộc cùng user và đợt khởi hành của đoàn (FK một mình chưa đủ để bảo đảm quy tắc liên bảng).
-- **Vai trò:** Vai trò đoàn đề xuất `leader`, `guide`, `member`. `system_role` ở `users` đề xuất `user`, `admin`. Quyền đăng thông báo do PHP kiểm tra và nhóm phê duyệt.
-- **QR/GPS:** Thời hạn QR, bán kính, độ mới tọa độ và sai số GPS là tham số từng phiên/chính sách server; không có giá trị cố định bắt buộc. `qr_token_hash` là băm, không lưu QR token rõ. `checkin_records` chỉ ghi **điểm danh thành công** với khóa duy nhất `(session_id, user_id)`, cho phép người bị từ chối thử lại; nếu cần lưu các lần từ chối thì thống nhất thêm bảng audit riêng.
-- **Chia sẻ vị trí:** `location_shares.is_enabled` không tương đương quyền GPS để điểm danh. Backend chỉ nhận vị trí và trả dữ liệu khi thành viên đang active, đồng ý chia sẻ và mẫu có `captured_at_utc` đủ mới. Khi tắt chia sẻ, backend phải xóa dòng trong `group_locations` cùng giao dịch; không hiển thị cache như trực tiếp.
-- **Ngày giờ:** Mọi cột `*_utc` lưu **UTC**; hiển thị theo `tour_departures.timezone_name`. MySQL `DATETIME` không tự chuyển múi giờ; PHP phải chuyển đổi rõ ràng trước khi ghi/đọc.
-- **Nhắc lịch:** Thiên lưu cấu hình/lịch thông báo cục bộ trong **SQLite** của Flutter; không có bảng MySQL nhắc riêng. Thông báo do WebSocket không bảo đảm nhận khi app đóng/buộc dừng.
-- **Xác thực:** PHP dùng `password_hash()`/`password_verify()` cho `password_hash`. Chỉ lưu SHA-256 (hoặc cơ chế token băm đã được nhóm chốt) của Bearer token ngẫu nhiên trong `user_tokens`; phải kiểm tra hết hạn/thu hồi trên REST và WebSocket. Không để bí mật trong Flutter.
-
-## 5. Tích hợp với backend Thiên hiện tại: bắt buộc đối chiếu
-
-Dựa trên báo cáo có sẵn, repository đã có:
-
-- `backend/database/migrations/000_reference_shared_tables.sql`
-- `backend/database/migrations/001_thien_chat_and_notifications.sql`
-
-Chúng có thể **tạo các bảng trùng**: `users`, `user_tokens`, `tour_groups`, `group_members`, `group_messages`, `group_announcements`, `announcement_reads`.
-
-**Không chạy** file SQL mới trên cùng database đã chạy hai migration trên. Trước khi tích hợp, mở các file hiện có và so khớp từng trường/kiểu/khóa/chỉ mục với schema dùng chung này. Sau khi thống nhất, chọn một trong hai cách:
-
-- **DB mới dùng chung (khuyên dùng khi chưa có dữ liệu thật):** áp dụng schema trong tệp này, cập nhật PHP/backend Thiên theo cấu trúc chung, loại bỏ việc chạy lại những migration tham chiếu cũ trong setup mới; không xóa file đang có nếu chưa được nhóm duyệt.
-- **DB đã có dữ liệu:** tạo migration `ALTER TABLE` **không phá dữ liệu** dựa trên trạng thái thực và kế hoạch chuyển đổi; không chạy bản fresh-install này.
-
-Các API/controllers hiện tại có thể dựa vào tên như `client_msg_id`, `group_id`, `status` và JSON cụ thể. Phải xác minh mã PHP thật trước khi đổi tên cột hoặc chạy migration. Việc đổi bảng/ID cần được Tâm, Thuận, Việt, Thiên, Thiện đồng thuận.
-
-## 6. Đặt trong repository
-
-Chép thư mục **`backend/database/schema`** vào **`<ROOT_DU_AN>/backend/database/schema/`**. Có thể lưu README này tại `backend/database/SCHEMA_README.md` để tất cả thành viên đọc. Chỉ đưa vào Git các file `.sql` schema và tài liệu hướng dẫn cần thiết sau khi được nhóm duyệt. Không commit dữ liệu Laragon (`data/`), dump dữ liệu thật, file cấu hình có mật khẩu, token, cache hoặc công cụ skill.
-
-**Đây là tệp schema, không phải kết quả đã cập nhật trực tiếp thư mục trên Windows của bạn.**
+- Booking xác nhận và xếp đoàn là hai bước. Nếu liên kết `group_members.booking_id`, backend quản lý đoàn phải kiểm tra cùng tài khoản và đợt khởi hành.
+- Xác nhận chính sách vai trò và điều kiện xếp đoàn, ngưỡng QR/GPS, cách lưu lần điểm danh bị từ chối, thời hạn mẫu vị trí và quy tắc dừng chia sẻ.
+- Thiên hiện dùng `leader` và `guide` để đăng thông báo, quyền đọc dựa trên thành viên active và phiên hợp lệ.

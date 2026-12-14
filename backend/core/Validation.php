@@ -71,7 +71,8 @@ final class Validation
     {
         $title = is_string($input['title'] ?? null) ? trim($input['title']) : '';
         $body = is_string($input['body'] ?? null) ? trim($input['body']) : '';
-        $category = is_string($input['category'] ?? null) ? trim($input['category']) : 'general';
+        $rawCategory = $input['category'] ?? 'general';
+        $category = is_string($rawCategory) ? trim($rawCategory) : '';
 
         $titleLen = self::stringLength($title);
         if ($titleLen < self::MIN_TITLE_LENGTH || $titleLen > self::MAX_TITLE_LENGTH) {

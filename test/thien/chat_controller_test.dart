@@ -15,6 +15,57 @@ import 'package:http/testing.dart';
 
 void main() {
   group('GroupChatController & Backend Contract', () {
+    test(
+      'Tài khoản chưa có đoàn không gọi API chat hoặc mở WebSocket',
+      () async {
+        final auth = DevMockAuthSessionProvider(
+          initialSession: const AuthSession(
+            userId: 5,
+            fullName: 'Khách đã đặt tour',
+            role: 'customer',
+            accessToken: 'fixture',
+          ),
+        );
+        const config = ThienApiConfig(
+          apiBaseUrl: 'https://example.test/api',
+          wsUrl: 'wss://example.test/ws',
+        );
+        var socketOpens = 0;
+        final socket = ChatWebSocketClient(
+          wsUrl: config.wsUrl,
+          channelFactory: (_) {
+            socketOpens++;
+            throw StateError('Unexpected WebSocket request');
+          },
+        );
+        var httpCalls = 0;
+        final controller = GroupChatController(
+          groupId: 0,
+          initialGroupName: 'Chưa được xếp vào đoàn',
+          authProvider: auth,
+          chatRepository: ChatRepository(
+            httpClient: ThienHttpClient(
+              config: config,
+              authProvider: auth,
+              httpClient: MockClient((_) async {
+                httpCalls++;
+                return http.Response('{}', 400);
+              }),
+            ),
+            realtimeTransport: socket,
+          ),
+        );
+        addTearDown(socket.dispose);
+        addTearDown(controller.dispose);
+
+        await controller.initialize();
+        expect(httpCalls, 0);
+        expect(socketOpens, 0);
+        expect(controller.screenState, ChatScreenState.forbidden);
+        expect(controller.connectionState, WsConnectionState.disconnected);
+      },
+    );
+
     test('Hai thành viên cùng đoàn gửi/nhận, idempotency khi retry và tải lại lịch sử', () async {
       final server = _FakeChatServer();
       final authA = DevMockAuthSessionProvider(

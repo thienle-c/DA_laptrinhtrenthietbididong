@@ -4,7 +4,7 @@ declare(strict_types=1);
  * CMP177: DỮ LIỆU DEMO - dùng trên DB thử nghiệm trống; KHÔNG chạy trên DB thật.
  * Ví dụ PowerShell:
  *   $env:CMP177_DB_HOST='127.0.0.1'; $env:CMP177_DB_PORT='3306'
- *   $env:CMP177_DB_NAME='cmp177_tour_manager'; $env:CMP177_DB_USER='root'
+ *   $env:CMP177_DB_NAME='cmp177_ws_test_1234abcd'; $env:CMP177_DB_USER='root'
  *   $env:CMP177_DB_PASSWORD=''; $env:CMP177_ALLOW_SEED='YES'
  *   php backend/database/seeds/seed_cmp177.php
  */
@@ -13,10 +13,13 @@ if (getenv('CMP177_ALLOW_SEED') !== 'YES') {
     fwrite(STDERR, "REFUSED: set CMP177_ALLOW_SEED=YES for a local TEST database.\n"); exit(1);
 }
 $dbName = getenv('CMP177_DB_NAME') ?: '';
-if ($dbName !== 'cmp177_tour_manager') {
-    fwrite(STDERR, "REFUSED: CMP177_DB_NAME must be cmp177_tour_manager.\n"); exit(1);
-}
 $host = getenv('CMP177_DB_HOST') ?: '127.0.0.1';
+if (!preg_match('/^cmp177_ws_test_[a-f0-9]{8}$/D', $dbName)
+    || !in_array($host, ['127.0.0.1', 'localhost'], true)
+) {
+    fwrite(STDERR, "REFUSED: use an isolated local cmp177_ws_test_<8 hex digits> database.\n");
+    exit(1);
+}
 $port = getenv('CMP177_DB_PORT') ?: '3306';
 if (!ctype_digit($port)) { fwrite(STDERR, "Invalid port\n"); exit(1); }
 $user = getenv('CMP177_DB_USER') ?: 'root';
@@ -66,7 +69,8 @@ try {
     $required = [
         'users','user_tokens','tours','tour_departures','tour_bookings','tour_groups',
         'group_members','itinerary_items','group_messages','group_announcements',
-        'announcement_reads','checkin_sessions','checkin_records','location_shares','group_locations'
+        'announcement_reads','checkin_sessions','checkin_records','location_shares','group_locations',
+        'announcement_ws_outbox'
     ];
     foreach ($required as $table) {
         $count = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();

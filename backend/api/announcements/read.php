@@ -45,7 +45,7 @@ try {
     ]);
 
     $readStmt = $pdo->prepare(
-        'SELECT DATE_FORMAT(read_at_utc, "%Y-%m-%dT%H:%i:%sZ") AS read_at
+        'SELECT DATE_FORMAT(read_at_utc, \'%Y-%m-%dT%H:%i:%sZ\') AS read_at
          FROM announcement_reads
          WHERE announcement_id = :announcement_id AND user_id = :user_id
          LIMIT 1'

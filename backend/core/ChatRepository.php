@@ -66,7 +66,7 @@ final class ChatRepository
     ): ?array {
         $sql = 'SELECT gm.id, gm.group_id, gm.sender_id, u.full_name AS sender_name,
                        gm.client_msg_id, gm.body AS content,
-                       DATE_FORMAT(gm.created_at_utc, "%Y-%m-%dT%H:%i:%sZ") AS created_at
+                       DATE_FORMAT(gm.created_at_utc, \'%Y-%m-%dT%H:%i:%sZ\') AS created_at
                 FROM group_messages gm
                 INNER JOIN users u ON u.id = gm.sender_id
                 WHERE gm.group_id = :group_id
@@ -87,7 +87,7 @@ final class ChatRepository
     {
         $sql = 'SELECT gm.id, gm.group_id, gm.sender_id, u.full_name AS sender_name,
                        gm.client_msg_id, gm.body AS content,
-                       DATE_FORMAT(gm.created_at_utc, "%Y-%m-%dT%H:%i:%sZ") AS created_at
+                       DATE_FORMAT(gm.created_at_utc, \'%Y-%m-%dT%H:%i:%sZ\') AS created_at
                 FROM group_messages gm
                 INNER JOIN users u ON u.id = gm.sender_id
                 WHERE gm.id = :id
@@ -117,7 +117,7 @@ final class ChatRepository
         if ($afterId !== null && $afterId > 0) {
             $sql = 'SELECT gm.id, gm.group_id, gm.sender_id, u.full_name AS sender_name,
                            gm.client_msg_id, gm.body AS content,
-                           DATE_FORMAT(gm.created_at_utc, "%Y-%m-%dT%H:%i:%sZ") AS created_at
+                           DATE_FORMAT(gm.created_at_utc, \'%Y-%m-%dT%H:%i:%sZ\') AS created_at
                     FROM group_messages gm
                     INNER JOIN users u ON u.id = gm.sender_id
                     WHERE gm.group_id = :group_id AND gm.id > :after_id
@@ -144,7 +144,7 @@ final class ChatRepository
         $whereBefore = ($beforeId !== null && $beforeId > 0) ? 'AND gm.id < :before_id' : '';
         $sql = "SELECT gm.id, gm.group_id, gm.sender_id, u.full_name AS sender_name,
                        gm.client_msg_id, gm.body AS content,
-                       DATE_FORMAT(gm.created_at_utc, \"%Y-%m-%dT%H:%i:%sZ\") AS created_at
+                       DATE_FORMAT(gm.created_at_utc, '%Y-%m-%dT%H:%i:%sZ') AS created_at
                 FROM group_messages gm
                 INNER JOIN users u ON u.id = gm.sender_id
                 WHERE gm.group_id = :group_id {$whereBefore}
