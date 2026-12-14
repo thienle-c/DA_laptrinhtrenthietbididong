@@ -16,6 +16,24 @@ class ThienTheme {
   static const Color warning = Color(0xFFB45309);
   static const Color danger = Color(0xFFB91C1C);
 
+  static Color resolve(BuildContext context, Color fallback) {
+    final theme = Theme.of(context);
+    if (theme.brightness == Brightness.light) return fallback;
+    final colors = theme.colorScheme;
+    return switch (fallback) {
+      primary => colors.primary,
+      card => colors.surface,
+      border => colors.outlineVariant,
+      textPrimary => colors.onSurface,
+      textSecondary => colors.onSurfaceVariant,
+      unreadTint => colors.surfaceContainerHighest,
+      success => const Color(0xFF87D99A),
+      warning => const Color(0xFFFFBD76),
+      danger => colors.error,
+      _ => fallback,
+    };
+  }
+
   static ThemeData buildTheme() {
     final base = ThemeData(
       useMaterial3: true,

@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 
 import '../../thien/services/thien_api_exception.dart';
-import '../models/itinerary.dart';
 import '../repositories/itinerary_repository.dart';
 
 class ItineraryController extends ChangeNotifier {
@@ -41,8 +40,11 @@ class ItineraryController extends ChangeNotifier {
       await repository.remove(groupId);
       final previous = data;
       if (previous != null) {
-        data = (snapshot: previous.offline ? null : previous.snapshot,
-            savedAt: null, offline: previous.offline);
+        data = (
+          snapshot: previous.offline ? null : previous.snapshot,
+          savedAt: null,
+          offline: previous.offline,
+        );
       }
       error = null;
     } catch (_) {
@@ -53,7 +55,7 @@ class ItineraryController extends ChangeNotifier {
     }
   }
 
-  Future<ItineraryItem?> detail(int id) => repository.detail(groupId, id);
+  Future<ItineraryDetailData> detail(int id) => repository.detail(groupId, id);
 
   @override
   void dispose() {

@@ -19,6 +19,8 @@ class ThienHttpClient {
   final AuthSessionProvider authProvider;
   final http.Client _client;
 
+  void close() => _client.close();
+
   Future<Map<String, dynamic>> getJson(
     String path, {
     Map<String, String>? queryParameters,

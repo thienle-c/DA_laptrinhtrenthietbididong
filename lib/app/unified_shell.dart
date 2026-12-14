@@ -8,6 +8,7 @@ import '../features/thien/controllers/departure_reminder_controller.dart';
 import '../features/thien/controllers/group_chat_controller.dart';
 import '../features/thien/models/auth_session.dart';
 import '../features/thien/models/chat_message.dart';
+import '../features/thien/models/group_announcement.dart';
 import '../features/thien/models/notification_payload.dart';
 import '../features/thien/repositories/announcement_repository.dart';
 import '../features/thien/repositories/chat_repository.dart';
@@ -21,7 +22,8 @@ import '../features/thien/services/thien_http_client.dart';
 import '../features/map/screens/personal_map_screen.dart';
 import '../features/viet/repositories/itinerary_repository.dart';
 import '../features/viet/screens/itinerary_screen.dart';
-import '../ui_preview/widgets/preview_widgets.dart' show InfoCard, SectionHeading;
+import '../ui_preview/widgets/preview_widgets.dart'
+    show InfoCard, SectionHeading;
 
 enum _ConversationView { chat, announcements, reminders }
 
@@ -36,6 +38,7 @@ class UnifiedShell extends StatefulWidget {
     required this.reminders,
     required this.notifications,
     required this.onLogout,
+    required this.onSessionExpired,
     required this.dark,
     required this.onDarkChanged,
     required this.pending,
@@ -51,6 +54,7 @@ class UnifiedShell extends StatefulWidget {
   final DepartureReminderController reminders;
   final LocalNotificationGateway notifications;
   final Future<void> Function() onLogout;
+  final Future<void> Function() onSessionExpired;
   final bool dark;
   final ValueChanged<bool> onDarkChanged;
   final NotificationRoutePayload? pending;
@@ -61,12 +65,13 @@ class UnifiedShell extends StatefulWidget {
   State<UnifiedShell> createState() => _UnifiedShellState();
 }
 
-class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver {
+class _UnifiedShellState extends State<UnifiedShell>
+    with WidgetsBindingObserver {
   late List<TourGroupSummary> _groups;
   int? _groupId;
   int _tab = 0;
   _ConversationView _conversation = _ConversationView.chat;
-  int? _announcementId;
+  GroupAnnouncement? _targetAnnouncement;
   String? _highlightedItinerary;
   int? _routingSequence;
   bool _signingOut = false;
@@ -111,7 +116,7 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
   void _setGroup(int? id) {
     if (_groupId == id) return;
     _groupId = id;
-    _announcementId = null;
+    _targetAnnouncement = null;
     _highlightedItinerary = null;
   }
 
@@ -119,7 +124,8 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
     final route = widget.pending;
     final seq = widget.routeSequence;
     if (route == null || _routingSequence == seq || _signingOut) return;
-    if (route.recipientUserId != null && route.recipientUserId != widget.session.userId) {
+    if (route.recipientUserId != null &&
+        route.recipientUserId != widget.session.userId) {
       widget.onRouteConsumed(seq);
       _showMessage('Thông báo này thuộc tài khoản khác.');
       return;
@@ -142,13 +148,33 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
         return;
       }
       ChatMessage? targetMessage;
-      if (route.type == NotificationRouteType.chatMessage && route.messageId != null) {
-        final data = await widget.http.getJson('/chat/messages.php', queryParameters: {
-          'group_id': route.groupId.toString(),
-          'message_id': route.messageId.toString(),
-        });
-        final message = ChatMessage.fromJson(data['message'] as Map<String, dynamic>);
-        if (message.groupId != route.groupId || message.serverId != route.messageId) {
+      GroupAnnouncement? targetAnnouncement;
+      if (route.type == NotificationRouteType.announcement) {
+        final announcementId = route.announcementId;
+        if (announcementId == null) {
+          throw const FormatException('Invalid announcement ID');
+        }
+        targetAnnouncement = await AnnouncementRepository(
+          httpClient: widget.http,
+        ).fetchNotificationTarget(route.groupId, announcementId);
+        if (targetAnnouncement == null) {
+          throw const FormatException('Notification announcement mismatch');
+        }
+      }
+      if (route.type == NotificationRouteType.chatMessage &&
+          route.messageId != null) {
+        final data = await widget.http.getJson(
+          '/chat/messages.php',
+          queryParameters: {
+            'group_id': route.groupId.toString(),
+            'message_id': route.messageId.toString(),
+          },
+        );
+        final message = ChatMessage.fromJson(
+          data['message'] as Map<String, dynamic>,
+        );
+        if (message.groupId != route.groupId ||
+            message.serverId != route.messageId) {
           throw const FormatException('Notification message mismatch');
         }
         targetMessage = message;
@@ -157,9 +183,13 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
         final itemId = int.tryParse(route.itineraryItemId ?? '');
         if (itemId == null) throw const FormatException('Invalid itinerary ID');
         // Deliberately verify the target over REST before revealing its local record.
-        await widget.http.getJson('/itineraries/detail.php', queryParameters: {
-          'group_id': route.groupId.toString(), 'itinerary_item_id': itemId.toString(),
-        });
+        await widget.http.getJson(
+          '/itineraries/detail.php',
+          queryParameters: {
+            'group_id': route.groupId.toString(),
+            'itinerary_item_id': itemId.toString(),
+          },
+        );
       }
       if (!isCurrent()) return;
       setState(() {
@@ -168,14 +198,15 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
         _tab = 3;
         _conversation = switch (route.type) {
           NotificationRouteType.announcement => _ConversationView.announcements,
-          NotificationRouteType.departureReminder => _ConversationView.reminders,
+          NotificationRouteType.departureReminder =>
+            _ConversationView.reminders,
           NotificationRouteType.chatMessage => _ConversationView.chat,
         };
-        _announcementId = route.announcementId;
+        _targetAnnouncement = targetAnnouncement;
         _highlightedItinerary = route.itineraryItemId;
       });
       widget.onRouteConsumed(seq);
-      if (targetMessage != null) {
+      if (mounted && targetMessage != null) {
         final message = targetMessage;
         await showDialog<void>(
           context: context,
@@ -183,16 +214,21 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
             title: Text(message.senderName),
             content: SingleChildScrollView(child: Text(message.content)),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Đóng')),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Đóng'),
+              ),
             ],
           ),
         );
       }
     } on ThienApiException catch (error) {
       if (!isCurrent()) return;
-      if (error.kind != ThienApiErrorKind.network) widget.onRouteConsumed(seq);
+      if (error.kind != ThienApiErrorKind.network && !error.isAuthFailure) {
+        widget.onRouteConsumed(seq);
+      }
       _showMessage(error.message);
-      if (error.isAuthFailure) unawaited(_logout());
+      if (error.isAuthFailure) unawaited(widget.onSessionExpired());
     } catch (_) {
       if (!isCurrent()) return;
       widget.onRouteConsumed(seq);
@@ -226,13 +262,16 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
   }
 
   Future<void> _testReminder(bool scheduled) async {
-    final record = widget.reminders.records.where((item) => item.groupId == _groupId).firstOrNull;
+    final record = widget.reminders.records
+        .where((item) => item.groupId == _groupId)
+        .firstOrNull;
     if (record == null) {
       _showMessage('Hãy đồng bộ lịch trình trước khi thử thông báo.');
       return;
     }
     final payload = NotificationRoutePayload.departureReminder(
-      groupId: record.groupId, itineraryItemId: record.itineraryItemId,
+      groupId: record.groupId,
+      itineraryItemId: record.itineraryItemId,
       recipientUserId: widget.session.userId,
     ).toJsonString();
     if (scheduled) {
@@ -245,11 +284,15 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
         scheduledAtUtc: target,
         payload: payload,
       );
-      debugPrint('[CMP177-NOTIF] scheduled_15s start=$start target=$target success=${result.success}');
+      debugPrint(
+        '[CMP177-NOTIF] scheduled_15s start=$start target=$target success=${result.success}',
+      );
     } else {
       await widget.notifications.showImmediateNotification(
-        notificationId: 99001, title: 'Kiểm thử bấm nhắc khởi hành',
-        body: record.title, payload: payload,
+        notificationId: 99001,
+        title: 'Kiểm thử bấm nhắc khởi hành',
+        body: record.title,
+        payload: payload,
       );
     }
   }
@@ -266,119 +309,211 @@ class _UnifiedShellState extends State<UnifiedShell> with WidgetsBindingObserver
       child: Scaffold(
         appBar: _tab == 3 ? null : AppBar(title: Text(_tabNames[_tab])),
         body: SafeArea(
-          child: _signingOut ? const Center(child: CircularProgressIndicator()) : IndexedStack(
-            index: _tab,
-            children: [
-              _page([
-                SectionHeading(widget.session.fullName, subtitle: 'Phiên kiểm thử tích hợp'),
-                InfoCard(title: 'Lịch trình', icon: Icons.route_outlined,
-                    onTap: () => setState(() => _tab = 1)),
-                InfoCard(title: 'Thông báo đoàn', icon: Icons.notifications_outlined,
-                    onTap: () => setState(() { _conversation = _ConversationView.announcements; _tab = 3; })),
-              ]),
-              ItineraryScreen(
-                repository: widget.itineraries, groups: names, groupId: _groupId,
-                onGroupSelected: (id) => setState(() => _setGroup(id)),
-                onOnlineRefresh: _syncGroupsAndReminders,
-              ),
-              _page([
-                for (final group in _groups)
-                  InfoCard(title: group.groupName, subtitle: group.memberRole, icon: Icons.groups_outlined,
-                    onTap: () => setState(() { _setGroup(group.groupId); _tab = 1; })),
-                if (_groups.isEmpty) const InfoCard(title: 'Chưa được xếp vào đoàn'),
-                const InfoCard(title: 'Quản lý đoàn và điểm danh', subtitle: 'Chờ tích hợp từ Thuận'),
-                InfoCard(
-                  title: 'Bản đồ và vị trí cá nhân',
-                  subtitle: 'Xem bản đồ OpenStreetMap và định vị GPS',
-                  icon: Icons.map_outlined,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          PersonalMapScreen(groupName: group?.groupName),
-                    ),
-                  ),
-                ),
-              ]),
-              if (group == null)
-                const Center(child: Text('Chưa được xếp vào đoàn'))
-              else
-                Column(
+          child: _signingOut
+              ? const Center(child: CircularProgressIndicator())
+              : IndexedStack(
+                  index: _tab,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                      child: Column(children: [
-                        if (_groups.length > 1)
-                          DropdownButton<int>(
-                            value: group.groupId, isExpanded: true,
-                            items: [
-                              for (final item in _groups)
-                                DropdownMenuItem(value: item.groupId, child: Text(item.groupName, overflow: TextOverflow.ellipsis)),
-                            ],
-                            onChanged: (id) => setState(() => _setGroup(id)),
-                          ),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final item in _ConversationView.values)
-                              ChoiceChip(
-                                label: Text(_conversationNames[item.index]),
-                                selected: _conversation == item,
-                                onSelected: (_) => setState(() => _conversation = item),
-                              ),
-                          ],
-                        ),
-                      ]),
+                    _page([
+                      SectionHeading(
+                        widget.session.fullName,
+                        subtitle: 'Phiên kiểm thử tích hợp',
+                      ),
+                      InfoCard(
+                        title: 'Lịch trình',
+                        icon: Icons.route_outlined,
+                        onTap: () => setState(() => _tab = 1),
+                      ),
+                      InfoCard(
+                        title: 'Thông báo đoàn',
+                        icon: Icons.notifications_outlined,
+                        onTap: () => setState(() {
+                          _conversation = _ConversationView.announcements;
+                          _tab = 3;
+                        }),
+                      ),
+                    ]),
+                    ItineraryScreen(
+                      repository: widget.itineraries,
+                      groups: names,
+                      groupId: _groupId,
+                      onGroupSelected: (id) => setState(() => _setGroup(id)),
+                      onOnlineRefresh: _syncGroupsAndReminders,
                     ),
-                    Expanded(child: _GroupCommunication(
-                      key: ValueKey(group.groupId), group: group, auth: widget.auth, http: widget.http,
-                      view: _conversation, reminders: widget.reminders,
-                      pendingAnnouncementId: _announcementId, highlightedItinerary: _highlightedItinerary,
-                      onAnnouncementHandled: () => setState(() => _announcementId = null),
-                      onSessionExpired: _logout,
-                      onSectionSelected: (view) => setState(() => _conversation = view),
-                      onTestReminder: _testReminder,
-                      notifications: widget.notifications, userId: widget.session.userId,
-                    )),
+                    _page([
+                      for (final group in _groups)
+                        InfoCard(
+                          title: group.groupName,
+                          subtitle: group.memberRole,
+                          icon: Icons.groups_outlined,
+                          onTap: () => setState(() {
+                            _setGroup(group.groupId);
+                            _tab = 1;
+                          }),
+                        ),
+                      if (_groups.isEmpty)
+                        const InfoCard(title: 'Chưa được xếp vào đoàn'),
+                      const InfoCard(
+                        title: 'Quản lý đoàn và điểm danh',
+                        subtitle: 'Chờ tích hợp từ Thuận',
+                      ),
+                      InfoCard(
+                        title: 'Bản đồ và vị trí cá nhân',
+                        subtitle: 'Xem bản đồ OpenStreetMap và định vị GPS',
+                        icon: Icons.map_outlined,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                PersonalMapScreen(groupName: group?.groupName),
+                          ),
+                        ),
+                      ),
+                    ]),
+                    if (group == null)
+                      const Center(child: Text('Chưa được xếp vào đoàn'))
+                    else
+                      Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                            child: Column(
+                              children: [
+                                if (_groups.length > 1)
+                                  DropdownButton<int>(
+                                    value: group.groupId,
+                                    isExpanded: true,
+                                    items: [
+                                      for (final item in _groups)
+                                        DropdownMenuItem(
+                                          value: item.groupId,
+                                          child: Text(
+                                            item.groupName,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (id) =>
+                                        setState(() => _setGroup(id)),
+                                  ),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    for (final item in _ConversationView.values)
+                                      ChoiceChip(
+                                        label: Text(
+                                          _conversationNames[item.index],
+                                        ),
+                                        selected: _conversation == item,
+                                        onSelected: (_) => setState(
+                                          () => _conversation = item,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: _GroupCommunication(
+                              key: ValueKey(group.groupId),
+                              group: group,
+                              auth: widget.auth,
+                              http: widget.http,
+                              view: _conversation,
+                              reminders: widget.reminders,
+                              targetAnnouncement: _targetAnnouncement,
+                              highlightedItinerary: _highlightedItinerary,
+                              onAnnouncementHandled: () =>
+                                  setState(() => _targetAnnouncement = null),
+                              onSessionExpired: widget.onSessionExpired,
+                              onSectionSelected: (view) =>
+                                  setState(() => _conversation = view),
+                              onTestReminder: _testReminder,
+                              notifications: widget.notifications,
+                              userId: widget.session.userId,
+                            ),
+                          ),
+                        ],
+                      ),
+                    _page([
+                      SectionHeading(
+                        widget.session.fullName,
+                        subtitle: 'Tài khoản kiểm thử',
+                      ),
+                      SwitchListTile(
+                        title: const Text('Giao diện tối'),
+                        value: widget.dark,
+                        onChanged: widget.onDarkChanged,
+                      ),
+                      const InfoCard(
+                        title: 'Tài khoản và đặt tour',
+                        subtitle: 'Chờ tích hợp từ Tâm',
+                      ),
+                      OutlinedButton(
+                        onPressed: _logout,
+                        child: const Text('Đổi tài khoản'),
+                      ),
+                    ]),
                   ],
                 ),
-              _page([
-                SectionHeading(widget.session.fullName, subtitle: 'Tài khoản kiểm thử'),
-                SwitchListTile(title: const Text('Giao diện tối'), value: widget.dark, onChanged: widget.onDarkChanged),
-                const InfoCard(title: 'Tài khoản và đặt tour', subtitle: 'Chờ tích hợp từ Tâm'),
-                OutlinedButton(onPressed: _logout, child: const Text('Đổi tài khoản')),
-              ]),
-            ],
-          ),
         ),
-        bottomNavigationBar: _signingOut ? null : NavigationBar(
-          selectedIndex: _tab, onDestinationSelected: (index) => setState(() => _tab = index),
-          destinations: [
-            for (final (index, icon) in _tabIcons.indexed)
-              NavigationDestination(icon: Icon(icon), label: _tabNames[index]),
-          ],
-        ),
+        bottomNavigationBar: _signingOut
+            ? null
+            : NavigationBar(
+                selectedIndex: _tab,
+                onDestinationSelected: (index) => setState(() => _tab = index),
+                destinations: [
+                  for (final (index, icon) in _tabIcons.indexed)
+                    NavigationDestination(
+                      icon: Icon(icon),
+                      label: _tabNames[index],
+                    ),
+                ],
+              ),
       ),
     );
   }
 
-  static const _tabNames = ['Trang chủ', 'Lịch trình', 'Đoàn của tôi', 'Tin nhắn', 'Tài khoản'];
-  static const _tabIcons = [Icons.home_outlined, Icons.calendar_month_outlined, Icons.groups_outlined,
-    Icons.chat_bubble_outline, Icons.person_outline];
+  static const _tabNames = [
+    'Trang chủ',
+    'Lịch trình',
+    'Đoàn của tôi',
+    'Tin nhắn',
+    'Tài khoản',
+  ];
+  static const _tabIcons = [
+    Icons.home_outlined,
+    Icons.calendar_month_outlined,
+    Icons.groups_outlined,
+    Icons.chat_bubble_outline,
+    Icons.person_outline,
+  ];
   static const _conversationNames = ['Chat đoàn', 'Thông báo', 'Nhắc lịch'];
 
   Widget _page(List<Widget> children) => Center(
-    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
-      child: ListView(padding: const EdgeInsets.all(16), children: children)),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: ListView(padding: const EdgeInsets.all(16), children: children),
+    ),
   );
 }
 
 class _GroupCommunication extends StatefulWidget {
   const _GroupCommunication({
-    super.key, required this.group, required this.auth, required this.http,
-    required this.view, required this.reminders, required this.pendingAnnouncementId,
-    required this.highlightedItinerary, required this.onAnnouncementHandled,
-    required this.onSessionExpired, required this.onSectionSelected,
-    required this.onTestReminder, required this.notifications, required this.userId,
+    super.key,
+    required this.group,
+    required this.auth,
+    required this.http,
+    required this.view,
+    required this.reminders,
+    required this.targetAnnouncement,
+    required this.highlightedItinerary,
+    required this.onAnnouncementHandled,
+    required this.onSessionExpired,
+    required this.onSectionSelected,
+    required this.onTestReminder,
+    required this.notifications,
+    required this.userId,
   });
 
   final TourGroupSummary group;
@@ -386,7 +521,7 @@ class _GroupCommunication extends StatefulWidget {
   final ThienHttpClient http;
   final _ConversationView view;
   final DepartureReminderController reminders;
-  final int? pendingAnnouncementId;
+  final GroupAnnouncement? targetAnnouncement;
   final String? highlightedItinerary;
   final VoidCallback onAnnouncementHandled;
   final VoidCallback onSessionExpired;
@@ -402,13 +537,21 @@ class _GroupCommunication extends StatefulWidget {
 class _GroupCommunicationState extends State<_GroupCommunication> {
   late final _socket = ChatWebSocketClient(wsUrl: widget.http.config.wsUrl);
   late final _chat = GroupChatController(
-    groupId: widget.group.groupId, initialGroupName: widget.group.groupName,
+    groupId: widget.group.groupId,
+    initialGroupName: widget.group.groupName,
     authProvider: widget.auth,
-    chatRepository: ChatRepository(httpClient: widget.http, realtimeTransport: _socket),
+    chatRepository: ChatRepository(
+      httpClient: widget.http,
+      realtimeTransport: _socket,
+    ),
   );
   late final _announcements = AnnouncementController(
-    authProvider: widget.auth, filterGroupId: widget.group.groupId,
-    repository: AnnouncementRepository(httpClient: widget.http, realtimeTransport: _socket),
+    authProvider: widget.auth,
+    filterGroupId: widget.group.groupId,
+    repository: AnnouncementRepository(
+      httpClient: widget.http,
+      realtimeTransport: _socket,
+    ),
   );
 
   @override
@@ -422,7 +565,9 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
   Future<void> _testAnnouncement() async {
     final item = _announcements.items.firstOrNull;
     if (item == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đoàn chưa có thông báo.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Đoàn chưa có thông báo.')));
       return;
     }
     await widget.notifications.showImmediateNotification(
@@ -430,7 +575,9 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
       title: 'Thông báo đoàn: ${item.title}',
       body: item.body,
       payload: NotificationRoutePayload.announcement(
-        groupId: item.groupId, announcementId: item.id, recipientUserId: widget.userId,
+        groupId: item.groupId,
+        announcementId: item.id,
+        recipientUserId: widget.userId,
       ).toJsonString(),
     );
   }
@@ -439,18 +586,25 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
   Widget build(BuildContext context) => IndexedStack(
     index: widget.view.index,
     children: [
-      GroupChatScreen(controller: _chat, onSessionExpired: widget.onSessionExpired),
-      AnnouncementsScreen(
-        controller: _announcements, availableGroups: [widget.group],
+      GroupChatScreen(
+        controller: _chat,
         onSessionExpired: widget.onSessionExpired,
-        onNavigateToGroupChat: (_, _) => widget.onSectionSelected(_ConversationView.chat),
-        onNavigateToReminders: () => widget.onSectionSelected(_ConversationView.reminders),
-        pendingOpenAnnouncementId: widget.pendingAnnouncementId,
+      ),
+      AnnouncementsScreen(
+        controller: _announcements,
+        availableGroups: [widget.group],
+        onSessionExpired: widget.onSessionExpired,
+        onNavigateToGroupChat: (_, _) =>
+            widget.onSectionSelected(_ConversationView.chat),
+        onNavigateToReminders: () =>
+            widget.onSectionSelected(_ConversationView.reminders),
+        pendingOpenAnnouncementId: widget.targetAnnouncement?.id,
         onPendingAnnouncementHandled: widget.onAnnouncementHandled,
-        verifyPendingAnnouncement: true,
+        verifiedPendingAnnouncement: widget.targetAnnouncement,
       ),
       DepartureRemindersScreen(
-        controller: widget.reminders, groupId: widget.group.groupId,
+        controller: widget.reminders,
+        groupId: widget.group.groupId,
         highlightedItineraryItemId: widget.highlightedItinerary,
         onSendTestNotification: () => widget.onTestReminder(false),
         onScheduleShortTestReminder: () => widget.onTestReminder(true),

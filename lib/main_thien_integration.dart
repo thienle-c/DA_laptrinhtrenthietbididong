@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app/unified_shell.dart';
 import 'features/thien/contracts/thien_integrations.dart';
 import 'features/thien/controllers/announcement_controller.dart';
 import 'features/thien/controllers/departure_reminder_controller.dart';
@@ -20,6 +21,11 @@ import 'features/thien/services/thien_api_config.dart';
 import 'features/thien/services/thien_api_exception.dart';
 import 'features/thien/services/thien_http_client.dart';
 import 'features/thien/theme/thien_theme.dart';
+import 'features/viet/repositories/itinerary_repository.dart';
+import 'features/viet/screens/itinerary_screen.dart';
+import 'features/viet/services/itinerary_local_db.dart';
+import 'features/viet/services/offline_itinerary_access.dart';
+import 'ui_preview/theme/preview_theme.dart';
 
 /// Điểm khởi chạy kiểm thử tích hợp với backend PHP REST + MySQL + WebSocket thật.
 /// Không hard-code token hoặc mật khẩu; người dùng nhập token ở màn hình truy cập
@@ -30,7 +36,9 @@ void main() {
 }
 
 class ThienIntegrationApp extends StatefulWidget {
-  const ThienIntegrationApp({super.key});
+  const ThienIntegrationApp({super.key, this.unified = false});
+
+  final bool unified;
 
   @override
   State<ThienIntegrationApp> createState() => _ThienIntegrationAppState();
@@ -56,8 +64,17 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
       FlutterLocalNotificationGateway();
   final ReminderLocalDb _localDb = ReminderLocalDb();
   final _MutableSessionProvider _authProvider = _MutableSessionProvider();
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  late final ItineraryLocalDb _itineraryDb = ItineraryLocalDb();
+  static const _offlineAccess = OfflineItineraryAccess();
 
   _IntegrationScope? _scope;
+  ItineraryRepository? _offlineRepository;
+  Map<int, String> _offlineGroups = const {};
+  int? _offlineGroup;
+  Timer? _accessTimer;
+  bool _dark = false;
+  bool _endingSession = false;
   NotificationRoutePayload? _pendingRoute;
   int _pendingRouteSeq = 0;
   String? _loginError;
@@ -89,7 +106,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
       }
     }
 
-    if (_initialToken.trim().isNotEmpty) {
+    if (!widget.unified && _initialToken.trim().isNotEmpty) {
       final err = await _authenticateWithToken(
         token: _initialToken.trim(),
         apiBaseUrl: _defaultApiBase,
@@ -140,6 +157,10 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
 
     try {
       final data = await httpClient.getJson('/thien/session_context.php');
+      if (!mounted) {
+        httpClient.close();
+        return null;
+      }
       final userMap = data['user'] as Map<String, dynamic>;
       final verifiedSession = AuthSession(
         userId: (userMap['id'] as num).toInt(),
@@ -157,6 +178,62 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
           isActiveMember: (g['is_active_member'] as bool?) ?? false,
         );
       }).toList();
+
+      ItineraryRepository? viet;
+      if (widget.unified) {
+        final server = _serverKey(apiBaseUrl);
+        final expires = DateTime.tryParse(
+          userMap['expires_at_utc'] as String? ?? '',
+        );
+        final localExpiry = DateTime.now().toUtc().add(
+          OfflineItineraryAccess.maxAge,
+        );
+        final validUntil = expires != null && expires.isBefore(localExpiry)
+            ? expires
+            : localExpiry;
+        var canDownload = false;
+        try {
+          final previousGrant = await _offlineAccess.read();
+          if (previousGrant != null &&
+              (previousGrant.userId != verifiedSession.userId ||
+                  previousGrant.server != server)) {
+            await _offlineAccess.clear();
+            await _itineraryDb.remove((
+              server: previousGrant.server,
+              userId: previousGrant.userId,
+            ));
+            await _clearUserReminders(previousGrant.userId);
+          }
+          // Only high-entropy fixture tokens may unlock offline downloads.
+          if (expires != null && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(token)) {
+            await _offlineAccess.write(
+              OfflineItineraryGrant(
+                server: server,
+                userId: verifiedSession.userId,
+                fingerprint: OfflineItineraryAccess.fingerprint(token),
+                expiresAtUtc: validUntil,
+              ),
+            );
+            canDownload = true;
+          } else {
+            await _offlineAccess.clear();
+          }
+        } catch (_) {
+          // Online use remains available when the platform store is unavailable.
+        }
+        viet = ItineraryRepository(
+          account: (server: server, userId: verifiedSession.userId),
+          localDb: _itineraryDb,
+          offlineUntil: canDownload ? validUntil : null,
+          http: httpClient,
+          onSessionInvalid: () async {
+            await _offlineAccess.clear();
+            if (mounted) unawaited(_logoutOrSwitchAccount(keepPending: true));
+          },
+        );
+        await viet.retainGroups(groups.map((group) => group.groupId).toSet());
+        _limitAccess(validUntil);
+      }
 
       final rawItineraries = (data['itinerary_items'] as List<dynamic>? ?? []);
       final itineraries = rawItineraries.whereType<Map<String, dynamic>>().map((
@@ -194,8 +271,8 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
       final reminderRepo = ReminderRepository(
         localDb: _localDb,
         notificationGateway: _notificationGateway,
-        groupAccessProvider: _ServerGroupAdapter(groups),
-        itinerarySourceProvider: _ServerItineraryAdapter(itineraries),
+        groupAccessProvider: viet ?? _ServerGroupAdapter(groups),
+        itinerarySourceProvider: viet ?? _ServerItineraryAdapter(itineraries),
       );
 
       final scope = _IntegrationScope(
@@ -217,6 +294,8 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
           authProvider: _authProvider,
           repository: reminderRepo,
         ),
+        http: httpClient,
+        itineraryRepository: viet,
       );
 
       if (mounted) {
@@ -228,16 +307,105 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
       return null;
     } on ThienApiException catch (e) {
       _authProvider.setSession(null);
+      httpClient.close();
+      if (widget.unified && mounted) {
+        if (e.kind == ThienApiErrorKind.network &&
+            await _openOffline(token, apiBaseUrl)) {
+          return null;
+        }
+        if (e.isAuthFailure ||
+            e.isForbidden ||
+            e.statusCode == 401 ||
+            e.statusCode == 403) {
+          await _invalidateOfflineToken(token, apiBaseUrl);
+        }
+      }
       return e.message;
     } catch (e) {
       _authProvider.setSession(null);
+      httpClient.close();
       return 'Không thể kết nối máy chủ kiểm thử: $e';
     }
   }
 
-  Future<void> _logoutOrSwitchAccount() async {
-    final currentUserId = _scope?.session.userId;
+  String _serverKey(String apiBaseUrl) =>
+      Uri.parse(apiBaseUrl.trim())
+          .normalizePath()
+          .toString()
+          .replaceFirst(RegExp(r'/+$'), '');
+
+  Future<void> _invalidateOfflineToken(String token, String server) async {
+    try {
+      final grant = await _offlineAccess.read();
+      if (grant == null || !grant.matches(_serverKey(server), token)) return;
+      await _offlineAccess.clear();
+      await _itineraryDb.remove((server: grant.server, userId: grant.userId));
+      await _clearUserReminders(grant.userId);
+    } catch (_) {
+      // The server denial remains authoritative.
+    }
+  }
+
+  Future<bool> _openOffline(String token, String server) async {
+    try {
+      final grant = await _offlineAccess.read();
+      if (grant == null ||
+          !grant.matches(_serverKey(server), token) ||
+          !grant.validAt(DateTime.now().toUtc())) {
+        return false;
+      }
+      final repo = ItineraryRepository(
+        account: (server: grant.server, userId: grant.userId),
+        localDb: _itineraryDb,
+        offlineUntil: grant.expiresAtUtc,
+      );
+      final groups = await repo.savedGroups();
+      if (!mounted || !grant.validAt(DateTime.now().toUtc())) return false;
+      _limitAccess(grant.expiresAtUtc);
+      setState(() {
+        _offlineRepository = repo;
+        _offlineGroups = groups;
+        _offlineGroup = groups.keys.firstOrNull;
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _limitAccess(DateTime expiresAtUtc) {
+    _accessTimer?.cancel();
+    _accessTimer = Timer(expiresAtUtc.difference(DateTime.now().toUtc()), () {
+      if (!mounted) return;
+      if (_scope != null) {
+        unawaited(_logoutOrSwitchAccount());
+      } else {
+        _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+        setState(() => _offlineRepository = null);
+      }
+    });
+  }
+
+  Future<void> _logoutOrSwitchAccount({bool keepPending = false}) async {
+    if (_endingSession) return;
+    _endingSession = true;
+    try {
+      await _clearSession(keepPending: keepPending);
+    } finally {
+      _endingSession = false;
+    }
+  }
+
+  Future<void> _clearSession({required bool keepPending}) async {
+    _accessTimer?.cancel();
+    if (widget.unified) {
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    }
+    final itineraryAccount =
+        _scope?.itineraryRepository?.account ?? _offlineRepository?.account;
+    final currentUserId = _scope?.session.userId ?? itineraryAccount?.userId;
     if (currentUserId != null) {
+      await _scope?.reminderController.waitForSync();
       await _clearUserReminders(currentUserId);
       for (final id in [
         _testReminderId,
@@ -247,13 +415,18 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
         await _notificationGateway.cancelReminder(id);
       }
     }
+    if (itineraryAccount != null) {
+      await _offlineAccess.clear();
+      await _itineraryDb.remove(itineraryAccount);
+    }
     await _disposeCurrentScope();
     _authProvider.setSession(null);
     if (mounted) {
       setState(() {
         _scope = null;
         _loginError = null;
-        _pendingRoute = null;
+        if (!keepPending) _pendingRoute = null;
+        _offlineRepository = null;
       });
     }
   }
@@ -274,6 +447,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
     old.announcementController.dispose();
     old.reminderController.dispose();
     await old.wsClient.dispose();
+    old.http.close();
   }
 
   Future<void> _sendTestReminderNotification() async {
@@ -353,9 +527,11 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
 
   @override
   void dispose() {
+    _accessTimer?.cancel();
     _disposeCurrentScope();
     _authProvider.dispose();
     _localDb.close();
+    if (widget.unified) unawaited(_itineraryDb.close());
     super.dispose();
   }
 
@@ -363,11 +539,44 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
   Widget build(BuildContext context) {
     final scope = _scope;
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'CMP177 - Tích hợp kiểm thử',
-      theme: ThienTheme.buildTheme(),
+      theme: widget.unified
+          ? previewTheme(Brightness.light)
+          : ThienTheme.buildTheme(),
+      darkTheme: widget.unified ? previewTheme(Brightness.dark) : null,
+      themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
       home: _bootstrapping
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : _offlineRepository != null
+          ? Scaffold(
+              appBar: AppBar(
+                title: const Text('Lịch trình ngoại tuyến'),
+                actions: [
+                  IconButton(
+                    tooltip: 'Kết nối và đăng nhập lại',
+                    icon: const Icon(Icons.cloud_sync_outlined),
+                    onPressed: () {
+                      _accessTimer?.cancel();
+                      setState(() => _offlineRepository = null);
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Đổi tài khoản',
+                    icon: const Icon(Icons.logout),
+                    onPressed: _logoutOrSwitchAccount,
+                  ),
+                ],
+              ),
+              body: ItineraryScreen(
+                repository: _offlineRepository!,
+                groups: _offlineGroups,
+                groupId: _offlineGroup,
+                onGroupSelected: (group) =>
+                    setState(() => _offlineGroup = group),
+              ),
+            )
           : scope == null
           ? IntegrationLoginScreen(
               initialApiBaseUrl: _defaultApiBase,
@@ -375,6 +584,28 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
               initialError: _loginError,
               hasPendingNotification: _pendingRoute != null,
               onAuthenticate: _authenticateWithToken,
+            )
+          : widget.unified
+          ? UnifiedShell(
+              key: ValueKey(scope.session.userId),
+              session: scope.session,
+              auth: _authProvider,
+              groups: scope.groups,
+              http: scope.http,
+              itineraries: scope.itineraryRepository!,
+              reminders: scope.reminderController,
+              notifications: _notificationGateway,
+              onLogout: _logoutOrSwitchAccount,
+              onSessionExpired: () => _logoutOrSwitchAccount(keepPending: true),
+              dark: _dark,
+              onDarkChanged: (value) => setState(() => _dark = value),
+              pending: _pendingRoute,
+              routeSequence: _pendingRouteSeq,
+              onRouteConsumed: (sequence) {
+                if (mounted && sequence == _pendingRouteSeq) {
+                  setState(() => _pendingRoute = null);
+                }
+              },
             )
           : ThienHubScreen(
               key: ValueKey(scope.session.userId),
@@ -410,6 +641,8 @@ class _IntegrationScope {
     required this.chatController,
     required this.announcementController,
     required this.reminderController,
+    required this.http,
+    required this.itineraryRepository,
   });
 
   final AuthSession session;
@@ -418,6 +651,8 @@ class _IntegrationScope {
   final GroupChatController chatController;
   final AnnouncementController announcementController;
   final DepartureReminderController reminderController;
+  final ThienHttpClient http;
+  final ItineraryRepository? itineraryRepository;
 
   String get userRoleLabel {
     final firstGroup = groups.firstOrNull;

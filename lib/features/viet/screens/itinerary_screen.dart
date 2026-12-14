@@ -1,7 +1,8 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../ui_preview/widgets/preview_widgets.dart' show InfoCard, SectionHeading, StatusPill;
+import '../../../ui_preview/widgets/preview_widgets.dart'
+    show InfoCard, SectionHeading, StatusPill;
 import '../../thien/services/thien_api_exception.dart';
 import '../controllers/itinerary_controller.dart';
 import '../models/itinerary.dart';
@@ -40,15 +41,18 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
   @override
   void didUpdateWidget(covariant ItineraryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.groupId != oldWidget.groupId || widget.repository != oldWidget.repository) _bind();
+    if (widget.groupId != oldWidget.groupId ||
+        widget.repository != oldWidget.repository) {
+      _bind();
+    }
   }
 
   void _bind() {
     _controller?.dispose();
     final groupId = widget.groupId;
-    _controller = groupId == null ? null : ItineraryController(
-      repository: widget.repository, groupId: groupId,
-    );
+    _controller = groupId == null
+        ? null
+        : ItineraryController(repository: widget.repository, groupId: groupId);
     _controller?.refresh();
   }
 
@@ -58,10 +62,15 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
     super.dispose();
   }
 
-  Future<void> _refresh(ItineraryController controller, {bool download = false}) async {
+  Future<void> _refresh(
+    ItineraryController controller, {
+    bool download = false,
+  }) async {
     if (controller.busy) return;
     await controller.refresh(download: download);
-    if (mounted && identical(controller, _controller) && controller.data?.offline == false &&
+    if (mounted &&
+        identical(controller, _controller) &&
+        controller.data?.offline == false &&
         controller.error == null) {
       await widget.onOnlineRefresh?.call();
     }
@@ -71,21 +80,37 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
     if (_opening) return;
     _opening = true;
     try {
-      final item = await controller.detail(id);
+      final (:item, :offline) = await controller.detail(id);
       if (!mounted || !identical(controller, _controller)) return;
       if (item == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Không có chi tiết đã tải cho mốc này.')),
+          const SnackBar(
+            content: Text('Không có chi tiết đã tải cho mốc này.'),
+          ),
         );
         return;
       }
-      await Navigator.push(context, MaterialPageRoute<void>(
-        builder: (_) => _ItineraryDetail(item: item, offline: controller.data?.offline ?? true),
-      ));
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => _ItineraryDetail(item: item, offline: offline),
+        ),
+      );
     } on ThienApiException catch (error) {
       if (mounted && identical(controller, _controller)) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
-        if (error.isForbidden || error.isAuthFailure) await controller.refresh();
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+        if (error.isForbidden || error.isAuthFailure) {
+          await controller.refresh();
+        }
+      }
+    } catch (_) {
+      if (mounted && identical(controller, _controller)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể tải chi tiết. Vui lòng thử lại.'),
+          ),
+        );
       }
     } finally {
       _opening = false;
@@ -96,10 +121,12 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
   Widget build(BuildContext context) {
     final controller = _controller;
     if (controller == null) {
-      return const Center(child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Text('Chưa có lịch trình đoàn.'),
-      ));
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('Chưa có lịch trình đoàn.'),
+        ),
+      );
     }
     return ListenableBuilder(
       listenable: controller,
@@ -112,10 +139,17 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
               initialValue: widget.groupId,
               decoration: const InputDecoration(labelText: 'Đoàn du lịch'),
               isExpanded: true,
-              items: widget.groups.entries.map((group) => DropdownMenuItem(
-                value: group.key, child: Text(group.value, overflow: TextOverflow.ellipsis),
-              )).toList(),
-              onChanged: (id) { if (id != null) widget.onGroupSelected(id); },
+              items: widget.groups.entries
+                  .map(
+                    (group) => DropdownMenuItem(
+                      value: group.key,
+                      child: Text(group.value, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (id) {
+                if (id != null) widget.onGroupSelected(id);
+              },
             ),
           SectionHeading(widget.groups[widget.groupId] ?? 'Lịch trình đoàn'),
           if (controller.busy) const LinearProgressIndicator(),
@@ -123,28 +157,42 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
             InfoCard(title: controller.error!, icon: Icons.error_outline),
           if (data?.offline == true)
             InfoCard(
-              title: data?.snapshot == null ? 'Chưa có dữ liệu offline' : 'Đang xem bản đã tải',
+              title: data?.snapshot == null
+                  ? 'Chưa có dữ liệu offline'
+                  : 'Đang xem bản đã tải',
               icon: Icons.cloud_off_outlined,
-              subtitle: data?.savedAt == null ? 'Kết nối để tải lịch trình của đoàn.' : null,
+              subtitle: data?.savedAt == null
+                  ? 'Kết nối để tải lịch trình của đoàn.'
+                  : null,
             ),
           if (data?.savedAt case final DateTime saved)
-            Text('Đồng bộ bản tải: ${DateFormat('dd/MM/yyyy HH:mm').format(saved.toLocal())}'),
+            Text(
+              'Đồng bộ bản tải: ${DateFormat('dd/MM/yyyy HH:mm').format(saved.toLocal())}',
+            ),
           Wrap(
-            spacing: 8, runSpacing: 8,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               if (!widget.repository.offlineOnly)
                 OutlinedButton.icon(
-                  onPressed: controller.busy ? null : () => _refresh(controller),
-                  icon: const Icon(Icons.refresh), label: const Text('Làm mới'),
+                  onPressed: controller.busy
+                      ? null
+                      : () => _refresh(controller),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Làm mới'),
                 ),
               if (data?.savedAt != null)
                 TextButton.icon(
                   onPressed: controller.busy ? null : controller.removeDownload,
-                  icon: const Icon(Icons.delete_outline), label: const Text('Xóa bản tải'),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Xóa bản tải'),
                 )
-              else if (data?.offline == false && widget.repository.canReadOffline)
+              else if (data?.offline == false &&
+                  widget.repository.canReadOffline)
                 FilledButton.icon(
-                  onPressed: controller.busy ? null : () => _refresh(controller, download: true),
+                  onPressed: controller.busy
+                      ? null
+                      : () => _refresh(controller, download: true),
                   icon: const Icon(Icons.download_outlined),
                   label: const Text('Tải lịch trình offline'),
                 ),
@@ -159,7 +207,8 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
             constraints: const BoxConstraints(maxWidth: 760),
             child: ListView.builder(
               padding: const EdgeInsets.all(16),
-              itemCount: headers.length + items.length + (items.isEmpty ? 1 : 0),
+              itemCount:
+                  headers.length + items.length + (items.isEmpty ? 1 : 0),
               itemBuilder: (context, index) {
                 if (index < headers.length) return headers[index];
                 if (items.isEmpty) {
@@ -170,8 +219,10 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                 final itemIndex = index - headers.length;
                 final item = items[itemIndex];
                 final day = days.format(item.startsAtUtc.toLocal());
-                final startsDay = itemIndex == 0 ||
-                    days.format(items[itemIndex - 1].startsAtUtc.toLocal()) != day;
+                final startsDay =
+                    itemIndex == 0 ||
+                    days.format(items[itemIndex - 1].startsAtUtc.toLocal()) !=
+                        day;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -183,10 +234,20 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                           width: 76,
                           child: Padding(
                             padding: const EdgeInsets.only(top: 16, right: 8),
-                            child: Column(children: [
-                              Text(DateFormat.Hm().format(item.startsAtUtc.toLocal())),
-                              Icon(Icons.circle, size: 10, color: Theme.of(context).colorScheme.primary),
-                            ]),
+                            child: Column(
+                              children: [
+                                Text(
+                                  DateFormat.Hm().format(
+                                    item.startsAtUtc.toLocal(),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.circle,
+                                  size: 10,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         Expanded(
@@ -196,7 +257,8 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (item.locationName case final String place) Text(place),
+                                  if (item.locationName case final String place)
+                                    Text(place),
                                   const SizedBox(height: 8),
                                   _status(context, item.status),
                                 ],
@@ -222,7 +284,10 @@ Widget _status(BuildContext context, ItineraryStatus status) {
   final colors = Theme.of(context).colorScheme;
   return switch (status) {
     ItineraryStatus.scheduled => const StatusPill('Đã lên lịch'),
-    ItineraryStatus.updated => StatusPill('Đã thay đổi', color: colors.tertiary),
+    ItineraryStatus.updated => StatusPill(
+      'Đã thay đổi',
+      color: colors.tertiary,
+    ),
     ItineraryStatus.cancelled => StatusPill('Đã hủy', color: colors.error),
   };
 }
@@ -244,8 +309,14 @@ class _ItineraryDetail extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                SectionHeading(item.title, subtitle: offline ? 'Dữ liệu đã tải' : null),
-                Align(alignment: Alignment.centerLeft, child: _status(context, item.status)),
+                SectionHeading(
+                  item.title,
+                  subtitle: offline ? 'Dữ liệu đã tải' : null,
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _status(context, item.status),
+                ),
                 const SizedBox(height: 16),
                 InfoCard(
                   icon: Icons.schedule,
@@ -254,7 +325,8 @@ class _ItineraryDetail extends StatelessWidget {
                       ? item.locationName
                       : 'Kết thúc: ${format.format(item.endsAtUtc!.toLocal())}\n${item.locationName ?? ''}',
                 ),
-                if (item.description case final String description) Text(description),
+                if (item.description case final String description)
+                  Text(description),
                 const SizedBox(height: 16),
                 Text('Cập nhật: ${format.format(item.updatedAtUtc.toLocal())}'),
               ],

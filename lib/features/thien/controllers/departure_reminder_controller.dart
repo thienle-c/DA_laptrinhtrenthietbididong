@@ -20,6 +20,7 @@ class DepartureReminderController extends ChangeNotifier {
   DateTime? _lastSyncedAtUtc;
   String? _statusMessage;
   bool _disposed = false;
+  Future<void>? _activeSync;
 
   List<DepartureReminderRecord> get records => List.unmodifiable(_records);
   bool get loading => _loading;
@@ -30,6 +31,22 @@ class DepartureReminderController extends ChangeNotifier {
   bool get hasSession => authProvider.currentSession != null;
 
   Future<void> initializeAndSync() async {
+    final current = _activeSync;
+    if (current != null) return current;
+    final future = _sync();
+    _activeSync = future;
+    try {
+      await future;
+    } finally {
+      _activeSync = null;
+    }
+  }
+
+  Future<void> waitForSync() async {
+    await _activeSync;
+  }
+
+  Future<void> _sync() async {
     final session = authProvider.currentSession;
     if (session == null) {
       _records.clear();

@@ -31,6 +31,7 @@ Dự án không dùng Firebase. Phiên bản kiểm tra trên máy tích hợp g
 | --- | --- |
 | `lib/` | Entrypoint và mã Flutter |
 | `lib/features/thien/` | Chat, thông báo, nhắc lịch, SQLite và client REST/WebSocket |
+| `lib/features/viet/` | Lịch trình REST và bản tải ngoại tuyến SQLite |
 | `lib/Views/` | Các màn hình mẫu hiện có |
 | `backend/api/` | Document root và endpoint REST |
 | `backend/core/` | PDO, xác thực Bearer, phân quyền đoàn, lưu chat |
@@ -97,15 +98,25 @@ REST lưu thông báo và mục hàng đợi trong cùng giao dịch MySQL. Work
 ```powershell
 flutter devices
 flutter run -d <device-id> -t lib/main.dart
+flutter run -d <device-id> -t lib/main_integration.dart
+flutter run -d <device-id> -t lib/main_ui_preview.dart
 flutter run -d <device-id> -t lib/main_thien_dev.dart
 flutter run -d <device-id> -t lib/main_thien_integration.dart
 ```
 
-- `main.dart` là entrypoint chung, hiện hiển thị màn hình mẫu. Đăng nhập chính thức, điều hướng chung và các chức năng của Thuận, Việt, Tâm, Thiện còn chờ tích hợp hoặc xác minh trong entrypoint này.
+- `main.dart` giữ màn hình mặc định của nhóm. `main_integration.dart` là giao diện tích hợp kiểm thử với REST/MySQL/WebSocket thật và năm tab của Việt. Đăng nhập ở đây dùng Bearer token fixture.
+- `main_ui_preview.dart` chạy prototype của Việt với dữ liệu và trạng thái ngoại tuyến mô phỏng. Các màn hình tích hợp dùng lại theme và widget trình bày của prototype.
 - `main_thien_dev.dart` chạy Mock để thử giao diện và luồng cục bộ.
-- `main_thien_integration.dart` chạy chat, thông báo và nhắc khởi hành với backend thật. Kiểm thử Android dùng entrypoint này.
+- `main_thien_integration.dart` chạy chat, thông báo và nhắc khởi hành với backend thật trong giao diện riêng của Thiên. Kiểm thử giao diện chung dùng `main_integration.dart`.
 
-Chat và thông báo đoàn đã được thử tích hợp với MySQL tại máy phát triển, gồm gửi/nhận, quyền theo đoàn, kiểm tra phiên và đồng bộ lại sau restart worker. Android Emulator dùng để xác minh thông báo cục bộ. Kiểm thử widget và entrypoint Mock xác minh giao diện hoặc luồng mô phỏng. Điện thoại thật và quy trình liên phân hệ trong ứng dụng chính vẫn cần kiểm thử khi tích hợp.
+Giao diện tích hợp có lịch trình thật, chat, thông báo và nhắc khởi hành. Chọn đoàn trong Lịch trình hoặc Tin nhắn để đổi phạm vi. Thông báo Android được định tuyến theo đoàn và người nhận đã xác thực. Tâm cung cấp `AuthSessionProvider` và luồng đăng nhập chính thức. Thuận cung cấp `GroupAccessProvider` và luồng quản lý đoàn/QR. Thiện cung cấp luồng bản đồ và chia sẻ vị trí. Những tác vụ này có trạng thái chờ tích hợp trong giao diện chung.
+
+### Lịch trình và bản tải offline
+
+- REST chỉ đọc và yêu cầu Bearer token. `GET /itineraries/index.php` liệt kê đoàn active. Thêm `group_id` để lấy danh sách đã sắp xếp. `GET /itineraries/detail.php?group_id=…&itinerary_item_id=…` lấy chi tiết trong đoàn. Nhắc lịch dùng cùng ID và trạng thái qua `ItinerarySourceProvider`.
+- Trong tab Lịch trình, chọn đoàn rồi bấm **Tải lịch trình offline** khi có mạng. **Làm mới** cập nhật bản đã tải và đối chiếu nhắc khởi hành. **Xóa bản tải** chỉ xóa lịch của đoàn đang chọn. Khi mất mạng, app hiển thị thời điểm đồng bộ của bản tải.
+- Sau khi đóng app, nhập lại đúng token thử nghiệm đã xác thực và đúng địa chỉ REST. Khi REST không liên lạc được, Android có thể mở chế độ chỉ xem bản tải. Dấu xác minh nằm trong vùng mã hóa bằng Android Keystore và hết hiệu lực theo hạn token hoặc tối đa 8 giờ, tùy mốc đến trước. SQLite lưu lịch theo máy chủ, người dùng và đoàn. Đổi tài khoản dọn bản tải của tài khoản trước. Phản hồi 401 hoặc 403 thu hồi quyền đọc cache tương ứng.
+- Quyền bị thu hồi trên máy chủ chỉ có thể xác minh khi có kết nối. Chế độ mở lại offline không tạo phiên cho chat, thông báo đoàn hay REST.
 
 Emulator dùng `http://10.0.2.2:8080` và `ws://10.0.2.2:8081` để truy cập máy chạy backend. Điện thoại thật dùng IP LAN của máy tính, cùng mạng và firewall cho phép hai cổng. Có thể sửa URL ở màn hình truy cập tích hợp hoặc đặt `--dart-define=CMP177_API_BASE_URL=...` và `--dart-define=CMP177_WS_URL=...`. `localhost` trên Android chỉ chính thiết bị.
 
@@ -126,7 +137,8 @@ Trên database QA cục bộ trống có tên dạng `cmp177_ws_test_<8 ký tự
 ```powershell
 dart format --output=none --set-exit-if-changed lib/features/thien test/thien
 flutter analyze
-flutter test test/thien
+flutter test
+flutter build apk --debug -t lib/main_integration.dart
 flutter build apk --debug
 flutter build apk --debug -t lib/main_thien_integration.dart
 Get-ChildItem backend -Recurse -Filter *.php | Where-Object Name -ne 'config.php' |

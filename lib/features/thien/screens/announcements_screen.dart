@@ -19,7 +19,7 @@ class AnnouncementsScreen extends StatefulWidget {
     this.isDevMockMode = false,
     this.pendingOpenAnnouncementId,
     this.onPendingAnnouncementHandled,
-    this.verifyPendingAnnouncement = false,
+    this.verifiedPendingAnnouncement,
   });
 
   final AnnouncementController controller;
@@ -30,7 +30,7 @@ class AnnouncementsScreen extends StatefulWidget {
   final bool isDevMockMode;
   final int? pendingOpenAnnouncementId;
   final VoidCallback? onPendingAnnouncementHandled;
-  final bool verifyPendingAnnouncement;
+  final GroupAnnouncement? verifiedPendingAnnouncement;
 
   @override
   State<AnnouncementsScreen> createState() => _AnnouncementsScreenState();
@@ -79,27 +79,21 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     if (targetId == null || _detailOpen || _lastOpenedPendingId == targetId) {
       return;
     }
-    if (!widget.verifyPendingAnnouncement &&
+    if (widget.verifiedPendingAnnouncement == null &&
         widget.controller.state != AnnouncementScreenState.ready) {
       return;
     }
-    final match = widget.controller.items
-        .where((a) => a.id == targetId)
-        .firstOrNull;
+    final target =
+        widget.verifiedPendingAnnouncement ??
+        widget.controller.items.where((a) => a.id == targetId).firstOrNull;
+    final controller = widget.controller;
     _lastOpenedPendingId = targetId;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final controller = widget.controller;
-      GroupAnnouncement? target = match;
-      if (widget.verifyPendingAnnouncement) {
-        try {
-          target = await controller.fetchNotificationTarget(targetId);
-        } catch (_) {
-          target = null;
-        }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          controller != widget.controller ||
+          widget.pendingOpenAnnouncementId != targetId) {
+        return;
       }
-      if (!mounted || controller != widget.controller ||
-          widget.pendingOpenAnnouncementId != targetId) return;
       widget.onPendingAnnouncementHandled?.call();
       if (target != null) {
         _openDetail(target);
@@ -147,7 +141,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                     Text(
                       '${item.groupName} • ${item.category.labelVi}',
                       style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                        color: ThienTheme.primary,
+                        color: ThienTheme.resolve(context, ThienTheme.primary),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -155,21 +149,31 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                     Text(
                       item.title,
                       style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                        color: ThienTheme.textPrimary,
+                        color: ThienTheme.resolve(
+                          context,
+                          ThienTheme.textPrimary,
+                        ),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Đăng bởi ${item.authorName} lúc $localTime',
-                      style: Theme.of(ctx).textTheme.bodySmall
-                          ?.copyWith(color: ThienTheme.textSecondary),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: ThienTheme.resolve(
+                          context,
+                          ThienTheme.textSecondary,
+                        ),
+                      ),
                     ),
                     const Divider(height: 20),
                     Text(
                       item.body,
                       style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                        color: ThienTheme.textPrimary,
+                        color: ThienTheme.resolve(
+                          context,
+                          ThienTheme.textPrimary,
+                        ),
                         height: 1.45,
                       ),
                     ),
@@ -220,7 +224,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       );
     } finally {
       _detailOpen = false;
-      widget.controller.setCurrentlyViewingAnnouncement(null);
+      if (mounted) {
+        widget.controller.setCurrentlyViewingAnnouncement(null);
+        _tryOpenPendingAnnouncement();
+      }
     }
   }
 
@@ -297,7 +304,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   ctrl.state == AnnouncementScreenState.ready
               ? FloatingActionButton.extended(
                   onPressed: _openCreateDialog,
-                  backgroundColor: ThienTheme.primary,
+                  backgroundColor: ThienTheme.resolve(
+                    context,
+                    ThienTheme.primary,
+                  ),
                   foregroundColor: Colors.white,
                   icon: const Icon(Icons.campaign_outlined),
                   label: const Text('Đăng thông báo'),
@@ -307,9 +317,12 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             child: Column(
               children: [
                 if (ctrl.wsState != WsConnectionState.connected)
-                  const ThienConnectionBanner(
+                  ThienConnectionBanner(
                     label: 'Thông báo mới chỉ đẩy tức thời khi đang mở ứng dụng và có WebSocket. Mở lại app hoặc kéo xuống để tải cập nhật mới nhất.',
-                    color: ThienTheme.textSecondary,
+                    color: ThienTheme.resolve(
+                      context,
+                      ThienTheme.textSecondary,
+                    ),
                   ),
                 Expanded(
                   child: ThienResponsiveContainer(child: _buildBody(ctrl)),
@@ -391,13 +404,16 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: item.isRead
-                        ? ThienTheme.card
-                        : ThienTheme.unreadTint,
+                        ? ThienTheme.resolve(context, ThienTheme.card)
+                        : ThienTheme.resolve(context, ThienTheme.unreadTint),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: item.isRead
-                          ? ThienTheme.border
-                          : ThienTheme.primary.withValues(alpha: 0.45),
+                          ? ThienTheme.resolve(context, ThienTheme.border)
+                          : ThienTheme.resolve(
+                              context,
+                              ThienTheme.primary,
+                            ).withValues(alpha: 0.45),
                     ),
                   ),
                   child: Column(
@@ -410,7 +426,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                               '${item.groupName} • ${item.category.labelVi}',
                               style: Theme.of(context).textTheme.labelMedium
                                   ?.copyWith(
-                                    color: ThienTheme.primary,
+                                    color: ThienTheme.resolve(
+                                      context,
+                                      ThienTheme.primary,
+                                    ),
                                     fontWeight: FontWeight.w600,
                                   ),
                             ),
@@ -422,8 +441,14 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: item.isRead
-                                  ? ThienTheme.border.withValues(alpha: 0.4)
-                                  : ThienTheme.primary,
+                                  ? ThienTheme.resolve(
+                                      context,
+                                      ThienTheme.border,
+                                    ).withValues(alpha: 0.4)
+                                  : ThienTheme.resolve(
+                                      context,
+                                      ThienTheme.primary,
+                                    ),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -432,7 +457,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: item.isRead
-                                    ? ThienTheme.textSecondary
+                                    ? ThienTheme.resolve(
+                                        context,
+                                        ThienTheme.textSecondary,
+                                      )
                                     : Colors.white,
                               ),
                             ),
@@ -443,7 +471,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                       Text(
                         item.title,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: ThienTheme.textPrimary,
+                          color: ThienTheme.resolve(
+                            context,
+                            ThienTheme.textPrimary,
+                          ),
                           fontWeight: item.isRead
                               ? FontWeight.w500
                               : FontWeight.w700,
@@ -454,14 +485,22 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                         item.body,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: ThienTheme.textSecondary),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: ThienTheme.resolve(
+                            context,
+                            ThienTheme.textSecondary,
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         '${item.authorName} • $timeStr',
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: ThienTheme.textSecondary),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: ThienTheme.resolve(
+                            context,
+                            ThienTheme.textSecondary,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -564,16 +603,25 @@ class _CreateAnnouncementDialogState extends State<_CreateAnnouncementDialog> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: ThienTheme.warning.withValues(alpha: 0.12),
+                    color: ThienTheme.resolve(
+                      context,
+                      ThienTheme.warning,
+                    ).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: ThienTheme.warning.withValues(alpha: 0.35),
+                      color: ThienTheme.resolve(
+                        context,
+                        ThienTheme.warning,
+                      ).withValues(alpha: 0.35),
                     ),
                   ),
                   child: Text(
                     'Chế độ demo (Mock): thông báo chỉ lưu tạm trên thiết bị, không gửi lên máy chủ thật.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: ThienTheme.textPrimary,
+                      color: ThienTheme.resolve(
+                        context,
+                        ThienTheme.textPrimary,
+                      ),
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -657,8 +705,8 @@ class _CreateAnnouncementDialogState extends State<_CreateAnnouncementDialog> {
                 const SizedBox(height: 8),
                 Text(
                   _formError!,
-                  style: const TextStyle(
-                    color: ThienTheme.danger,
+                  style: TextStyle(
+                    color: ThienTheme.resolve(context, ThienTheme.danger),
                     fontSize: 13,
                   ),
                 ),

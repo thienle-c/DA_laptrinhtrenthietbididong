@@ -24,7 +24,9 @@ class ThienStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = isError ? ThienTheme.danger : ThienTheme.primary;
+    final accent = isError
+        ? ThienTheme.resolve(context, ThienTheme.danger)
+        : ThienTheme.resolve(context, ThienTheme.primary);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -39,7 +41,7 @@ class ThienStateView extends StatelessWidget {
                 title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: ThienTheme.textPrimary,
+                  color: ThienTheme.resolve(context, ThienTheme.textPrimary),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -47,8 +49,10 @@ class ThienStateView extends StatelessWidget {
               Text(
                 description,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: ThienTheme.textSecondary, height: 1.4),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: ThienTheme.resolve(context, ThienTheme.textSecondary),
+                  height: 1.4,
+                ),
               ),
               if (actionLabel != null && onAction != null) ...[
                 const SizedBox(height: 16),
@@ -101,7 +105,7 @@ class ThienConnectionBanner extends StatelessWidget {
             child: Text(
               label,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: ThienTheme.textPrimary,
+                color: ThienTheme.resolve(context, ThienTheme.textPrimary),
                 fontWeight: FontWeight.w500,
               ),
             ),

@@ -1,21 +1,22 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 
 /// Device-local, read-only grant. This never creates a REST or WebSocket session.
 class OfflineItineraryAccess {
-  const OfflineItineraryAccess(this.storage);
+  const OfflineItineraryAccess({
+    this.channel = const MethodChannel('cmp177/offline_itinerary_grant'),
+  });
 
-  final FlutterSecureStorage storage;
-  static const _key = 'cmp177_offline_itinerary_grant_v1';
+  final MethodChannel channel;
   static const maxAge = Duration(hours: 8);
 
   static String fingerprint(String token) =>
       sha256.convert(utf8.encode('CMP177-itinerary-v1:$token')).toString();
 
   Future<OfflineItineraryGrant?> read() async {
-    final raw = await storage.read(key: _key);
+    final raw = await channel.invokeMethod<String>('read');
     if (raw == null) return null;
     final json = jsonDecode(raw) as Map<String, dynamic>;
     return OfflineItineraryGrant(
@@ -26,9 +27,9 @@ class OfflineItineraryAccess {
     );
   }
 
-  Future<void> write(OfflineItineraryGrant grant) => storage.write(
-    key: _key,
-    value: jsonEncode({
+  Future<void> write(OfflineItineraryGrant grant) => channel.invokeMethod<void>(
+    'write',
+    jsonEncode({
       'server': grant.server,
       'user_id': grant.userId,
       'fingerprint': grant.fingerprint,
@@ -36,7 +37,7 @@ class OfflineItineraryAccess {
     }),
   );
 
-  Future<void> clear() => storage.delete(key: _key);
+  Future<void> clear() => channel.invokeMethod<void>('clear');
 }
 
 class OfflineItineraryGrant {
@@ -53,7 +54,8 @@ class OfflineItineraryGrant {
   final DateTime expiresAtUtc;
 
   bool matches(String server, String token) =>
-      this.server == server && fingerprint == OfflineItineraryAccess.fingerprint(token);
+      this.server == server &&
+      fingerprint == OfflineItineraryAccess.fingerprint(token);
 
   bool validAt(DateTime time) => time.isBefore(expiresAtUtc);
 }
