@@ -1,13 +1,14 @@
 -- CMP177 - DE XUAT CO SO DU LIEU CHUNG (FRESH INSTALL ONLY)
 -- MySQL 8.0+ / MariaDB 10.6+; default charset utf8mb4.
 -- CAUTION: Do NOT run blindly on existing group databases or after separate
--- 000_reference_shared_tables.sql / 001_thien_chat_and_notifications.sql.
+-- legacy/reference/000_reference_shared_tables.sql / 001_thien_chat_and_notifications.sql.
 -- Schema and business rules are PROPOSED, subject to group approval.
 -- Use UTC for all *_utc DATETIME values; convert for display on device.
 
 CREATE DATABASE IF NOT EXISTS cmp177_tour_manager
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE cmp177_tour_manager;
+SET time_zone = '+00:00';
 
 -- TAM: registration / sign-in / user management
 CREATE TABLE users (
@@ -157,6 +158,7 @@ CREATE TABLE group_announcements (
   author_id BIGINT UNSIGNED NOT NULL,
   title VARCHAR(150) NOT NULL,
   body TEXT NOT NULL,
+  category ENUM('general','schedule_change','departure','urgent') NOT NULL DEFAULT 'general',
   related_itinerary_item_id BIGINT UNSIGNED NULL,
   created_at_utc DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -165,6 +167,13 @@ CREATE TABLE group_announcements (
   CONSTRAINT fk_announcements_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE RESTRICT,
   CONSTRAINT fk_announcements_itinerary FOREIGN KEY (related_itinerary_item_id) REFERENCES itinerary_items(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE announcement_ws_outbox (
+  announcement_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (announcement_id),
+  CONSTRAINT fk_announcement_ws_outbox_announcement FOREIGN KEY (announcement_id)
+    REFERENCES group_announcements(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
 
 CREATE TABLE announcement_reads (
   announcement_id BIGINT UNSIGNED NOT NULL,

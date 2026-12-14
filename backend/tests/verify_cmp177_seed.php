@@ -1,17 +1,30 @@
 <?php
 declare(strict_types=1);
-// Read-only verification: run after seed, against local test MySQL database.
+// Read-only verification for a fresh seed, before generating QA activity.
 $host = getenv('CMP177_DB_HOST') ?: '127.0.0.1';
 $port = getenv('CMP177_DB_PORT') ?: '3306';
 $db = getenv('CMP177_DB_NAME') ?: '';
 $user = getenv('CMP177_DB_USER') ?: 'root';
 $pass = getenv('CMP177_DB_PASSWORD') ?: '';
-if (PHP_SAPI !== 'cli' || $db !== 'cmp177_tour_manager' || !ctype_digit($port)) {
-    fwrite(STDERR, "Run via PHP CLI with CMP177_DB_NAME=cmp177_tour_manager\n"); exit(1);
+if (PHP_SAPI !== 'cli' || !preg_match('/^cmp177_ws_test_[a-f0-9]{8}$/D', $db)
+    || !in_array($host, ['127.0.0.1', 'localhost'], true) || !ctype_digit($port)
+) {
+    fwrite(STDERR, "Run via PHP CLI on a freshly seeded local cmp177_ws_test_<8 hex digits> database.\n");
+    exit(1);
 }
 try {
     $pdo = new PDO("mysql:host=$host;port=$port;dbname=$db;charset=utf8mb4", $user, $pass, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $queries = [
+        '16 tables' => ["SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'", 16],
+        '24 foreign keys' => ["SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()", 24],
+        'Announcement categories and default' => [
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='group_announcements' AND COLUMN_NAME='category'
+               AND COLUMN_TYPE = 'enum(''general'',''schedule_change'',''departure'',''urgent'')'
+               AND COLUMN_DEFAULT = 'general' AND IS_NULLABLE = 'NO'",
+            1,
+        ],
+        'Fresh seed does not enqueue historical announcements' => ['SELECT COUNT(*) FROM announcement_ws_outbox', 0],
         'Five fixture users' => ["SELECT COUNT(*) FROM users WHERE email LIKE 'cmp177.fixture.%@example.invalid'", 5],
         'Two demo tours' => ["SELECT COUNT(*) FROM tours WHERE title LIKE '[DEMO CMP177]% ' OR title LIKE '[DEMO CMP177]%'", 2],
         'Two groups' => ["SELECT COUNT(*) FROM tour_groups WHERE name LIKE '[DEMO]%'", 2],

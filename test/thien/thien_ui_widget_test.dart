@@ -379,6 +379,10 @@ void main() {
       );
 
       // Nhập dữ liệu hợp lệ và gửi
+      await tester.tap(find.text('Thông báo chung').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Khẩn cấp').last);
+      await tester.pumpAndSettle();
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), 'Tập trung ăn sáng');
       await tester.enterText(fields.at(1), 'Mọi người xuống sảnh lúc 07:00.');
@@ -388,6 +392,7 @@ void main() {
       // Dialog đã đóng gọn, không crash dispose, và thông báo mới hiển thị
       expect(find.text('Đăng thông báo đoàn'), findsNothing);
       expect(find.text('Tập trung ăn sáng'), findsOneWidget);
+      expect(find.textContaining('Khẩn cấp'), findsOneWidget);
       expect(tester.takeException(), isNull);
       ctrl.dispose();
     },

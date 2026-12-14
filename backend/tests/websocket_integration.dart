@@ -270,6 +270,99 @@ Future<void> main(List<String> args) async {
       read.status == 200 && read.payload['data']['is_read'] == true,
       'per-user read endpoint',
     );
+
+    final itineraries = (credentials['itinerary_item_ids'] as List).cast<int>();
+    for (final (field, value) in <(String, Object)>[
+      ('related_itinerary_item_id', itineraries.last),
+      ('related_itinerary_id', 9223372036854775807),
+      ('related_itinerary_id', '9223372036854775808'),
+      ('related_itinerary_id', -1),
+      ('related_itinerary_id', 1.5),
+      ('related_itinerary_id', ''),
+    ]) {
+      final rejected = await request(
+        'leader',
+        announcements,
+        body: {...announcement, field: value},
+      );
+      check(
+        rejected.status == 422 &&
+            rejected.payload['error']['code'] == 'INVALID_ITINERARY',
+        'invalid or out-of-group itinerary rejected ($value)',
+      );
+    }
+
+    final categories = <int, String>{};
+    for (final category in [
+      'general',
+      'schedule_change',
+      'departure',
+      'urgent',
+    ]) {
+      final created = await request(
+        category == 'urgent' ? 'guide' : 'leader',
+        announcements,
+        body: {
+          ...announcement,
+          'title': 'CMP177 QA category $category',
+          'category': category,
+          if (category == 'departure')
+            'related_itinerary_item_id': itineraries.first,
+          if (category == 'schedule_change')
+            'related_itinerary_id': itineraries[1].toString(),
+        },
+      );
+      final item = created.payload['data']?['announcement'];
+      final related = switch (category) {
+        'departure' => itineraries.first.toString(),
+        'schedule_change' => itineraries[1].toString(),
+        _ => null,
+      };
+      check(
+        created.status == 201 &&
+            item['category'] == category &&
+            item['related_itinerary_id'] == related &&
+            (item['created_at'] as String).endsWith('Z'),
+        'REST creates $category with the expected itinerary and UTC',
+      );
+      final createdId = item['id'] as int;
+      categories[createdId] = category;
+      final update = await member.next();
+      check(
+        update['type'] == 'announcement_new' &&
+            update['group_id'] == group &&
+            update['announcement']['id'] == createdId,
+        'member receives $category invalidation',
+      );
+    }
+    final updated = await request('member', '$announcements?group_id=$group');
+    final actual = {
+      for (final item in updated.payload['data']['items'])
+        item['id']: item['category'],
+    };
+    check(
+      updated.status == 200 &&
+          categories.entries.every((entry) => actual[entry.key] == entry.value),
+      'member reads all four persisted categories after realtime events',
+    );
+
+    final messageId = ack['message']['id'] as int;
+    for (final cursor in ['before_id', 'after_id']) {
+      final offset = cursor == 'before_id' ? messageId : messageId - 1;
+      final page = await request(
+        'member',
+        '/chat/messages.php?group_id=$group&$cursor=$offset',
+      );
+      final items = page.payload['data']['items'] as List;
+      check(
+        page.status == 200 &&
+            items.isNotEmpty &&
+            (cursor == 'before_id'
+                ? items.every((item) => (item['id'] as int) < messageId)
+                : items.any((item) => item['id'] == messageId)),
+        'chat pagination with $cursor',
+      );
+    }
   } finally {
     await Future.wait(clients.map((connection) => connection.close()));
     http.close(force: true);
