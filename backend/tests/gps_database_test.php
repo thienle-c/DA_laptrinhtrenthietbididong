@@ -2,7 +2,12 @@
 declare(strict_types=1);
 
 /**
- * Kiem thu SQL tu dong cho Prompt 02 + Prompt 02.1 (Database GPS - Thien).
+ * Kiem thu SQL tu dong cho Prompt 02 + Prompt 02.1 + Prompt 02.2 (Database GPS - Thien).
+ * Bao gom:
+ *   - 25 kich ban hoi quy tu Prompt 02 & 02.1 (kiem tra chinh xac ma loi MySQL).
+ *   - 7 kich ban hoi quy moi (Prompt 02.2: partial-update, Com_alter_table=0, gian doan 005, du lieu hong, rollback, 3 trang thai UPSERT, du lieu nghiep vu).
+ *   - 5 kich ban transaction dong thoi thuc su bang 2 ket noi MySQL doc lap (proc_open).
+ *
  * Chi chay tren database kiem thu co lap co ten bat dau bang `cmp177_gps_test_`.
  * Tuyet doi khong chay tren database dung chung `cmp177_tour_manager`.
  */
@@ -19,6 +24,395 @@ if ($pass === false) {
 if (!preg_match('/^cmp177_gps_test_[a-f0-9]{8}$/', $dbName)) {
     fwrite(STDERR, "ERROR: CMP177_DB_NAME phai co dang cmp177_gps_test_<8 hex> de bao ve DB dung chung.\n");
     exit(1);
+}
+
+function connectDb(string $host, int $port, string $dbName, string $user, string $pass): PDO
+{
+    $pdo = new PDO(
+        sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $host, $port, $dbName),
+        $user,
+        $pass,
+        [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ]
+    );
+    $pdo->exec("SET time_zone = '+00:00'");
+    $pdo->exec("SET SESSION innodb_lock_wait_timeout = 5");
+    return $pdo;
+}
+
+/**
+ * Thu tu khoa chuan (Canonical Lock Order) giam deadlock:
+ *   1. group_members (group_id, user_id) FOR UPDATE
+ *   2. location_shares (group_id, user_id) FOR UPDATE
+ *   3. group_locations (group_id, user_id) FOR UPDATE
+ *
+ * Bat chia se idempotent trong transaction; xu ly duplicate key 1062 / deadlock 1213 bang retry.
+ *
+ * @return array{is_enabled:int, consent_version:int, consent_updated_at_utc:string}
+ */
+function enableSharingTx(PDO $pdo, int $groupId, int $userId, int $holdMs = 0): array
+{
+    $attempts = 0;
+    while (true) {
+        $attempts++;
+        $pdo->beginTransaction();
+        try {
+            // Buoc 1: Khoa group_members truoc (thu tu khoa chuan).
+            $gmStmt = $pdo->prepare(
+                "SELECT gm.status AS member_status, tg.status AS group_status, u.status AS user_status
+                 FROM group_members gm
+                 INNER JOIN tour_groups tg ON tg.id = gm.group_id
+                 INNER JOIN users u ON u.id = gm.user_id
+                 WHERE gm.group_id = :g AND gm.user_id = :u
+                 FOR UPDATE"
+            );
+            $gmStmt->execute([':g' => $groupId, ':u' => $userId]);
+            $gm = $gmStmt->fetch();
+            if (
+                $gm === false
+                || $gm['member_status'] !== 'active'
+                || $gm['group_status'] !== 'active'
+                || $gm['user_status'] !== 'active'
+            ) {
+                $pdo->rollBack();
+                throw new RuntimeException('FORBIDDEN_INACTIVE_MEMBER');
+            }
+
+            // Buoc 2: Khoa location_shares.
+            $lsStmt = $pdo->prepare(
+                "SELECT is_enabled, consent_version, consent_updated_at_utc
+                 FROM location_shares
+                 WHERE group_id = :g AND user_id = :u
+                 FOR UPDATE"
+            );
+            $lsStmt->execute([':g' => $groupId, ':u' => $userId]);
+            $row = $lsStmt->fetch();
+
+            if ($row === false) {
+                $ins = $pdo->prepare(
+                    "INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, consent_updated_at_utc)
+                     VALUES (:g, :u, 1, 1, UTC_TIMESTAMP(3))"
+                );
+                $ins->execute([':g' => $groupId, ':u' => $userId]);
+            } elseif ((int) $row['is_enabled'] === 0) {
+                $upd = $pdo->prepare(
+                    "UPDATE location_shares
+                     SET is_enabled = 1,
+                         consent_version = consent_version + 1,
+                         consent_updated_at_utc = UTC_TIMESTAMP(3)
+                     WHERE group_id = :g AND user_id = :u"
+                );
+                $upd->execute([':g' => $groupId, ':u' => $userId]);
+                // Buoc 3: Khoa & xoa phong ngua dong toa do cu (neu con).
+                $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :g AND user_id = :u");
+                $del->execute([':g' => $groupId, ':u' => $userId]);
+            }
+            // Neu is_enabled == 1: no-op, khong lam mat hieu luc phien hien tai.
+
+            if ($holdMs > 0) {
+                usleep($holdMs * 1000);
+            }
+
+            $lsStmt->execute([':g' => $groupId, ':u' => $userId]);
+            $final = $lsStmt->fetch();
+            $pdo->commit();
+            return [
+                'is_enabled' => (int) $final['is_enabled'],
+                'consent_version' => (int) $final['consent_version'],
+                'consent_updated_at_utc' => (string) $final['consent_updated_at_utc'],
+            ];
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $driverCode = (int) ($e->errorInfo[1] ?? 0);
+            if (($driverCode === 1062 || $driverCode === 1213) && $attempts < 3) {
+                usleep(20000);
+                continue;
+            }
+            throw $e;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+}
+
+/**
+ * Tat chia se trong transaction theo thu tu khoa chuan (group_members -> location_shares -> group_locations).
+ */
+function disableSharingTx(PDO $pdo, int $groupId, int $userId, int $holdMs = 0, bool $alsoLeaveGroup = false): void
+{
+    $pdo->beginTransaction();
+    try {
+        // Buoc 1: Khoa group_members truoc.
+        $gmStmt = $pdo->prepare(
+            "SELECT status FROM group_members WHERE group_id = :g AND user_id = :u FOR UPDATE"
+        );
+        $gmStmt->execute([':g' => $groupId, ':u' => $userId]);
+        if ($alsoLeaveGroup) {
+            $leave = $pdo->prepare("UPDATE group_members SET status = 'left' WHERE group_id = :g AND user_id = :u");
+            $leave->execute([':g' => $groupId, ':u' => $userId]);
+        }
+
+        // Buoc 2: Khoa location_shares.
+        $lsStmt = $pdo->prepare(
+            "SELECT is_enabled FROM location_shares WHERE group_id = :g AND user_id = :u FOR UPDATE"
+        );
+        $lsStmt->execute([':g' => $groupId, ':u' => $userId]);
+        if ($lsStmt->fetch() === false) {
+            $ins = $pdo->prepare(
+                "INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, consent_updated_at_utc)
+                 VALUES (:g, :u, 0, 0, UTC_TIMESTAMP(3))"
+            );
+            $ins->execute([':g' => $groupId, ':u' => $userId]);
+        } else {
+            $upd = $pdo->prepare(
+                "UPDATE location_shares
+                 SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
+                 WHERE group_id = :g AND user_id = :u"
+            );
+            $upd->execute([':g' => $groupId, ':u' => $userId]);
+        }
+
+        // Buoc 3: Xoa ngay toa do trong group_locations.
+        $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :g AND user_id = :u");
+        $del->execute([':g' => $groupId, ':u' => $userId]);
+
+        if ($holdMs > 0) {
+            usleep($holdMs * 1000);
+        }
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Ghi/cap nhat toa do GPS an toan bang SELECT ... FOR UPDATE + INSERT/UPDATE dong nhat.
+ * Khac phuc triet de loi thu tu danh gia trai-sang-phai cua ON DUPLICATE KEY UPDATE.
+ *
+ * Tra ve 1 trong 3 trang thai ro rang:
+ *   - 'updated'
+ *   - 'ignored_stale_or_duplicate'
+ *   - 'rejected_invalid_session'
+ */
+function upsertLocationTx(
+    PDO $pdo,
+    int $groupId,
+    int $userId,
+    int $expectedConsentVersion,
+    string $lat,
+    string $lng,
+    string $acc,
+    string $capturedAtUtc
+): string {
+    $pdo->beginTransaction();
+    try {
+        // Buoc 1: Khoa group_members + kiem tra tour_groups & users active.
+        $gmStmt = $pdo->prepare(
+            "SELECT gm.status AS member_status, tg.status AS group_status, u.status AS user_status
+             FROM group_members gm
+             INNER JOIN tour_groups tg ON tg.id = gm.group_id
+             INNER JOIN users u ON u.id = gm.user_id
+             WHERE gm.group_id = :g AND gm.user_id = :u
+             FOR UPDATE"
+        );
+        $gmStmt->execute([':g' => $groupId, ':u' => $userId]);
+        $gm = $gmStmt->fetch();
+        if (
+            $gm === false
+            || $gm['member_status'] !== 'active'
+            || $gm['group_status'] !== 'active'
+            || $gm['user_status'] !== 'active'
+        ) {
+            $pdo->rollBack();
+            return 'rejected_invalid_session';
+        }
+
+        // Buoc 2: Khoa location_shares + xac thuc trang thai chia se va phien chia se.
+        $lsStmt = $pdo->prepare(
+            "SELECT is_enabled, consent_version, consent_updated_at_utc
+             FROM location_shares
+             WHERE group_id = :g AND user_id = :u
+             FOR UPDATE"
+        );
+        $lsStmt->execute([':g' => $groupId, ':u' => $userId]);
+        $share = $lsStmt->fetch();
+        if (
+            $share === false
+            || (int) $share['is_enabled'] !== 1
+            || (int) $share['consent_version'] !== $expectedConsentVersion
+            || $capturedAtUtc < (string) $share['consent_updated_at_utc']
+        ) {
+            $pdo->rollBack();
+            return 'rejected_invalid_session';
+        }
+
+        // Buoc 3: Khoa ban ghi group_locations hien tai (neu co) de quyet dinh INSERT hay UPDATE dong nhat.
+        $locStmt = $pdo->prepare(
+            "SELECT consent_version, captured_at_utc
+             FROM group_locations
+             WHERE group_id = :g AND user_id = :u
+             FOR UPDATE"
+        );
+        $locStmt->execute([':g' => $groupId, ':u' => $userId]);
+        $existing = $locStmt->fetch();
+
+        if ($existing === false) {
+            $ins = $pdo->prepare(
+                "INSERT INTO group_locations (
+                   group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
+                 ) VALUES (
+                   :g, :u, :v, :lat, :lng, :acc, :cap, UTC_TIMESTAMP(3)
+                 )"
+            );
+            $ins->execute([
+                ':g' => $groupId,
+                ':u' => $userId,
+                ':v' => $expectedConsentVersion,
+                ':lat' => $lat,
+                ':lng' => $lng,
+                ':acc' => $acc,
+                ':cap' => $capturedAtUtc,
+            ]);
+            $pdo->commit();
+            return 'updated';
+        }
+
+        $existingVer = (int) $existing['consent_version'];
+        $existingCap = (string) $existing['captured_at_utc'];
+
+        // Khong bao gio cho phien cu ghi de phien moi.
+        if ($expectedConsentVersion < $existingVer) {
+            $pdo->rollBack();
+            return 'rejected_invalid_session';
+        }
+
+        // Phien moi hon (gap ban ghi cu con sot) HOAC cung phien nhung captured_at_utc moi hon thuc su (>):
+        // cap nhat DONG NHAT toan bo 6 truong trong 1 cau lenh UPDATE.
+        if ($expectedConsentVersion > $existingVer || $capturedAtUtc > $existingCap) {
+            $upd = $pdo->prepare(
+                "UPDATE group_locations
+                 SET consent_version = :v,
+                     latitude = :lat,
+                     longitude = :lng,
+                     accuracy_m = :acc,
+                     captured_at_utc = :cap,
+                     received_at_utc = UTC_TIMESTAMP(3)
+                 WHERE group_id = :g AND user_id = :u"
+            );
+            $upd->execute([
+                ':v' => $expectedConsentVersion,
+                ':lat' => $lat,
+                ':lng' => $lng,
+                ':acc' => $acc,
+                ':cap' => $capturedAtUtc,
+                ':g' => $groupId,
+                ':u' => $userId,
+            ]);
+            $pdo->commit();
+            return 'updated';
+        }
+
+        // Cung phien va captured_at_utc <= ban ghi hien tai (cu hoac trung timestamp): bo qua, khong lam moi received_at_utc.
+        $pdo->commit();
+        return 'ignored_stale_or_duplicate';
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+// --- CHE DO WORKER CON CHO KIEM THU DONG THOI 2 KET NOI DOC LAP ---
+if (isset($argv[1]) && str_starts_with($argv[1], '--worker=')) {
+    $mode = substr($argv[1], strlen('--worker='));
+    try {
+        $workerPdo = connectDb($host, $port, $dbName, $user, $pass);
+        if ($mode === 'enable') {
+            $g = (int) $argv[2];
+            $u = (int) $argv[3];
+            $delayMs = (int) ($argv[4] ?? 0);
+            if ($delayMs > 0) {
+                usleep($delayMs * 1000);
+            }
+            $res = enableSharingTx($workerPdo, $g, $u);
+            echo json_encode(['ok' => true, 'result' => $res]) . "\n";
+            exit(0);
+        }
+        if ($mode === 'upsert') {
+            $g = (int) $argv[2];
+            $u = (int) $argv[3];
+            $ver = (int) $argv[4];
+            $lat = (string) $argv[5];
+            $lng = (string) $argv[6];
+            $acc = (string) $argv[7];
+            $cap = (string) $argv[8];
+            $delayMs = (int) ($argv[9] ?? 0);
+            if ($delayMs > 0) {
+                usleep($delayMs * 1000);
+            }
+            $status = upsertLocationTx($workerPdo, $g, $u, $ver, $lat, $lng, $acc, $cap);
+            echo json_encode(['ok' => true, 'status' => $status]) . "\n";
+            exit(0);
+        }
+        echo json_encode(['ok' => false, 'error' => 'unknown_worker_mode']) . "\n";
+        exit(1);
+    } catch (Throwable $e) {
+        echo json_encode(['ok' => false, 'error' => $e->getMessage()]) . "\n";
+        exit(1);
+    }
+}
+
+/**
+ * Khoi chay 1 tien trinh PHP doc lap (mo ket noi MySQL rieng) de kiem thu dong thoi thuc su.
+ *
+ * @return array{proc:resource, stdout:resource, stderr:resource}
+ */
+function spawnWorker(array $args): array
+{
+    $cmd = array_merge([PHP_BINARY, __FILE__], $args);
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+    $proc = proc_open($cmd, $descriptors, $pipes);
+    if (!is_resource($proc)) {
+        throw new RuntimeException('Khong tao duoc worker PHP dong thoi.');
+    }
+    fclose($pipes[0]);
+    return ['proc' => $proc, 'stdout' => $pipes[1], 'stderr' => $pipes[2]];
+}
+
+/**
+ * @param array{proc:resource, stdout:resource, stderr:resource} $worker
+ * @return array<string, mixed>
+ */
+function finishWorker(array $worker): array
+{
+    $out = stream_get_contents($worker['stdout']) ?: '';
+    $err = stream_get_contents($worker['stderr']) ?: '';
+    fclose($worker['stdout']);
+    fclose($worker['stderr']);
+    $code = proc_close($worker['proc']);
+    $decoded = json_decode(trim($out), true);
+    if (!is_array($decoded)) {
+        return ['ok' => false, 'exit' => $code, 'raw' => trim($out), 'err' => trim($err)];
+    }
+    $decoded['exit'] = $code;
+    return $decoded;
 }
 
 $rootDir = dirname(__DIR__, 2);
@@ -44,20 +438,21 @@ function recordResult(array &$results, int &$passCount, int &$failCount, int $id
     echo sprintf("[%02d] %-4s %s%s\n", $id, $status, $name, $detail !== '' ? " — {$detail}" : '');
 }
 
-function expectSqlFailure(PDO $pdo, string $sql, array $params = []): ?string
+/**
+ * Kiem tra chinh xac ma loi MySQL (tranh PASS gia do mot loi SQL bat ky).
+ */
+function expectMySqlErrorCode(PDO $pdo, string $sql, int $expectedDriverCode, array $params = []): bool
 {
     try {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        return null;
+        return false;
     } catch (PDOException $e) {
-        return $e->getMessage();
+        $code = (int) ($e->errorInfo[1] ?? 0);
+        return $code === $expectedDriverCode;
     }
 }
 
-/**
- * Thuc thi file SQL co ho tro DELIMITER (vi du stored procedure trong migration 005).
- */
 function runSqlScript(PDO $pdo, string $sql): void
 {
     $delimiter = ';';
@@ -75,8 +470,7 @@ function runSqlScript(PDO $pdo, string $sql): void
         }
         $buffer .= $line . "\n";
         if (str_ends_with(rtrim($buffer), $delimiter)) {
-            $stmt = substr(rtrim($buffer), 0, -strlen($delimiter));
-            $stmt = trim($stmt);
+            $stmt = trim(substr(rtrim($buffer), 0, -strlen($delimiter)));
             if ($stmt !== '') {
                 $pdo->exec($stmt);
             }
@@ -89,13 +483,10 @@ function runSqlScript(PDO $pdo, string $sql): void
     }
 }
 
-/**
- * Tao schema mo phong trang thai TRUOC Migration 004 tu 00_cmp177_full_schema.sql.
- */
 function buildPre004Schema(string $fullSchema, string $targetDb): string
 {
     $sql = str_replace('cmp177_tour_manager', $targetDb, $fullSchema);
-    $sql = preg_replace(
+    return preg_replace(
         '/-- THIEN \(Thiện\):.*$/s',
         <<<'SQL'
 -- THIEN (Thiện): pre-004 legacy GPS tables for upgrade testing
@@ -125,196 +516,17 @@ CREATE TABLE group_locations (
 SQL,
         $sql
     ) ?? $sql;
-    return $sql;
 }
 
-/**
- * Bat chia se idempotent trong transaction: chi tang consent_version khi chuyen 0 -> 1.
- * Neu dang bat (is_enabled = 1), giu nguyen consent_version va consent_updated_at_utc.
- *
- * @return array{is_enabled:int, consent_version:int, consent_updated_at_utc:string}
- */
-function enableSharingTx(PDO $pdo, int $groupId, int $userId): array
+function utcNowMs(PDO $pdo): string
 {
-    $pdo->beginTransaction();
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT is_enabled, consent_version, consent_updated_at_utc
-             FROM location_shares
-             WHERE group_id = :g AND user_id = :u
-             FOR UPDATE"
-        );
-        $stmt->execute([':g' => $groupId, ':u' => $userId]);
-        $row = $stmt->fetch();
-
-        if ($row === false) {
-            $ins = $pdo->prepare(
-                "INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, consent_updated_at_utc)
-                 VALUES (:g, :u, 1, 1, UTC_TIMESTAMP(3))"
-            );
-            $ins->execute([':g' => $groupId, ':u' => $userId]);
-        } elseif ((int) $row['is_enabled'] === 0) {
-            $upd = $pdo->prepare(
-                "UPDATE location_shares
-                 SET is_enabled = 1,
-                     consent_version = consent_version + 1,
-                     consent_updated_at_utc = UTC_TIMESTAMP(3)
-                 WHERE group_id = :g AND user_id = :u"
-            );
-            $upd->execute([':g' => $groupId, ':u' => $userId]);
-            $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :g AND user_id = :u");
-            $del->execute([':g' => $groupId, ':u' => $userId]);
-        }
-        // Neu is_enabled == 1: no-op, khong lam mat hieu luc phien hien tai.
-
-        $stmt->execute([':g' => $groupId, ':u' => $userId]);
-        $final = $stmt->fetch();
-        $pdo->commit();
-        return [
-            'is_enabled' => (int) $final['is_enabled'],
-            'consent_version' => (int) $final['consent_version'],
-            'consent_updated_at_utc' => (string) $final['consent_updated_at_utc'],
-        ];
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
-    }
-}
-
-/**
- * Tat chia se trong transaction: set is_enabled = 0 va xoa ngay toa do.
- */
-function disableSharingTx(PDO $pdo, int $groupId, int $userId): void
-{
-    $pdo->beginTransaction();
-    try {
-        $stmt = $pdo->prepare(
-            "INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, consent_updated_at_utc)
-             VALUES (:g, :u, 0, 0, UTC_TIMESTAMP(3))
-             ON DUPLICATE KEY UPDATE
-               is_enabled = 0,
-               consent_updated_at_utc = UTC_TIMESTAMP(3)"
-        );
-        $stmt->execute([':g' => $groupId, ':u' => $userId]);
-        $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :g AND user_id = :u");
-        $del->execute([':g' => $groupId, ':u' => $userId]);
-        $pdo->commit();
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
-    }
-}
-
-/**
- * Ghi toa do GPS trong transaction co khoa FOR UPDATE tren location_shares
- * de tranh race condition voi tat chia se va chan goi tu phien cu.
- */
-function upsertLocationTx(
-    PDO $pdo,
-    int $groupId,
-    int $userId,
-    int $expectedConsentVersion,
-    string $lat,
-    string $lng,
-    string $acc,
-    string $capturedAtUtc
-): bool {
-    $pdo->beginTransaction();
-    try {
-        $check = $pdo->prepare(
-            "SELECT ls.is_enabled, ls.consent_version, ls.consent_updated_at_utc, gm.status AS member_status
-             FROM location_shares ls
-             INNER JOIN group_members gm
-               ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
-             WHERE ls.group_id = :g AND ls.user_id = :u
-             FOR UPDATE"
-        );
-        $check->execute([':g' => $groupId, ':u' => $userId]);
-        $share = $check->fetch();
-
-        if (
-            $share === false
-            || $share['member_status'] !== 'active'
-            || (int) $share['is_enabled'] !== 1
-            || (int) $share['consent_version'] !== $expectedConsentVersion
-            || $capturedAtUtc < (string) $share['consent_updated_at_utc']
-        ) {
-            $pdo->rollBack();
-            return false;
-        }
-
-        // UPSERT chi cap nhat khi captured_at_utc MOI HON THUC SU (>), khong lam moi khi trung timestamp.
-        $upsert = $pdo->prepare(
-            "INSERT INTO group_locations (
-               group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
-             )
-             VALUES (
-               :group_id, :user_id, :consent_version, :lat, :lng, :acc, :captured_at, UTC_TIMESTAMP(3)
-             )
-             AS new_loc
-             ON DUPLICATE KEY UPDATE
-               consent_version = IF(
-                 new_loc.consent_version > group_locations.consent_version
-                 OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-                 new_loc.consent_version,
-                 group_locations.consent_version
-               ),
-               latitude = IF(
-                 new_loc.consent_version > group_locations.consent_version
-                 OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-                 new_loc.latitude,
-                 group_locations.latitude
-               ),
-               longitude = IF(
-                 new_loc.consent_version > group_locations.consent_version
-                 OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-                 new_loc.longitude,
-                 group_locations.longitude
-               ),
-               accuracy_m = IF(
-                 new_loc.consent_version > group_locations.consent_version
-                 OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-                 new_loc.accuracy_m,
-                 group_locations.accuracy_m
-               ),
-               received_at_utc = IF(
-                 new_loc.consent_version > group_locations.consent_version
-                 OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-                 new_loc.received_at_utc,
-                 group_locations.received_at_utc
-               ),
-               captured_at_utc = IF(
-                 new_loc.consent_version > group_locations.consent_version
-                 OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-                 new_loc.captured_at_utc,
-                 group_locations.captured_at_utc
-               )"
-        );
-        $upsert->execute([
-            ':group_id' => $groupId,
-            ':user_id' => $userId,
-            ':consent_version' => $expectedConsentVersion,
-            ':lat' => $lat,
-            ':lng' => $lng,
-            ':acc' => $acc,
-            ':captured_at' => $capturedAtUtc,
-        ]);
-        $pdo->commit();
-        return true;
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
-    }
+    return substr((string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn(), 0, 23);
 }
 
 $partialDbName = $dbName . '_p';
 $freshDbName = $dbName . '_f';
+$interruptedDbName = $dbName . '_i';
+$corruptDbName = $dbName . '_c';
 
 try {
     $adminPdo = new PDO(
@@ -342,18 +554,7 @@ try {
     // Khoi tao DB kiem thu chinh o trang thai TRUOC 004.
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
     runSqlScript($adminPdo, buildPre004Schema($fullSchema, $dbName));
-
-    $pdo = new PDO(
-        sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $host, $port, $dbName),
-        $user,
-        $pass,
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]
-    );
-    $pdo->exec("SET time_zone = '+00:00'");
+    $pdo = connectDb($host, $port, $dbName, $user, $pass);
 
     // Nap du lieu mau cho cac bang dung chung (Tam, Thuan, Viet).
     $pdo->exec("
@@ -362,7 +563,8 @@ try {
           (2, 'Member A1', 'member.a1@test.local', 'hash_2'),
           (3, 'Member A2', 'member.a2@test.local', 'hash_3'),
           (4, 'Outsider B', 'outsider.b@test.local', 'hash_4'),
-          (5, 'Booked Only', 'booked@test.local', 'hash_5');
+          (5, 'Booked Only', 'booked@test.local', 'hash_5'),
+          (6, 'Member A3', 'member.a3@test.local', 'hash_6');
 
         INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES
           (1, 'Tour Da Lat', 'Da Lat', 3, 2500000, 'published');
@@ -381,6 +583,7 @@ try {
           (10, 1, 'leader', 'active', UTC_TIMESTAMP()),
           (10, 2, 'member', 'active', UTC_TIMESTAMP()),
           (10, 3, 'member', 'active', UTC_TIMESTAMP()),
+          (10, 6, 'member', 'active', UTC_TIMESTAMP()),
           (20, 4, 'leader', 'active', UTC_TIMESTAMP());
     ");
 
@@ -401,56 +604,54 @@ try {
     ")->fetchColumn();
     recordResult($results, $passCount, $failCount, 1, 'Migration 004 + 005 chay thanh cong', $checkCount === 5 && $dtPrec === 3, "CHECK={$checkCount}, DATETIME_PRECISION={$dtPrec}");
 
-    // 02. Khoa chinh hoat dong dung.
+    // 02. Khoa chinh (kiem tra chinh xac ma loi 1062 ER_DUP_ENTRY).
     $pdo->exec("INSERT INTO location_shares (group_id, user_id) VALUES (10, 1)");
-    $dupShareErr = expectSqlFailure($pdo, "INSERT INTO location_shares (group_id, user_id) VALUES (10, 1)");
-    recordResult($results, $passCount, $failCount, 2, 'Khoa chinh location_shares (group_id, user_id)', $dupShareErr !== null, 'Chan ban ghi trung PK');
+    $dupShareOk = expectMySqlErrorCode($pdo, "INSERT INTO location_shares (group_id, user_id) VALUES (10, 1)", 1062);
+    recordResult($results, $passCount, $failCount, 2, 'Khoa chinh location_shares (ma loi 1062)', $dupShareOk, 'MySQL 1062 ER_DUP_ENTRY');
 
-    // 03. Khoa ngoai hoat dong dung.
-    $fkMemberErr = expectSqlFailure($pdo, "INSERT INTO location_shares (group_id, user_id, is_enabled) VALUES (10, 5, 1)");
-    $fkShareErr = expectSqlFailure($pdo, "
+    // 03. Khoa ngoai (kiem tra chinh xac ma loi 1452 ER_NO_REFERENCED_ROW_2).
+    $fkMemberOk = expectMySqlErrorCode($pdo, "INSERT INTO location_shares (group_id, user_id, is_enabled) VALUES (10, 5, 1)", 1452);
+    $fkShareOk = expectMySqlErrorCode($pdo, "
         INSERT INTO group_locations (group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc)
         VALUES (10, 2, 1, 10.8017000, 106.7145000, 10.0, UTC_TIMESTAMP(3))
-    ");
-    recordResult($results, $passCount, $failCount, 3, 'Khoa ngoai fk_location_shares_membership va fk_group_locations_share', $fkMemberErr !== null && $fkShareErr !== null, 'Chan user chi dat tour & chan toa do mo coi');
+    ", 1452);
+    recordResult($results, $passCount, $failCount, 3, 'Khoa ngoai membership & share (ma loi 1452)', $fkMemberOk && $fkShareOk, 'MySQL 1452 ER_NO_REFERENCED_ROW_2');
 
-    // 04. Khong tao nhieu ban ghi vi tri cho cung thanh vien trong cung doan.
+    // 04. Khong tao nhieu ban ghi vi tri cho cung thanh vien/doan (ma loi 1062).
     $s1 = enableSharingTx($pdo, 10, 1);
-    $now1 = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
-    $now1 = substr($now1, 0, 23);
-    $okIns = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.8017000', '106.7145000', '8.50', $now1);
-    $dupLocErr = expectSqlFailure($pdo, "
+    $now1 = utcNowMs($pdo);
+    $stIns = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.8017000', '106.7145000', '8.50', $now1);
+    $dupLocOk = expectMySqlErrorCode($pdo, "
         INSERT INTO group_locations (group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc)
         VALUES (10, 1, 1, 10.8020000, 106.7150000, 9.00, UTC_TIMESTAMP(3))
-    ");
-    recordResult($results, $passCount, $failCount, 4, 'Khong tao nhieu ban ghi vi tri cung thanh vien/doan', $okIns && $dupLocErr !== null, 'PK (group_id, user_id) tren group_locations');
+    ", 1062);
+    recordResult($results, $passCount, $failCount, 4, 'Khong tao nhieu ban ghi vi tri (ma loi 1062)', $stIns === 'updated' && $dupLocOk, 'status=updated, duplicate=1062');
 
-    // 05. Khong chap nhan toa do ngoai pham vi, accuracy am, is_enabled ngoai 0/1, consent_version=0.
-    $badLatErr = expectSqlFailure($pdo, "UPDATE group_locations SET latitude = 91.0000000 WHERE group_id = 10 AND user_id = 1");
-    $badLngErr = expectSqlFailure($pdo, "UPDATE group_locations SET longitude = -181.0000000 WHERE group_id = 10 AND user_id = 1");
-    $badAccErr = expectSqlFailure($pdo, "UPDATE group_locations SET accuracy_m = -1.00 WHERE group_id = 10 AND user_id = 1");
-    $badFlagErr = expectSqlFailure($pdo, "UPDATE location_shares SET is_enabled = 2 WHERE group_id = 10 AND user_id = 1");
-    $badVerErr = expectSqlFailure($pdo, "UPDATE group_locations SET consent_version = 0 WHERE group_id = 10 AND user_id = 1");
-    recordResult($results, $passCount, $failCount, 5, 'CHECK constraint toa do, accuracy, is_enabled va consent_version', $badLatErr !== null && $badLngErr !== null && $badAccErr !== null && $badFlagErr !== null && $badVerErr !== null, 'Chan ca 5 truong hop vi pham CHECK');
+    // 05. CHECK constraint (kiem tra chinh xac ma loi 3819 ER_CHECK_CONSTRAINT_VIOLATED).
+    $badLatOk = expectMySqlErrorCode($pdo, "UPDATE group_locations SET latitude = 91.0000000 WHERE group_id = 10 AND user_id = 1", 3819);
+    $badLngOk = expectMySqlErrorCode($pdo, "UPDATE group_locations SET longitude = -181.0000000 WHERE group_id = 10 AND user_id = 1", 3819);
+    $badAccOk = expectMySqlErrorCode($pdo, "UPDATE group_locations SET accuracy_m = -1.00 WHERE group_id = 10 AND user_id = 1", 3819);
+    $badFlagOk = expectMySqlErrorCode($pdo, "UPDATE location_shares SET is_enabled = 2 WHERE group_id = 10 AND user_id = 1", 3819);
+    $badVerOk = expectMySqlErrorCode($pdo, "UPDATE group_locations SET consent_version = 0 WHERE group_id = 10 AND user_id = 1", 3819);
+    recordResult($results, $passCount, $failCount, 5, '5 CHECK constraint (ma loi 3819)', $badLatOk && $badLngOk && $badAccOk && $badFlagOk && $badVerOk, 'MySQL 3819 cho ca 5 rang buoc');
 
-    // 06. Trang thai chia se mac dinh la tat (0) va consent_version = 0.
+    // 06. Trang thai chia se mac dinh la tat.
     $pdo->exec("INSERT INTO location_shares (group_id, user_id) VALUES (10, 2)");
     $defRow = $pdo->query("SELECT is_enabled, consent_version FROM location_shares WHERE group_id = 10 AND user_id = 2")->fetch();
-    recordResult($results, $passCount, $failCount, 6, 'Trang thai chia se mac dinh la tat', (int) $defRow['is_enabled'] === 0 && (int) $defRow['consent_version'] === 0, "is_enabled=0, consent_version=0");
+    recordResult($results, $passCount, $failCount, 6, 'Trang thai chia se mac dinh la tat', (int) $defRow['is_enabled'] === 0 && (int) $defRow['consent_version'] === 0, 'is_enabled=0, consent_version=0');
 
     // 07. Cap nhat vi tri moi nhat.
-    usleep(20000); // 20ms de dam bao captured_at_utc moi hon thuc su.
-    $now2 = substr((string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn(), 0, 23);
-    $ok7 = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.8055000', '106.7188000', '6.25', $now2);
+    usleep(20000);
+    $now2 = utcNowMs($pdo);
+    $st7 = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.8055000', '106.7188000', '6.25', $now2);
     $row7 = $pdo->query("SELECT latitude, captured_at_utc, received_at_utc FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetch();
-    recordResult($results, $passCount, $failCount, 7, 'Cap nhat vi tri moi nhat', $ok7 && $row7['latitude'] === '10.8055000', "lat={$row7['latitude']}, captured={$row7['captured_at_utc']}");
+    recordResult($results, $passCount, $failCount, 7, 'Cap nhat vi tri moi nhat', $st7 === 'updated' && $row7['latitude'] === '10.8055000', "status={$st7}, lat={$row7['latitude']}");
 
     // 08. Khong de vi tri cu ghi de vi tri moi.
-    $ok8Call = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.7000000', '106.6000000', '50.00', $now1);
+    $st8 = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.7000000', '106.6000000', '50.00', $now1);
     $row8 = $pdo->query("SELECT latitude, captured_at_utc, received_at_utc FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetch();
-    recordResult($results, $passCount, $failCount, 8, 'Khong de vi tri cu ghi de vi tri moi', $ok8Call && $row8['latitude'] === '10.8055000' && $row8['captured_at_utc'] === $row7['captured_at_utc'], "Giu nguyen lat={$row8['latitude']}");
+    recordResult($results, $passCount, $failCount, 8, 'Khong de vi tri cu ghi de vi tri moi', $st8 === 'ignored_stale_or_duplicate' && $row8['latitude'] === '10.8055000' && $row8['received_at_utc'] === $row7['received_at_utc'], "status={$st8}");
 
-    // Truy van vi tri truc tiep cuoi cung (kiem tra ca received_at_utc, captured_at_utc, future skew, consent_version).
     $liveQuerySql = "
         SELECT gm.group_id, gm.user_id, u.full_name, gm.role,
                ls.consent_version,
@@ -489,20 +690,19 @@ try {
         return $liveStmt->fetchAll();
     };
 
-    // 09. Truy van thanh vien dang chia se trong mot doan.
+    // 09. Truy van thanh vien dang chia se trong doan A.
     $s2 = enableSharingTx($pdo, 10, 2);
     usleep(10000);
-    $nowU2 = substr((string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn(), 0, 23);
-    upsertLocationTx($pdo, 10, 2, $s2['consent_version'], '10.8033000', '106.7166000', '12.00', $nowU2);
+    upsertLocationTx($pdo, 10, 2, $s2['consent_version'], '10.8033000', '106.7166000', '12.00', utcNowMs($pdo));
     $live9 = $fetchLive(10);
-    recordResult($results, $passCount, $failCount, 9, 'Truy van thanh vien dang chia se trong doan A', count($live9) === 2 && (int) $live9[0]['user_id'] === 1 && $live9[0]['role'] === 'leader', 'Tra ve 2 thanh vien (leader truoc, member sau)');
+    recordResult($results, $passCount, $failCount, 9, 'Truy van thanh vien dang chia se trong doan A', count($live9) === 2 && (int) $live9[0]['user_id'] === 1 && $live9[0]['role'] === 'leader', '2 thanh vien (leader truoc)');
 
-    // 10. Khong tra ve vi tri cua nguoi da tat chia se.
+    // 10. Khong tra ve vi tri nguoi da tat chia se.
     disableSharingTx($pdo, 10, 2);
     $liveIds10 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
     recordResult($results, $passCount, $failCount, 10, 'Khong tra ve vi tri nguoi da tat chia se', $liveIds10 === [1], 'Chi con user_id=1');
 
-    // 11. Khong tra ve vi tri qua han (received_at_utc cu hon TTL).
+    // 11. Khong tra ve vi tri qua han (received_at_utc > 180s).
     $pdo->exec("
         INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, consent_updated_at_utc)
         VALUES (10, 3, 1, 1, UTC_TIMESTAMP(3) - INTERVAL 600 SECOND);
@@ -512,23 +712,20 @@ try {
     $liveIds11 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
     recordResult($results, $passCount, $failCount, 11, 'Khong tra ve vi tri qua han (received_at_utc > 180s)', $liveIds11 === [1], 'Loai bo user_id=3');
 
-    // 12. Khong tron du lieu vi tri giua hai doan.
+    // 12. Khong tron du lieu vi tri giua doan A va doan B.
     $s4 = enableSharingTx($pdo, 20, 4);
     usleep(10000);
-    $nowU4 = substr((string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn(), 0, 23);
-    upsertLocationTx($pdo, 20, 4, $s4['consent_version'], '11.9404000', '108.4583000', '9.00', $nowU4);
+    upsertLocationTx($pdo, 20, 4, $s4['consent_version'], '11.9404000', '108.4583000', '9.00', utcNowMs($pdo));
     $liveIds12A = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
     $liveIds12B = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(20));
     recordResult($results, $passCount, $failCount, 12, 'Khong tron du lieu vi tri giua doan A va doan B', $liveIds12A === [1] && $liveIds12B === [4], 'Doan A=[1], Doan B=[4]');
 
-    // 13. Xu ly quan he khi thanh vien roi doan.
+    // 13. Thanh vien roi doan (status=left) ngung hien thi vi tri.
     $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 1");
-    $live13 = $fetchLive(10);
-    recordResult($results, $passCount, $failCount, 13, 'Thanh vien roi doan (status=left) ngung hien thi vi tri', count($live13) === 0, 'Doan A tra ve 0 ban ghi');
+    recordResult($results, $passCount, $failCount, 13, 'Thanh vien roi doan ngung hien thi vi tri', count($fetchLive(10)) === 0, '0 ban ghi cho doan A');
 
     // 14. Bat lai chia se khong lam xuat hien vi tri cu.
     enableSharingTx($pdo, 10, 2);
-    // Phuc hoi status user 1 de phuc vu cac bai test 17-23.
     $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 1");
     $liveIds14 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
     recordResult($results, $passCount, $failCount, 14, 'Bat lai chia se khong lam xuat hien vi tri cu', $liveIds14 === [1], 'User 2 bat lai khong lo toa do cu');
@@ -538,83 +735,199 @@ try {
     $fkCount = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()")->fetchColumn();
     recordResult($results, $passCount, $failCount, 15, 'Cac bang nghiep vu cu khong bi anh huong', $tableCount === 16 && $fkCount === 24, "tables={$tableCount}, fks={$fkCount}");
 
-    // --- 9 BAI KIEM THU BO SUNG (PROMPT 02.1) ---
-
-    // 17. FIX 01: GPS cu vua duoc may chu nhan (captured_at_utc qua han 400s, received_at_utc moi tinh).
+    // 17. [FIX 01] GPS cu (captured>180s) vua duoc server nhan khong hien thi.
     $pdo->exec("
         UPDATE location_shares SET is_enabled = 1, consent_version = 1, consent_updated_at_utc = UTC_TIMESTAMP(3) - INTERVAL 600 SECOND
         WHERE group_id = 10 AND user_id = 3;
         UPDATE group_locations
-        SET consent_version = 1,
-            captured_at_utc = UTC_TIMESTAMP(3) - INTERVAL 400 SECOND,
-            received_at_utc = UTC_TIMESTAMP(3)
+        SET consent_version = 1, captured_at_utc = UTC_TIMESTAMP(3) - INTERVAL 400 SECOND, received_at_utc = UTC_TIMESTAMP(3)
         WHERE group_id = 10 AND user_id = 3;
     ");
     $liveIds17 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
-    recordResult($results, $passCount, $failCount, 17, '[FIX 01] GPS cu (captured>180s) vua duoc server nhan khong hien thi', !in_array(3, $liveIds17, true), 'Loai bo user_id=3 du received_at_utc vua moi');
+    recordResult($results, $passCount, $failCount, 17, '[FIX 01] GPS cu (captured>180s) vua duoc server nhan khong hien thi', !in_array(3, $liveIds17, true), 'Loai user_id=3');
 
-    // 18. FIX 02: GPS trung timestamp khong ghi de toa do va khong lam moi received_at_utc.
+    // 18. [FIX 02] GPS trung timestamp khong lam moi received_at_utc.
     $before18 = $pdo->query("SELECT latitude, captured_at_utc, received_at_utc FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetch();
-    usleep(50000); // Cho 50ms de neu co cap nhat received_at_utc thi gia tri se khac.
-    upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.9999000', '106.9999000', '1.00', (string) $before18['captured_at_utc']);
+    usleep(50000);
+    $st18 = upsertLocationTx($pdo, 10, 1, $s1['consent_version'], '10.9999000', '106.9999000', '1.00', (string) $before18['captured_at_utc']);
     $after18 = $pdo->query("SELECT latitude, captured_at_utc, received_at_utc FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetch();
-    $ok18 = $after18['latitude'] === $before18['latitude'] && $after18['received_at_utc'] === $before18['received_at_utc'];
-    recordResult($results, $passCount, $failCount, 18, '[FIX 02] GPS trung timestamp khong lam moi received_at_utc', $ok18, "received_at_utc giu nguyen={$after18['received_at_utc']}");
+    recordResult($results, $passCount, $failCount, 18, '[FIX 02] GPS trung timestamp khong lam moi received_at_utc', $st18 === 'ignored_stale_or_duplicate' && $after18['latitude'] === $before18['latitude'] && $after18['received_at_utc'] === $before18['received_at_utc'], "status={$st18}");
 
-    // 19. FIX 01: GPS co thoi gian tuong lai bat hop ly (+600s) bi loai khoi truy van truc tiep.
-    $pdo->exec("
-        UPDATE group_locations
-        SET captured_at_utc = UTC_TIMESTAMP(3) + INTERVAL 600 SECOND,
-            received_at_utc = UTC_TIMESTAMP(3)
-        WHERE group_id = 10 AND user_id = 3;
-    ");
+    // 19. [FIX 01] GPS thoi gian tuong lai bat hop ly (+600s) khong hien thi.
+    $pdo->exec("UPDATE group_locations SET captured_at_utc = UTC_TIMESTAMP(3) + INTERVAL 600 SECOND, received_at_utc = UTC_TIMESTAMP(3) WHERE group_id = 10 AND user_id = 3");
     $liveIds19 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
-    recordResult($results, $passCount, $failCount, 19, '[FIX 01] GPS thoi gian tuong lai bat hop ly (+600s) khong hien thi', !in_array(3, $liveIds19, true), 'Bi chan boi nguong max_future_skew=60s');
+    recordResult($results, $passCount, $failCount, 19, '[FIX 01] GPS thoi gian tuong lai (+600s) khong hien thi', !in_array(3, $liveIds19, true), 'Chan boi max_future_skew=60s');
 
-    // 20. FIX 04: GPS tu phien chia se cu den muon bi tu choi boi consent_version.
+    // 20. [FIX 04] GPS tu phien chia se cu den muon bi tu choi.
     $oldVer = $s1['consent_version'];
     disableSharingTx($pdo, 10, 1);
     $newSession = enableSharingTx($pdo, 10, 1);
     usleep(10000);
-    $lateTime = substr((string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn(), 0, 23);
-    $staleAccepted = upsertLocationTx($pdo, 10, 1, $oldVer, '10.8001000', '106.7001000', '10.00', $lateTime);
-    $row20 = $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetchColumn();
-    recordResult($results, $passCount, $failCount, 20, '[FIX 04] GPS tu phien chia se cu den muon bi tu choi', !$staleAccepted && (int) $row20 === 0 && $newSession['consent_version'] === $oldVer + 1, "oldVer={$oldVer}, newVer={$newSession['consent_version']}, rejected=true");
+    $st20 = upsertLocationTx($pdo, 10, 1, $oldVer, '10.8001000', '106.7001000', '10.00', utcNowMs($pdo));
+    $cnt20 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 20, '[FIX 04] GPS tu phien cu den muon bi tu choi', $st20 === 'rejected_invalid_session' && $cnt20 === 0, "status={$st20}");
 
-    // 21. FIX 03 + 04: Bat/tat chia se nhieu lan trong cung mot giay.
+    // 21. [FIX 03/04] Bat/tat chia se trong cung 1 giay.
     $vStart = $newSession['consent_version'];
     $tStart = $newSession['consent_updated_at_utc'];
     disableSharingTx($pdo, 10, 1);
-    usleep(5000); // 5ms (cung 1 giay)
+    usleep(5000);
     $vNext = enableSharingTx($pdo, 10, 1);
-    $ok21 = $vNext['consent_version'] === $vStart + 1 && $vNext['consent_updated_at_utc'] > $tStart;
-    recordResult($results, $passCount, $failCount, 21, '[FIX 03/04] Bat/tat chia se trong cung 1 giay tang version & ms', $ok21, "v{$vStart} ({$tStart}) -> v{$vNext['consent_version']} ({$vNext['consent_updated_at_utc']})");
+    recordResult($results, $passCount, $failCount, 21, '[FIX 03/04] Bat/tat trong cung 1 giay tang version & ms', $vNext['consent_version'] === $vStart + 1 && $vNext['consent_updated_at_utc'] > $tStart, "v{$vStart} -> v{$vNext['consent_version']}");
 
-    // 22. FIX 04: Bat chia se lap lai khi dang bat khong lam mat hieu luc phien hien tai.
+    // 22. [FIX 04] Bat chia se lap lai giu nguyen phien hien tai.
     usleep(10000);
-    $tLive22 = substr((string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn(), 0, 23);
-    upsertLocationTx($pdo, 10, 1, $vNext['consent_version'], '10.8066000', '106.7177000', '7.00', $tLive22);
+    upsertLocationTx($pdo, 10, 1, $vNext['consent_version'], '10.8066000', '106.7177000', '7.00', utcNowMs($pdo));
     usleep(10000);
-    $repeatedEnable = enableSharingTx($pdo, 10, 1);
+    $rep = enableSharingTx($pdo, 10, 1);
     $liveIds22 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
-    $ok22 = $repeatedEnable['consent_version'] === $vNext['consent_version']
-        && $repeatedEnable['consent_updated_at_utc'] === $vNext['consent_updated_at_utc']
-        && in_array(1, $liveIds22, true);
-    recordResult($results, $passCount, $failCount, 22, '[FIX 04] Bat chia se lap lai giu nguyen phien hien tai', $ok22, "Giu nguyen v{$repeatedEnable['consent_version']} va toa do van live");
+    recordResult($results, $passCount, $failCount, 22, '[FIX 04] Bat chia se lap lai giu nguyen phien hien tai', $rep['consent_version'] === $vNext['consent_version'] && $rep['consent_updated_at_utc'] === $vNext['consent_updated_at_utc'] && in_array(1, $liveIds22, true), "Giu v{$rep['consent_version']}");
 
-    // 23. FIX 04: Thanh vien roi doan roi tham gia lai khong tu khoi phuc quyen chia se cu.
-    // Quy trinh roi doan: cap nhat group_members.status = 'left' va goi disableSharingTx.
-    $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 1");
-    disableSharingTx($pdo, 10, 1);
-    // Thanh vien tham gia lai doan:
+    // 23. [FIX 04] Roi doan roi tham gia lai khong tu bat lai chia se.
+    disableSharingTx($pdo, 10, 1, 0, true);
     $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 1");
-    $rejoinShare = $pdo->query("SELECT is_enabled FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
-    $liveIds23 = array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10));
-    recordResult($results, $passCount, $failCount, 23, '[FIX 04] Roi doan roi tham gia lai khong tu bat lai chia se', (int) $rejoinShare === 0 && !in_array(1, $liveIds23, true), 'is_enabled van = 0, 0 toa do');
+    $rejoinEnabled = (int) $pdo->query("SELECT is_enabled FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 23, '[FIX 04] Roi doan roi tham gia lai khong tu bat chia se', $rejoinEnabled === 0 && !in_array(1, array_map(static fn(array $r): int => (int) $r['user_id'], $fetchLive(10)), true), 'is_enabled=0');
 
-    // 16. Rollback migration 005 va 004 tren DB kiem thu chinh (khong mat dong group_locations hien co).
+    // --- 7 BAI KIEM THU HOI QUY BO SUNG (PROMPT 02.2) ---
+
+    // 26. Phien chia se moi gap ban ghi toa do phien cu con sot -> cap nhat DONG NHAT tat ca 6 cot (khong partial update).
+    $s26 = enableSharingTx($pdo, 10, 1); // v4
+    // Mo phong ban ghi toa do phien cu (v3) con sot lai voi timestamp tuong lai gia de ep dieu kien version moi hon nhung timestamp nho hon.
+    $pdo->prepare("
+        INSERT INTO group_locations (group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc)
+        VALUES (10, 1, :old_v, 10.1111000, 106.1111000, 99.00, UTC_TIMESTAMP(3) + INTERVAL 30 SECOND, UTC_TIMESTAMP(3))
+    ")->execute([':old_v' => $s26['consent_version'] - 1]);
+    usleep(10000);
+    $t26 = utcNowMs($pdo);
+    $st26 = upsertLocationTx($pdo, 10, 1, $s26['consent_version'], '10.8088000', '106.7188000', '5.50', $t26);
+    $row26 = $pdo->query("SELECT consent_version, latitude, longitude, accuracy_m, captured_at_utc FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetch();
+    $ok26 = $st26 === 'updated'
+        && (int) $row26['consent_version'] === $s26['consent_version']
+        && $row26['latitude'] === '10.8088000'
+        && $row26['longitude'] === '106.7188000'
+        && $row26['accuracy_m'] === '5.50'
+        && $row26['captured_at_utc'] === $t26;
+    recordResult($results, $passCount, $failCount, 26, '[02.2] Phien moi gap ban ghi cu con sot cap nhat DONG NHAT 6 cot (khong partial update)', $ok26, "v={$row26['consent_version']}, lat={$row26['latitude']}, acc={$row26['accuracy_m']}");
+
+    // 27. Migration 005 chay lai khong thuc hien ALTER TABLE thua (Com_alter_table delta = 0).
+    $alterBefore = (int) $pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    runSqlScript($pdo, $migration005Sql);
+    $alterAfter = (int) $pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    recordResult($results, $passCount, $failCount, 27, '[02.2] Migration 005 chay lai khong thuc hien ALTER TABLE thua', ($alterAfter - $alterBefore) === 0, 'Com_alter_table delta=' . ($alterAfter - $alterBefore));
+
+    // 28. Migration 005 bi gian doan sau ADD COLUMN consent_version nhung truoc backfill -> phuc hoi an toan & khong tu bat lai quyen chia se cu.
+    $adminPdo->exec("DROP DATABASE IF EXISTS `{$interruptedDbName}`");
+    runSqlScript($adminPdo, buildPre004Schema($fullSchema, $interruptedDbName));
+    $intPdo = connectDb($host, $port, $interruptedDbName, $user, $pass);
+    $intPdo->exec("
+        INSERT INTO users (id, full_name, email, password_hash) VALUES (1, 'U1', 'u1@t.local', 'h');
+        INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES (1, 'T', 'D', 1, 100, 'published');
+        INSERT INTO tour_departures (id, tour_id, starts_at_utc, status) VALUES (1, 1, '2026-12-20 00:00:00', 'scheduled');
+        INSERT INTO tour_groups (id, departure_id, name, status) VALUES (10, 1, 'G', 'active');
+        INSERT INTO group_members (group_id, user_id, role, status) VALUES (10, 1, 'member', 'active');
+        INSERT INTO location_shares (group_id, user_id, is_enabled) VALUES (10, 1, 1);
+        INSERT INTO group_locations (group_id, user_id, latitude, longitude, accuracy_m, captured_at_utc)
+        VALUES (10, 1, 10.8017000, 106.7145000, 10.0, UTC_TIMESTAMP());
+        -- Mo phong gian doan ngay sau khi ADD COLUMN consent_version (chua backfill, chua DATETIME(3), chua CHECK):
+        ALTER TABLE location_shares ADD COLUMN consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER is_enabled;
+    ");
+    runSqlScript($intPdo, $migration005Sql);
+    $intShare = $intPdo->query("SELECT is_enabled, consent_version FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetch();
+    $intLocCnt = (int) $intPdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 28, '[02.2] Phuc hoi khi 005 gian doan & khong tu khoi phuc phien chia se cu', (int) $intShare['is_enabled'] === 0 && $intLocCnt === 0, 'is_enabled=0, da xoa toa do chua co phien');
+
+    // 29. Migration 005 chan du lieu GPS hong truoc khi them CHECK (ma loi 1644 SIGNAL 45000).
+    $adminPdo->exec("DROP DATABASE IF EXISTS `{$corruptDbName}`");
+    runSqlScript($adminPdo, buildPre004Schema($fullSchema, $corruptDbName));
+    $corPdo = connectDb($host, $port, $corruptDbName, $user, $pass);
+    $corPdo->exec("
+        INSERT INTO users (id, full_name, email, password_hash) VALUES (1, 'U1', 'u1@t.local', 'h');
+        INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES (1, 'T', 'D', 1, 100, 'published');
+        INSERT INTO tour_departures (id, tour_id, starts_at_utc, status) VALUES (1, 1, '2026-12-20 00:00:00', 'scheduled');
+        INSERT INTO tour_groups (id, departure_id, name, status) VALUES (10, 1, 'G', 'active');
+        INSERT INTO group_members (group_id, user_id, role, status) VALUES (10, 1, 'member', 'active');
+        INSERT INTO location_shares (group_id, user_id, is_enabled) VALUES (10, 1, 1);
+        INSERT INTO group_locations (group_id, user_id, latitude, longitude, accuracy_m, captured_at_utc)
+        VALUES (10, 1, 95.0000000, 106.7145000, 10.0, UTC_TIMESTAMP());
+    ");
+    $caughtSignal1644 = false;
+    try {
+        runSqlScript($corPdo, $migration005Sql);
+    } catch (PDOException $e) {
+        $caughtSignal1644 = (int) ($e->errorInfo[1] ?? 0) === 1644;
+    }
+    recordResult($results, $passCount, $failCount, 29, '[02.2] Migration 005 chan du lieu toa do hong truoc CHECK (ma loi 1644)', $caughtSignal1644, 'SIGNAL 45000 (MySQL 1644)');
+
+    // 31. Phan biet 3 trang thai UPSERT (updated / ignored_stale_or_duplicate / rejected_invalid_session).
+    $st31Rej = upsertLocationTx($pdo, 10, 1, $s26['consent_version'] - 1, '10.8089000', '106.7189000', '5.00', utcNowMs($pdo));
+    $st31Dup = upsertLocationTx($pdo, 10, 1, $s26['consent_version'], '10.8089000', '106.7189000', '5.00', $t26);
+    usleep(10000);
+    $st31Upd = upsertLocationTx($pdo, 10, 1, $s26['consent_version'], '10.8091000', '106.7191000', '4.50', utcNowMs($pdo));
+    recordResult($results, $passCount, $failCount, 31, '[02.2] Phan biet 3 trang thai UPSERT', $st31Rej === 'rejected_invalid_session' && $st31Dup === 'ignored_stale_or_duplicate' && $st31Upd === 'updated', 'rejected + ignored + updated');
+
+    // --- 5 BAI KIEM THU TRANSACTION DONG THOI THUC SU (2 KET NOI MYSQL DOC LAP) ---
+
+    // 32. [Concurrency #1] Hai ket noi doc lap bat chia se dong thoi khi chua co location_shares (user 6).
+    $w32a = spawnWorker(['--worker=enable', '10', '6', '0']);
+    $w32b = spawnWorker(['--worker=enable', '10', '6', '0']);
+    $r32a = finishWorker($w32a);
+    $r32b = finishWorker($w32b);
+    $row32 = $pdo->query("SELECT is_enabled, consent_version FROM location_shares WHERE group_id = 10 AND user_id = 6")->fetch();
+    $ok32 = ($r32a['ok'] ?? false) === true
+        && ($r32b['ok'] ?? false) === true
+        && (int) $row32['is_enabled'] === 1
+        && (int) $row32['consent_version'] === 1;
+    recordResult($results, $passCount, $failCount, 32, '[Concurrency #1] 2 ket noi bat chia se dong thoi khi chua co dong share', $ok32, "ca 2 thanh cong, 1 dong v={$row32['consent_version']}");
+
+    // 33. [Concurrency #2] Gui GPS dong thoi voi tat chia se (2 ket noi doc lap, giu khoa FOR UPDATE 200ms).
+    $v33 = (int) $row32['consent_version'];
+    $t33 = utcNowMs($pdo);
+    $w33 = spawnWorker(['--worker=upsert', '10', '6', (string) $v33, '10.8100000', '106.7200000', '8.00', $t33, '40']);
+    disableSharingTx($pdo, 10, 6, 200);
+    $r33 = finishWorker($w33);
+    $cnt33 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 6")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 33, '[Concurrency #2] Gui GPS dong thoi voi tat chia se (2 ket noi)', ($r33['status'] ?? '') === 'rejected_invalid_session' && $cnt33 === 0, "worker status={$r33['status']}, rows=0");
+
+    // 34. [Concurrency #3] 2 ket noi doc lap gui 2 goi GPS sai thu tu thoi gian.
+    $s34 = enableSharingTx($pdo, 10, 6);
+    usleep(10000);
+    $tOld34 = utcNowMs($pdo);
+    usleep(30000);
+    $tNew34 = utcNowMs($pdo);
+    $pdo2 = connectDb($host, $port, $dbName, $user, $pass);
+    $stNew34 = upsertLocationTx($pdo, 10, 6, $s34['consent_version'], '10.8122000', '106.7222000', '6.00', $tNew34);
+    $stOld34 = upsertLocationTx($pdo2, 10, 6, $s34['consent_version'], '10.8111000', '106.7211000', '20.00', $tOld34);
+    $row34 = $pdo->query("SELECT latitude, captured_at_utc FROM group_locations WHERE group_id = 10 AND user_id = 6")->fetch();
+    recordResult($results, $passCount, $failCount, 34, '[Concurrency #3] 2 ket noi gui GPS sai thu tu thoi gian', $stNew34 === 'updated' && $stOld34 === 'ignored_stale_or_duplicate' && $row34['latitude'] === '10.8122000', "new={$stNew34}, old={$stOld34}");
+
+    // 35. [Concurrency #4] 2 ket noi doc lap: goi GPS phien cu den sau khi bat lai.
+    $oldVer35 = $s34['consent_version'];
+    disableSharingTx($pdo, 10, 6);
+    $newSess35 = enableSharingTx($pdo, 10, 6);
+    usleep(10000);
+    $st35 = upsertLocationTx($pdo2, 10, 6, $oldVer35, '10.8133000', '106.7233000', '7.00', utcNowMs($pdo2));
+    $cnt35 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 6")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 35, '[Concurrency #4] 2 ket noi: GPS phien cu den sau khi bat lai', $st35 === 'rejected_invalid_session' && $cnt35 === 0, "oldV={$oldVer35}, newV={$newSess35['consent_version']}, status={$st35}");
+
+    // 36. [Concurrency #5] 2 ket noi doc lap: roi doan dong thoi voi ghi GPS (cung thu tu khoa, khong deadlock).
+    $v36 = $newSess35['consent_version'];
+    $t36 = utcNowMs($pdo);
+    $w36 = spawnWorker(['--worker=upsert', '10', '6', (string) $v36, '10.8144000', '106.7244000', '5.00', $t36, '40']);
+    disableSharingTx($pdo, 10, 6, 200, true);
+    $r36 = finishWorker($w36);
+    $cnt36 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 6")->fetchColumn();
+    $gm36 = (string) $pdo->query("SELECT status FROM group_members WHERE group_id = 10 AND user_id = 6")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 36, '[Concurrency #5] Roi doan dong thoi voi ghi GPS (khong deadlock)', ($r36['status'] ?? '') === 'rejected_invalid_session' && $cnt36 === 0 && $gm36 === 'left', "worker status={$r36['status']}, gm={$gm36}");
+
+    // 16 & 30. Rollback migration 005 + 004 an toan, giu nguyen du lieu nghiep vu va kiem chung mat consent_version/ms.
     $beforeRows16 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations")->fetchColumn();
     runSqlScript($pdo, $rollback005Sql);
+    $precAfterRb5 = (int) $pdo->query("SELECT DATETIME_PRECISION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'group_locations' AND COLUMN_NAME = 'captured_at_utc'")->fetchColumn();
+    $hasVerAfterRb5 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'location_shares' AND COLUMN_NAME = 'consent_version'")->fetchColumn();
+    $afterRowsRb5 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 30, '[02.2] Rollback 005 go consent_version & ms, giu nguyen dong du lieu', $precAfterRb5 === 0 && $hasVerAfterRb5 === 0 && $afterRowsRb5 === $beforeRows16, "precision={$precAfterRb5}, rows={$afterRowsRb5}");
+
     runSqlScript($pdo, $rollback004Sql);
     $remainingChecks16 = (int) $pdo->query("
         SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
@@ -623,44 +936,42 @@ try {
           AND CONSTRAINT_TYPE = 'CHECK'
     ")->fetchColumn();
     $afterRows16 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations")->fetchColumn();
-    recordResult($results, $passCount, $failCount, 16, 'Rollback migration 005 + 004 an toan tren DB kiem thu', $remainingChecks16 === 0 && $afterRows16 === $beforeRows16, "CHECK con lai=0, giu nguyen {$afterRows16} dong group_locations");
+    recordResult($results, $passCount, $failCount, 16, 'Rollback migration 005 + 004 an toan tren DB kiem thu', $remainingChecks16 === 0 && $afterRows16 === $beforeRows16, "CHECK=0, rows={$afterRows16}");
 
-    // 24. FIX 06: Migration 004 chay do (chi chay phan location_shares) -> Migration 005 phuc hoi thanh cong & idempotent.
+    // 37. Du lieu users va tour_bookings khong thay doi sau toan bo migration + rollback.
+    $uCnt37 = (int) $pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
+    $bCnt37 = (int) $pdo->query("SELECT COUNT(*) FROM tour_bookings")->fetchColumn();
+    $bCode37 = (string) $pdo->query("SELECT booking_code FROM tour_bookings WHERE id = 1")->fetchColumn();
+    recordResult($results, $passCount, $failCount, 37, '[02.2] Du lieu users va tour_bookings khong doi sau migration/rollback', $uCnt37 === 6 && $bCnt37 === 1 && $bCode37 === 'BK-TEST-005', "users={$uCnt37}, bookings={$bCnt37}");
+
+    // 24. [FIX 06] Migration 004 chay do -> Migration 005 phuc hoi thanh cong & idempotent.
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$partialDbName}`");
     runSqlScript($adminPdo, buildPre004Schema($fullSchema, $partialDbName));
-    $partialPdo = new PDO(
-        sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $host, $port, $partialDbName),
-        $user,
-        $pass,
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-    );
-    // Mo phong 004 chay do: moi them CHECK + index tren location_shares, chua sua group_locations.
+    $partialPdo = connectDb($host, $port, $partialDbName, $user, $pass);
     $partialPdo->exec("
         ALTER TABLE location_shares
           ADD CONSTRAINT chk_location_shares_is_enabled CHECK (is_enabled IN (0, 1)),
           ADD KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id);
     ");
-    // Chay 005 lan 1 (phuc hoi 004 do) va chay 005 lan 2 (kiem tra idempotent).
     runSqlScript($partialPdo, $migration005Sql);
+    $altB24 = (int) $partialPdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
     runSqlScript($partialPdo, $migration005Sql);
+    $altA24 = (int) $partialPdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
     $partialChecks = (int) $partialPdo->query("
         SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
         WHERE TABLE_SCHEMA = DATABASE()
           AND TABLE_NAME IN ('location_shares', 'group_locations')
           AND CONSTRAINT_TYPE = 'CHECK'
     ")->fetchColumn();
-    recordResult($results, $passCount, $failCount, 24, '[FIX 06] Migration 005 xu ly an toan DB chay do 004 & chay lap', $partialChecks === 5, "CHECK={$partialChecks}, chay lap 2 lan khong loi");
+    recordResult($results, $passCount, $failCount, 24, '[FIX 06] Migration 005 phuc hoi DB chay do 004 & chay lap 0 ALTER', $partialChecks === 5 && ($altA24 - $altB24) === 0, "CHECK={$partialChecks}, rerun ALTER=0");
 
-    // 25. FIX 06: Full schema cai moi (00_cmp177_full_schema.sql) tuong thich 100% va chay 005 lap an toan.
+    // 25. [FIX 06] Full schema cai moi + 005 no-op (0 ALTER).
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$freshDbName}`");
     runSqlScript($adminPdo, str_replace('cmp177_tour_manager', $freshDbName, $fullSchema));
-    $freshPdo = new PDO(
-        sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $host, $port, $freshDbName),
-        $user,
-        $pass,
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-    );
+    $freshPdo = connectDb($host, $port, $freshDbName, $user, $pass);
+    $altB25 = (int) $freshPdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
     runSqlScript($freshPdo, $migration005Sql);
+    $altA25 = (int) $freshPdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
     $freshTables = (int) $freshPdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'")->fetchColumn();
     $freshFks = (int) $freshPdo->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()")->fetchColumn();
     $freshChecks = (int) $freshPdo->query("
@@ -669,12 +980,14 @@ try {
           AND TABLE_NAME IN ('location_shares', 'group_locations')
           AND CONSTRAINT_TYPE = 'CHECK'
     ")->fetchColumn();
-    recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi (16 bang, 24 FK, 5 CHECK) + 005 no-op', $freshTables === 16 && $freshFks === 24 && $freshChecks === 5, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}");
+    recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 16 && $freshFks === 24 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
 
     // Don dep toan bo DB kiem thu co lap.
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$partialDbName}`");
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$freshDbName}`");
+    $adminPdo->exec("DROP DATABASE IF EXISTS `{$interruptedDbName}`");
+    $adminPdo->exec("DROP DATABASE IF EXISTS `{$corruptDbName}`");
 
     echo "\nSUMMARY: {$passCount} PASS, {$failCount} FAIL\n";
     exit($failCount === 0 ? 0 : 1);

@@ -1,19 +1,14 @@
--- Migration 005: Hoan thien phan he Database GPS sau code review (Thien - Prompt 02.1).
+-- Migration 005: Hoan thien phan he Database GPS sau code review (Thien - Prompt 02.1 & 02.2).
 -- Yeu cau: MySQL 8.0.19+ (ho tro CHECK constraint tu 8.0.16 va INSERT ... AS alias tu 8.0.19).
 --
--- Tinh an toan (Idempotent):
---   - Chay an toan tren DB chua co 004, da co 004, chay do 004, hoac cai moi tu full schema.
---   - Khong xoa du lieu nghiep vu, khong DROP DATABASE, khong sua bang cua thanh vien khac.
---   - Khong tu y chay len DB dung chung khi chua sao luu va chua duoc chu so huu phe duyet.
---
--- Thay doi chinh:
---   1. Dam bao du 2 bang GPS, 4 CHECK va 2 index tu Migration 004 (xu ly ca truong hop 004 chay do).
---   2. Nang cap 3 cot thoi gian GPS sang DATETIME(3) voi DEFAULT CURRENT_TIMESTAMP(3):
---        - location_shares.consent_updated_at_utc
---        - group_locations.captured_at_utc
---        - group_locations.received_at_utc
---   3. Them cot consent_version tren location_shares va group_locations + CHECK (consent_version >= 1)
---      de chong goi GPS tu phien chia se cu lot vao sau khi tat/bat lai (ke ca trong cung 1 giay).
+-- Tinh an toan (Idempotent & Khong ALTER thua):
+--   - Chay an toan tren DB chua co 004, da co 004, chay do 004, chay do 005, hoac cai moi tu full schema.
+--   - Kiem tra DATETIME_PRECISION truoc khi ALTER TABLE MODIFY COLUMN (khong ALTER khi da la DATETIME(3)).
+--   - Kiem tra du lieu GPS & is_enabled hop le truoc khi them CHECK constraints (fail-fast bang SIGNAL 45000).
+--   - Khong tu dong khoi phuc quyen chia se cu (is_enabled = 1, consent_version = 0) neu chua xac minh phien:
+--     chuyen ve is_enabled = 0 va xoa dong group_locations chua co phien de bao ve quyen rieng tu.
+--   - Khong xoa du lieu nghiep vu cua thanh vien khac, khong DROP DATABASE.
+--   - Khong tu y chay len DB dung chung cmp177_tour_manager khi chua sao luu va chua duoc phe duyet.
 
 SET time_zone = '+00:00';
 
@@ -44,13 +39,34 @@ CREATE TABLE IF NOT EXISTS group_locations (
     REFERENCES location_shares(group_id, user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 2. Thu tuc tam kiem tra information_schema de ap dung idempotent (an toan khi 004 chay do).
+-- 2. Thu tuc tam kiem tra information_schema & tinh hop le du lieu truoc khi ALTER.
 DROP PROCEDURE IF EXISTS sp_cmp177_apply_005;
 
 DELIMITER $$
 CREATE PROCEDURE sp_cmp177_apply_005()
 BEGIN
-  -- 2a. Them cot consent_version cho location_shares neu chua co.
+  DECLARE v_invalid_count BIGINT DEFAULT 0;
+
+  -- 2a. Kiem tra du lieu hien huu truoc khi them CHECK constraints (fail-fast neu du lieu hong).
+  SELECT COUNT(*) INTO v_invalid_count
+  FROM location_shares
+  WHERE is_enabled NOT IN (0, 1);
+  IF v_invalid_count > 0 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Migration 005 aborted: invalid location_shares.is_enabled values found.';
+  END IF;
+
+  SELECT COUNT(*) INTO v_invalid_count
+  FROM group_locations
+  WHERE latitude < -90.0000000 OR latitude > 90.0000000
+     OR longitude < -180.0000000 OR longitude > 180.0000000
+     OR (accuracy_m IS NOT NULL AND accuracy_m < 0.00);
+  IF v_invalid_count > 0 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Migration 005 aborted: invalid group_locations coordinates or negative accuracy_m found.';
+  END IF;
+
+  -- 2b. Them cot consent_version cho location_shares neu chua co.
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -59,13 +75,9 @@ BEGIN
   ) THEN
     ALTER TABLE location_shares
       ADD COLUMN consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER is_enabled;
-    -- Neu ban ghi cu dang bat chia se (is_enabled = 1), gan consent_version = 1.
-    UPDATE location_shares
-      SET consent_version = 1
-      WHERE is_enabled = 1 AND consent_version = 0;
   END IF;
 
-  -- 2b. Them cot consent_version cho group_locations neu chua co.
+  -- 2c. Them cot consent_version cho group_locations neu chua co.
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -74,22 +86,47 @@ BEGIN
   ) THEN
     ALTER TABLE group_locations
       ADD COLUMN consent_version BIGINT UNSIGNED NOT NULL DEFAULT 1 AFTER user_id;
-    -- Dong bo consent_version tu location_shares cho cac dong toa do dang ton tai (neu co).
-    UPDATE group_locations gl
-      INNER JOIN location_shares ls
-        ON ls.group_id = gl.group_id AND ls.user_id = gl.user_id
-      SET gl.consent_version = GREATEST(ls.consent_version, 1);
   END IF;
 
-  -- 2c. Nang cap 3 cot thoi gian GPS sang DATETIME(3) (chi trong 2 bang GPS).
-  ALTER TABLE location_shares
-    MODIFY COLUMN consent_updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3);
+  -- 2d. Backfill an toan (luon chay ngoai khoi ADD COLUMN de phuc hoi duoc neu 005 bi gian doan giua chung).
+  --     Khong tu dong khoi phuc quyen chia se cu (is_enabled = 1 nhung consent_version = 0):
+  --     xoa toa do chua co phien hop le va chuyen trang thai ve tat (is_enabled = 0) de nguoi dung chu dong bat lai.
+  DELETE gl
+  FROM group_locations gl
+  INNER JOIN location_shares ls
+    ON ls.group_id = gl.group_id AND ls.user_id = gl.user_id
+  WHERE ls.consent_version = 0;
 
-  ALTER TABLE group_locations
-    MODIFY COLUMN captured_at_utc DATETIME(3) NOT NULL,
-    MODIFY COLUMN received_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3);
+  UPDATE location_shares
+  SET is_enabled = 0,
+      consent_updated_at_utc = UTC_TIMESTAMP(3)
+  WHERE is_enabled = 1 AND consent_version = 0;
 
-  -- 2d. Dam bao index idx_location_shares_group_enabled ton tai.
+  -- 2e. Chi nang cap DATETIME(3) khi DATETIME_PRECISION chua phai 3 (khong ALTER thua).
+  IF EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'location_shares'
+      AND COLUMN_NAME = 'consent_updated_at_utc'
+      AND (DATETIME_PRECISION IS NULL OR DATETIME_PRECISION <> 3)
+  ) THEN
+    ALTER TABLE location_shares
+      MODIFY COLUMN consent_updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3);
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'group_locations'
+      AND COLUMN_NAME IN ('captured_at_utc', 'received_at_utc')
+      AND (DATETIME_PRECISION IS NULL OR DATETIME_PRECISION <> 3)
+  ) THEN
+    ALTER TABLE group_locations
+      MODIFY COLUMN captured_at_utc DATETIME(3) NOT NULL,
+      MODIFY COLUMN received_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3);
+  END IF;
+
+  -- 2f. Dam bao index idx_location_shares_group_enabled ton tai.
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.STATISTICS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -100,7 +137,7 @@ BEGIN
       ADD KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id);
   END IF;
 
-  -- 2e. Dam bao index idx_group_locations_group_received ton tai.
+  -- 2g. Dam bao index idx_group_locations_group_received ton tai.
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.STATISTICS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -111,7 +148,7 @@ BEGIN
       ADD KEY idx_group_locations_group_received (group_id, received_at_utc);
   END IF;
 
-  -- 2f. Dam bao CHECK constraints tren location_shares ton tai.
+  -- 2h. Dam bao 5 CHECK constraints ton tai.
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -122,7 +159,6 @@ BEGIN
       ADD CONSTRAINT chk_location_shares_is_enabled CHECK (is_enabled IN (0, 1));
   END IF;
 
-  -- 2g. Dam bao CHECK constraints tren group_locations ton tai.
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
     WHERE TABLE_SCHEMA = DATABASE()

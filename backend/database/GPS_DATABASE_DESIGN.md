@@ -1,22 +1,20 @@
 # Thiết kế Cơ sở dữ liệu GPS & Chia sẻ vị trí (Phân hệ Thiện – CMP177)
 
-Tài liệu kỹ thuật bàn giao sau **Prompt 02 + Prompt 02.1 (Code Review Fixes)** trên **MySQL 8.0.19+** (UTF-8 `utf8mb4`, UTC `*_utc`, phiên bản kiểm thử thực tế: **MySQL 8.0.30**).
+Tài liệu kỹ thuật bàn giao cuối cùng cho **Giai đoạn 2 (Prompt 02 + 02.1 + 02.2)** trên **MySQL 8.0.19+** (UTF-8 `utf8mb4`, UTC `*_utc`, phiên bản kiểm thử thực tế: **MySQL 8.0.30**).
 
 ---
 
 ## 1. Tổng quan kiến trúc, tương thích MySQL và tái sử dụng schema
 
-- **Yêu cầu phiên bản MySQL thống nhất:** **MySQL 8.0.19 trở lên** (đã xác minh trên môi trường nhóm: MySQL `8.0.30`).
-  - `CHECK` constraints được thực thi thực sự từ **MySQL 8.0.16+**.
-  - Cú pháp `INSERT ... VALUES (...) AS new_loc ON DUPLICATE KEY UPDATE ...` yêu cầu **MySQL 8.0.19+** (thay thế `VALUES(col)` đã bị deprecated từ MySQL 8.0.20).
-- **Tái sử dụng hoàn toàn schema chung** ([00_cmp177_full_schema.sql](schema/00_cmp177_full_schema.sql) — giữ nguyên 16 bảng, 24 khóa ngoại):
+- **Yêu cầu phiên bản MySQL:** **MySQL 8.0.19 trở lên** (đã kiểm thử thực tế trên **MySQL 8.0.30**). `CHECK` constraints có hiệu lực từ MySQL 8.0.16+.
+- **Tái sử dụng hoàn toàn schema chung** ([00_cmp177_full_schema.sql](schema/00_cmp177_full_schema.sql) — giữ nguyên **16 bảng, 24 khóa ngoại**):
   - `users` (Tâm): lấy `id`, `full_name`, `status` (không lưu trùng họ tên).
   - `tour_groups` (Thuận): kiểm tra đoàn `status = 'active'`.
   - `group_members` (Thuận): xác định tư cách thành viên qua `UNIQUE KEY uq_members_group_user (group_id, user_id)`, xác định trưởng đoàn qua `role = 'leader'` và quyền truy cập qua `status = 'active'`.
   - Tách biệt hoàn toàn với `tour_bookings`, `checkin_sessions`, `checkin_records`.
 - **Hai bảng GPS của Thiện:**
   1. `location_shares`: quản lý trạng thái đồng ý chia sẻ và số phiên chia sẻ (`consent_version`) theo từng `(group_id, user_id)`.
-  2. `group_locations`: lưu **duy nhất vị trí mới nhất** của từng `(group_id, user_id)` kèm `consent_version` của phiên chia sẻ tương ứng.
+  2. `group_locations`: lưu **duy nhất vị trí mới nhất** của từng `(group_id, user_id)` kèm `consent_version`.
 
 ---
 
@@ -28,46 +26,6 @@ erDiagram
     tour_groups ||--o{ group_members : "chứa"
     group_members ||--o| location_shares : "điều khiển chia sẻ (group_id, user_id)"
     location_shares ||--o| group_locations : "lưu vị trí mới nhất (ON DELETE CASCADE)"
-
-    users {
-        BIGINT_UNSIGNED id PK
-        VARCHAR_150 full_name
-        ENUM status "active|locked"
-    }
-
-    tour_groups {
-        BIGINT_UNSIGNED id PK
-        BIGINT_UNSIGNED departure_id FK
-        VARCHAR_150 name
-        ENUM status "forming|active|completed|cancelled"
-    }
-
-    group_members {
-        BIGINT_UNSIGNED id PK
-        BIGINT_UNSIGNED group_id UK
-        BIGINT_UNSIGNED user_id UK
-        ENUM role "leader|guide|member"
-        ENUM status "invited|active|left|removed"
-    }
-
-    location_shares {
-        BIGINT_UNSIGNED group_id PK_FK
-        BIGINT_UNSIGNED user_id PK_FK
-        TINYINT_1 is_enabled "DEFAULT 0, CHECK IN (0,1)"
-        BIGINT_UNSIGNED consent_version "DEFAULT 0, tăng khi 0->1"
-        DATETIME_3 consent_updated_at_utc "UTC mili-giây"
-    }
-
-    group_locations {
-        BIGINT_UNSIGNED group_id PK_FK
-        BIGINT_UNSIGNED user_id PK_FK
-        BIGINT_UNSIGNED consent_version "DEFAULT 1, CHECK >= 1"
-        DECIMAL_10_7 latitude "CHECK -90..90"
-        DECIMAL_10_7 longitude "CHECK -180..180"
-        DECIMAL_8_2 accuracy_m "NULL, CHECK >= 0"
-        DATETIME_3 captured_at_utc "UTC mili-giây - thiết bị"
-        DATETIME_3 received_at_utc "UTC mili-giây - máy chủ"
-    }
 ```
 
 ---
@@ -81,12 +39,10 @@ erDiagram
 | `group_id` | `BIGINT UNSIGNED` | NO | — | PK (phần 1), FK tới `group_members(group_id, user_id)` (`ON DELETE RESTRICT`). |
 | `user_id` | `BIGINT UNSIGNED` | NO | — | PK (phần 2), FK tới `group_members(group_id, user_id)` (`ON DELETE RESTRICT`). |
 | `is_enabled` | `TINYINT(1)` | NO | `0` | Trạng thái đồng ý chia sẻ (`0` = tắt, `1` = bật). `CHECK (is_enabled IN (0, 1))`. |
-| `consent_version` | `BIGINT UNSIGNED` | NO | `0` | Số phiên chia sẻ tăng đơn điệu mỗi khi chuyển `0 -> 1` (không tăng khi đang bật). |
+| `consent_version` | `BIGINT UNSIGNED` | NO | `0` | Số phiên chia sẻ tăng đơn điệu khi chuyển `0 -> 1` (giữ nguyên khi đang bật). |
 | `consent_updated_at_utc` | `DATETIME(3)` | NO | `CURRENT_TIMESTAMP(3)` | Thời điểm UTC (mili-giây) gần nhất thay đổi trạng thái chia sẻ. |
 
-**Chỉ mục:**
-- `PRIMARY KEY (group_id, user_id)`
-- `KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id)`
+**Chỉ mục:** `PRIMARY KEY (group_id, user_id)`, `KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id)`.
 
 ### 3.2. Bảng `group_locations`
 
@@ -101,10 +57,7 @@ erDiagram
 | `captured_at_utc` | `DATETIME(3)` | NO | — | Thời điểm UTC (mili-giây) thiết bị lấy GPS. |
 | `received_at_utc` | `DATETIME(3)` | NO | `CURRENT_TIMESTAMP(3)` | Thời điểm UTC (mili-giây) máy chủ nhận GPS. |
 
-**Chỉ mục:**
-- `PRIMARY KEY (group_id, user_id)`
-- `KEY idx_group_locations_captured (group_id, captured_at_utc)`
-- `KEY idx_group_locations_group_received (group_id, received_at_utc)`
+**Chỉ mục:** `PRIMARY KEY (group_id, user_id)`, `KEY idx_group_locations_captured (group_id, captured_at_utc)`, `KEY idx_group_locations_group_received (group_id, received_at_utc)`.
 
 ---
 
@@ -112,125 +65,78 @@ erDiagram
 
 | Tệp | Mục đích |
 | --- | --- |
-| `backend/database/migrations/004_gps_location_hardening.sql` | Migration 004 đã bàn giao ở Prompt 02 (giữ nguyên, không sửa nội dung cũ). |
+| `backend/database/migrations/004_gps_location_hardening.sql` | Migration 004 đã bàn giao (giữ nguyên, không sửa lịch sử). |
 | `backend/database/migrations/004_gps_location_hardening_rollback.sql` | Rollback của Migration 004. |
-| `backend/database/migrations/005_gps_location_review_fixes.sql` | **Migration 005 (Idempotent)**: bổ sung `consent_version`, `DATETIME(3)`, `chk_group_locations_consent_version`, và tự hoàn thiện mọi ràng buộc/index của 004 nếu thiếu. |
-| `backend/database/migrations/005_gps_location_review_fixes_rollback.sql` | Rollback an toàn đưa 2 bảng GPS về trạng thái sau 004 (không xóa bảng, không xóa dòng tọa độ). |
-| `backend/database/schema/00_cmp177_full_schema.sql` | Schema cài mới đã đồng bộ sẵn cấu trúc sau Migration 005. |
+| `backend/database/migrations/005_gps_location_review_fixes.sql` | **Migration 005 (Idempotent & không ALTER thừa)**: kiểm tra dữ liệu hỏng trước `CHECK` (`SIGNAL 45000`), kiểm tra `DATETIME_PRECISION` trước khi `MODIFY COLUMN`, backfill an toàn (không tự khôi phục phiên chia sẻ cũ chưa xác minh: chuyển `is_enabled=0` & xóa tọa độ chưa có phiên), phục hồi được nếu 004 hoặc 005 bị gián đoạn giữa chừng. |
+| `backend/database/migrations/005_gps_location_review_fixes_rollback.sql` | Rollback an toàn đưa 2 bảng GPS về trạng thái sau 004 (giữ nguyên dữ liệu nghiệp vụ; cảnh báo: gỡ `consent_version` làm mất số phiên và chuyển `DATETIME(3)` -> `DATETIME` cắt bỏ mili-giây). |
+| `backend/database/schema/00_cmp177_full_schema.sql` | Schema cài mới đồng bộ 100% với cấu trúc sau Migration 005. |
 
-### 4.1. Ma trận an toàn khi áp dụng Migration 005
-
-| Trạng thái database đích | Hành vi khi chạy `005_gps_location_review_fixes.sql` |
-| --- | --- |
-| Chưa chạy 004 | Tạo đủ 5 `CHECK`, 2 index, `consent_version`, nâng cấp `DATETIME(3)`. |
-| Đã chạy 004 | Bỏ qua phần 004 đã có, chỉ thêm `consent_version`, `chk_group_locations_consent_version` và `DATETIME(3)`. |
-| 004 chạy dở (chỉ sửa được 1 phần) | Tự phát hiện qua `information_schema` và bổ sung đúng các thành phần còn thiếu mà không lỗi trùng. |
-| Cài mới từ `00_cmp177_full_schema.sql` | Bỏ qua được `004` và `005`; nếu lỡ chạy lại `005` vẫn an toàn (no-op), không mất dữ liệu. |
-
-### 4.2. Hướng dẫn áp dụng & rollback
-
-1. Luôn sao lưu trước khi nâng cấp bằng `mysqldump --single-transaction`.
-2. Kiểm tra dữ liệu hiện có trước khi thêm `CHECK` (đảm bảo không có tọa độ ngoài phạm vi hoặc `accuracy_m < 0`):
-   ```sql
-   SELECT COUNT(*) AS invalid_coords
-   FROM group_locations
-   WHERE latitude < -90 OR latitude > 90
-      OR longitude < -180 OR longitude > 180
-      OR (accuracy_m IS NOT NULL AND accuracy_m < 0);
-   ```
-3. Áp dụng Migration 005 (chỉ trên database được chủ sở hữu phê duyệt):
-   ```powershell
-   mysql -h 127.0.0.1 -P 3306 -u root -p cmp177_tour_manager < backend/database/migrations/005_gps_location_review_fixes.sql
-   ```
-4. Rollback Migration 005 (lưu ý: xóa cột `consent_version` làm mất số phiên chia sẻ, đưa `DATETIME(3)` về `DATETIME` cắt bỏ mili-giây):
-   ```powershell
-   mysql -h 127.0.0.1 -P 3306 -u root -p cmp177_tour_manager < backend/database/migrations/005_gps_location_review_fixes_rollback.sql
-   ```
+> **Lưu ý về lịch sử migration:** Nếu một môi trường khác đã áp dụng phiên bản Migration 005 cũ từ commit `41d1a77`, không ghi đè lịch sử trên môi trường đó; thay vào đó đối chiếu `DATETIME_PRECISION`, `consent_version` và dữ liệu `is_enabled = 1 AND consent_version = 0` hoặc tạo migration bổ sung `006` nếu cần điều chỉnh dữ liệu.
 
 ---
 
-## 5. Quy trình quản lý phiên chia sẻ và SQL chuẩn cuối cùng
+## 5. Thứ tự khóa chuẩn, Transaction và SQL UPSERT cuối cùng
 
-### 5.1. Bật chia sẻ (idempotent trong transaction)
+### 5.1. Thứ tự khóa chuẩn (Canonical Lock Order) giảm deadlock
 
-- Khóa dòng `location_shares` bằng `SELECT ... FOR UPDATE`.
-- Nếu chưa có dòng: chèn `is_enabled = 1, consent_version = 1, consent_updated_at_utc = UTC_TIMESTAMP(3)`.
-- Nếu đang tắt (`is_enabled = 0`): cập nhật `is_enabled = 1, consent_version = consent_version + 1, consent_updated_at_utc = UTC_TIMESTAMP(3)` và `DELETE FROM group_locations` (phòng ngừa).
-- Nếu đang bật (`is_enabled = 1`): **giữ nguyên** `consent_version` và `consent_updated_at_utc` để tránh làm mất hiệu lực phiên hiện tại khi người dùng bấm bật lặp lại.
-- Trả `consent_version` về cho client để đính kèm trong các lần gửi tọa độ.
+Mọi giao dịch GPS (`enableSharing`, `disableSharing`, `upsertLocation`, `leaveGroupAndRevokeSharing`) **bắt buộc** khóa bản ghi theo đúng một chiều duy nhất:
 
-### 5.2. Tắt chia sẻ hoặc khi thành viên rời đoàn (trong transaction)
+1. `group_members` (`WHERE group_id = :g AND user_id = :u FOR UPDATE`)
+2. `location_shares` (`WHERE group_id = :g AND user_id = :u FOR UPDATE`)
+3. `group_locations` (`WHERE group_id = :g AND user_id = :u FOR UPDATE`)
 
-- Khóa dòng `location_shares` bằng `SELECT ... FOR UPDATE`.
-- Cập nhật `is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)` (giữ nguyên `consent_version` hiện tại để lần bật kế tiếp tăng lên `+1`).
-- Thực thi `DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id`.
-- Khi thành viên rời đoàn (`group_members.status IN ('left', 'removed')`), dịch vụ quản lý đoàn / PHP API gọi cùng quy trình tắt chia sẻ này để nếu sau này thành viên tham gia lại (`status = 'active'`) sẽ **không tự khôi phục quyền chia sẻ cũ**.
+Khi hai yêu cầu bật chia sẻ đồng thời chạy lúc chưa có dòng `location_shares`, PHP API bắt lỗi MySQL `1062` (duplicate key) hoặc `1213` (deadlock), `ROLLBACK` và thử lại tối đa 3 lần bằng `SELECT ... FOR UPDATE`.
 
-### 5.3. Ghi tọa độ GPS trong transaction (chống race condition & phiên cũ)
+### 5.2. Giải pháp UPSERT GPS cuối cùng (khắc phục lỗi đánh giá trái-sang-phải của `ON DUPLICATE KEY UPDATE`)
 
-1. `START TRANSACTION;`
-2. Khóa và kiểm tra đồng nhất:
-   ```sql
-   SELECT ls.is_enabled, ls.consent_version, ls.consent_updated_at_utc, gm.status AS member_status
-   FROM location_shares ls
-   INNER JOIN group_members gm
-     ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
-   WHERE ls.group_id = :group_id AND ls.user_id = :user_id
-   FOR UPDATE;
-   ```
-   - Từ chối (rollback) nếu `member_status != 'active'`, `is_enabled != 1`, `ls.consent_version != :expected_consent_version`, hoặc `:captured_at_utc < ls.consent_updated_at_utc`.
-3. Thực thi **SQL UPSERT cuối cùng** (chỉ cập nhật khi `captured_at_utc` **mới hơn thực sự** `>` hoặc chuyển sang `consent_version` mới hơn; gói trùng timestamp không làm mới `received_at_utc` và không kéo dài TTL):
-   ```sql
-   INSERT INTO group_locations (
-     group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
-   )
-   VALUES (
-     :group_id, :user_id, :consent_version, :latitude, :longitude, :accuracy_m, :captured_at_utc, UTC_TIMESTAMP(3)
-   )
-   AS new_loc
-   ON DUPLICATE KEY UPDATE
-     consent_version = IF(
-       new_loc.consent_version > group_locations.consent_version
-       OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-       new_loc.consent_version,
-       group_locations.consent_version
-     ),
-     latitude = IF(
-       new_loc.consent_version > group_locations.consent_version
-       OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-       new_loc.latitude,
-       group_locations.latitude
-     ),
-     longitude = IF(
-       new_loc.consent_version > group_locations.consent_version
-       OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-       new_loc.longitude,
-       group_locations.longitude
-     ),
-     accuracy_m = IF(
-       new_loc.consent_version > group_locations.consent_version
-       OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-       new_loc.accuracy_m,
-       group_locations.accuracy_m
-     ),
-     received_at_utc = IF(
-       new_loc.consent_version > group_locations.consent_version
-       OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-       new_loc.received_at_utc,
-       group_locations.received_at_utc
-     ),
-     captured_at_utc = IF(
-       new_loc.consent_version > group_locations.consent_version
-       OR new_loc.captured_at_utc > group_locations.captured_at_utc,
-       new_loc.captured_at_utc,
-       group_locations.captured_at_utc
-     );
-   ```
-4. `COMMIT;`
+Thay vì dùng `ON DUPLICATE KEY UPDATE` (nơi việc gán `consent_version` trước có thể làm các biểu thức sau thấy giá trị đã đổi và gây cập nhật một phần), mọi thao tác ghi GPS dùng transaction `SELECT ... FOR UPDATE` rồi `INSERT` hoặc `UPDATE` đồng nhất cả 6 cột, trả về 3 trạng thái rõ ràng:
 
-### 5.4. SQL truy vấn vị trí trực tiếp cuối cùng
+- `updated`: đã chèn mới hoặc cập nhật đồng nhất toàn bộ 6 trường (`consent_version`, `latitude`, `longitude`, `accuracy_m`, `captured_at_utc`, `received_at_utc`).
+- `ignored_stale_or_duplicate`: cùng `consent_version` nhưng `captured_at_utc <=` bản ghi hiện tại (gói cũ hoặc trùng timestamp) — **không** cập nhật tọa độ và **không** làm mới `received_at_utc`.
+- `rejected_invalid_session`: thành viên/đoàn/tài khoản không `active`, đã tắt chia sẻ (`is_enabled != 1`), lệch `consent_version`, `captured_at_utc < consent_updated_at_utc`, hoặc `expected_consent_version < existing.consent_version`.
 
-Kiểm tra đồng thời: trạng thái đoàn/tài khoản/thành viên `active`, `is_enabled = 1`, khớp `consent_version`, `captured_at_utc >= consent_updated_at_utc`, `received_at_utc >= consent_updated_at_utc`, TTL theo **cả** `received_at_utc` lẫn `captured_at_utc`, và chặn đồng hồ tương lai bất hợp lý (`max_future_skew`):
+```sql
+START TRANSACTION;
+
+-- Bước 1: Khóa group_members và xác thực trạng thái active.
+SELECT gm.status AS member_status, tg.status AS group_status, u.status AS user_status
+FROM group_members gm
+INNER JOIN tour_groups tg ON tg.id = gm.group_id
+INNER JOIN users u ON u.id = gm.user_id
+WHERE gm.group_id = :group_id AND gm.user_id = :user_id
+FOR UPDATE;
+
+-- Bước 2: Khóa location_shares và xác thực phiên chia sẻ hiện hành.
+SELECT is_enabled, consent_version, consent_updated_at_utc
+FROM location_shares
+WHERE group_id = :group_id AND user_id = :user_id
+FOR UPDATE;
+-- Nếu không hợp lệ -> ROLLBACK và trả 'rejected_invalid_session'.
+
+-- Bước 3: Khóa group_locations hiện tại (nếu có).
+SELECT consent_version, captured_at_utc
+FROM group_locations
+WHERE group_id = :group_id AND user_id = :user_id
+FOR UPDATE;
+
+-- Trường hợp A (chưa có dòng): INSERT mới -> COMMIT -> trả 'updated'.
+-- Trường hợp B (existing.consent_version > :expected_consent_version): ROLLBACK -> trả 'rejected_invalid_session'.
+-- Trường hợp C (existing.consent_version < :expected_consent_version HOẶC :captured_at_utc > existing.captured_at_utc):
+UPDATE group_locations
+SET consent_version = :consent_version,
+    latitude = :latitude,
+    longitude = :longitude,
+    accuracy_m = :accuracy_m,
+    captured_at_utc = :captured_at_utc,
+    received_at_utc = UTC_TIMESTAMP(3)
+WHERE group_id = :group_id AND user_id = :user_id;
+-- COMMIT -> trả 'updated'.
+
+-- Trường hợp D (cùng phiên và :captured_at_utc <= existing.captured_at_utc):
+-- Không UPDATE -> COMMIT -> trả 'ignored_stale_or_duplicate'.
+```
+
+### 5.3. SQL truy vấn vị trí trực tiếp cuối cùng
 
 ```sql
 SELECT
@@ -269,47 +175,35 @@ ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC;
 
 ---
 
-## 6. Kết quả kiểm thử tự động (Prompt 02 + Prompt 02.1)
+## 6. Hợp đồng nghiệp vụ chuẩn bị cho PHP REST API (Prompt 03)
 
-- **Môi trường kiểm thử:** MySQL `8.0.30` cô lập tạm thời (không đụng database dùng chung), tên DB kiểm thử duy nhất `cmp177_gps_test_f9e8d7c6` (+ `_p` và `_f` cho bài test chạy dở & cài mới, tự xóa sạch sau khi test).
-- **Lệnh kiểm thử:** `php backend/tests/gps_database_test.php`
-- **Tổng kết:** **25 PASS, 0 FAIL** (các hạng mục cần PHP REST API / WebSocket được đánh dấu **NOT IMPLEMENTED** ở mục 7).
+*(Chưa triển khai mã PHP API hay WebSocket trong giai đoạn này; đây là hợp đồng đầu vào cho Prompt 03 và phối hợp nhóm).*
 
-| STT | Kịch bản kiểm thử | Kết quả |
-| --- | --- | :---: |
-| 01 | Migration 004 + 005 chạy thành công (`CHECK=5`, `DATETIME_PRECISION=3`) | **PASS** |
-| 02 | Khóa chính `location_shares (group_id, user_id)` chặn trùng | **PASS** |
-| 03 | Khóa ngoại chặn user chỉ đặt tour & chặn tọa độ mồ côi | **PASS** |
-| 04 | Khóa chính `group_locations (group_id, user_id)` không tạo nhiều dòng | **PASS** |
-| 05 | 5 `CHECK` constraint chặn `lat=91`, `lng=-181`, `accuracy=-1`, `is_enabled=2`, `consent_version=0` | **PASS** |
-| 06 | Trạng thái chia sẻ mặc định là tắt (`is_enabled=0`, `consent_version=0`) | **PASS** |
-| 07 | Cập nhật vị trí mới nhất (UPSERT) | **PASS** |
-| 08 | Không để vị trí cũ ghi đè vị trí mới | **PASS** |
-| 09 | Truy vấn thành viên đang chia sẻ trong đoàn A (`leader` trước `member`) | **PASS** |
-| 10 | Không trả về vị trí của người đã tắt chia sẻ | **PASS** |
-| 11 | Không trả về vị trí quá hạn (`received_at_utc > 180s`) | **PASS** |
-| 12 | Không trộn dữ liệu vị trí giữa đoàn A và đoàn B | **PASS** |
-| 13 | Thành viên rời đoàn (`status='left'`) ngừng hiển thị vị trí | **PASS** |
-| 14 | Bật lại chia sẻ không làm xuất hiện vị trí cũ | **PASS** |
-| 15 | 16 bảng, 24 khóa ngoại và dữ liệu bảng nghiệp vụ cũ không bị ảnh hưởng | **PASS** |
-| 16 | Rollback Migration 005 + 004 an toàn, giữ nguyên các dòng `group_locations` | **PASS** |
-| 17 | **[FIX 01]** GPS cũ (`captured_at_utc > 180s`) vừa được server nhận không hiển thị | **PASS** |
-| 18 | **[FIX 02]** GPS trùng timestamp không ghi đè tọa độ và không làm mới `received_at_utc` | **PASS** |
-| 19 | **[FIX 01]** GPS thời gian tương lai bất hợp lý (`+600s`) bị loại khỏi truy vấn trực tiếp | **PASS** |
-| 20 | **[FIX 04]** GPS từ phiên chia sẻ cũ đến muộn bị từ chối bởi `consent_version` | **PASS** |
-| 21 | **[FIX 03/04]** Bật/tắt chia sẻ trong cùng 1 giây tăng `consent_version` & độ phân giải ms | **PASS** |
-| 22 | **[FIX 04]** Bật chia sẻ lặp lại khi đang bật giữ nguyên phiên và vị trí đang live | **PASS** |
-| 23 | **[FIX 04]** Rời đoàn rồi tham gia lại không tự khôi phục quyền chia sẻ cũ | **PASS** |
-| 24 | **[FIX 06]** Migration 005 phục hồi an toàn DB chạy dở 004 & chạy lặp 2 lần không lỗi | **PASS** |
-| 25 | **[FIX 06]** Full schema cài mới (`00_cmp177_full_schema.sql`) + chạy 005 an toàn (no-op) | **PASS** |
+1. **Xác thực Bearer token:** Mọi endpoint GPS đều gọi `AuthMiddleware::authenticate($pdo)`.
+2. **Danh tính người dùng:** Luôn lấy `user_id` từ phiên đăng nhập đã xác thực (`$authUser['id']`), **tuyệt đối không tin `user_id` do client gửi trong query/body**.
+3. **Kiểm tra trạng thái hoạt động:** Xác nhận đồng thời `users.status = 'active'`, `tour_groups.status = 'active'`, và `group_members.status = 'active'` qua `AuthorizationPolicy::requireActiveMember()` (trả HTTP `403` nếu không hợp lệ).
+4. **Kiểm tra `consent_version`:**
+   - API bật chia sẻ trả `consent_version` hiện hành cho client.
+   - API ghi tọa độ bắt buộc client gửi `consent_version`; nếu lệch phiên hoặc đã tắt chia sẻ trả HTTP `409 Conflict` kèm trạng thái chia sẻ mới nhất để client đồng bộ.
+5. **Kiểm tra dữ liệu GPS đầu vào trước khi ghi:**
+   - `latitude` trong `[-90, 90]`, `longitude` trong `[-180, 180]`, `accuracy_m >= 0` (hoặc `null`), `captured_at_utc` đúng định dạng ISO-8601 UTC.
+   - Từ chối sớm bằng HTTP `422 Unprocessable Entity` nếu `captured_at_utc` quá cũ (> TTL) hoặc ở tương lai quá ngưỡng `max_future_skew_seconds`.
+6. **Quyền xem vị trí:** Chỉ thành viên `status = 'active'` trong chính `group_id` đó mới được gọi `GET /api/locations/index.php?group_id=...`; không trả về vị trí của đoàn khác hoặc thành viên đã tắt chia sẻ.
+7. **Thu hồi chia sẻ khi rời đoàn (phối hợp Thuận):** Khi thành viên chuyển sang `left`/`removed` hoặc rời đoàn, quy trình rời đoàn phải gọi chung hàm thu hồi chia sẻ trong cùng transaction (`is_enabled = 0`, `consent_updated_at_utc = UTC_TIMESTAMP(3)`, `DELETE FROM group_locations`) theo thứ tự khóa chuẩn để không tự khôi phục quyền chia sẻ nếu tham gia lại.
+8. **Chuẩn bị tích hợp WebSocket (phối hợp Thiên):** Ở Prompt 04, tái sử dụng xác thực Bearer token và phòng theo `group_id` của `backend/websocket/server.php`, chỉ phát sự kiện `location_updated` / `location_share_disabled` cho các kết nối đang là thành viên `active` của cùng `group_id`.
+9. **Các thông số đề xuất có thể cấu hình (chưa chốt cứng nếu nhóm chưa thống nhất):**
+   - `location_ttl_seconds`: đề xuất `180` giây.
+   - `location_max_future_skew_seconds`: đề xuất `60` giây.
+   - `location_min_update_interval_seconds`: đề xuất `10`–`15` giây (rate limit ở REST API).
+   - Quyền xem theo vai trò: đề xuất mọi thành viên `active` trong đoàn đều xem được vị trí của các thành viên đã bật chia sẻ trong đoàn đó (có thể cấu hình lại thành chỉ xem trưởng đoàn nếu nhóm yêu cầu).
 
 ---
 
-## 7. Các quy tắc cần triển khai ở PHP REST API (Prompt 03) và WebSocket (Prompt 04)
+## 7. Kết quả kiểm thử tự động (MySQL `8.0.30` cô lập — `37 PASS, 0 FAIL`)
 
-- Xác thực Bearer token (`AuthMiddleware`), kiểm tra thành viên active (`AuthorizationPolicy::requireActiveMember`).
-- Kiểm tra lệch đồng hồ và từ chối sớm (HTTP `422`) các gói GPS có `captured_at_utc` quá cũ (> TTL cấu hình) hoặc ở tương lai quá ngưỡng (`max_future_skew_seconds`, đề xuất 60s).
-- Bắt buộc client gửi `consent_version` nhận được từ API bật chia sẻ; nếu lệch phiên trả HTTP `409 Conflict` để client đồng bộ lại trạng thái chia sẻ.
-- Thực thi transaction `SELECT ... FOR UPDATE` khi bật/tắt chia sẻ và khi ghi GPS để loại bỏ race condition.
-- Khi có API rời đoàn/xóa thành viên, đồng bộ tắt chia sẻ và xóa dòng `group_locations`.
-- Chống spam tốc độ gửi GPS (rate limiting) và đẩy sự kiện vị trí theo phòng `group_id` qua WebSocket ở Prompt 04.
+Chạy trên phiên bản MySQL `8.0.30` cô lập tạm thời (DB `cmp177_gps_test_b4c5d6e7` và các DB phụ `_p`, `_f`, `_i`, `_c`, tự xóa sạch sau khi chạy):
+
+- **25 kịch bản cũ (Prompt 02 & 02.1):** **25/25 PASS** (đã siết kiểm tra chính xác mã lỗi MySQL `1062`, `1452`, `3819`).
+- **7 kịch bản hồi quy mới (Prompt 02.2):** **7/7 PASS** (phát hiện & chống partial update khi phiên mới gặp dòng cũ `[26]`, `Com_alter_table delta=0` khi chạy lại 005 `[27]`, phục hồi khi 005 gián đoạn và không tự bật lại phiên cũ `[28]`, chặn dữ liệu hỏng bằng `SIGNAL 45000` mã `1644` `[29]`, rollback 005 giữ nguyên dữ liệu `[30]`, phân biệt 3 trạng thái UPSERT `[31]`, dữ liệu `users`/`tour_bookings` nguyên vẹn `[37]`).
+- **5 kịch bản transaction đồng thời thực sự bằng 2 kết nối MySQL độc lập (`proc_open`):** **5/5 PASS** (`[32]` bật chia sẻ đồng thời khi chưa có dòng, `[33]` gửi GPS đồng thời với tắt chia sẻ, `[34]` 2 gói GPS sai thứ tự thời gian, `[35]` gói GPS phiên cũ đến sau khi bật lại, `[36]` rời đoàn đồng thời với ghi GPS không deadlock).
+- **Chưa kiểm thử (NOT IMPLEMENTED):** Các kiểm thử HTTP REST API (Bearer token, 403/409/422, rate limiting) và WebSocket realtime — thuộc **Prompt 03** và **Prompt 04**.
