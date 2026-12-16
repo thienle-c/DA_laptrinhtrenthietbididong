@@ -472,7 +472,15 @@ function runSqlScript(PDO $pdo, string $sql): void
         if (str_ends_with(rtrim($buffer), $delimiter)) {
             $stmt = trim(substr(rtrim($buffer), 0, -strlen($delimiter)));
             if ($stmt !== '') {
-                $pdo->exec($stmt);
+                if (preg_match('/^EXECUTE\b/i', $stmt)) {
+                    $q = $pdo->query($stmt);
+                    if ($q !== false) {
+                        $q->fetchAll();
+                        $q->closeCursor();
+                    }
+                } else {
+                    $pdo->exec($stmt);
+                }
             }
             $buffer = '';
         }
@@ -982,7 +990,104 @@ try {
     ")->fetchColumn();
     recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 17 && $freshFks === 25 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
 
+    // 38-41. [FIX 08.1.5] Kiem thu Migration 007 (state_revision) & rollback tren DB co lap.
+    $mig007Sql = file_get_contents($rootDir . '/backend/database/migrations/007_gps_sharing_state_revision.sql');
+    $rb007Sql = file_get_contents($rootDir . '/backend/database/migrations/007_gps_sharing_state_revision_rollback.sql');
+    $mig007DbName = 'cmp177_mig007_' . bin2hex(random_bytes(4));
+    $adminPdo->exec("DROP DATABASE IF EXISTS `{$mig007DbName}`");
+    runSqlScript($adminPdo, str_replace('cmp177_tour_manager', $mig007DbName, $fullSchema));
+    $m7Pdo = connectDb($host, $port, $mig007DbName, $user, $pass);
+
+    // Kiem tra Migration 007 tren Full Schema la no-op (0 ALTER).
+    $altB38Fresh = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    runSqlScript($m7Pdo, $mig007Sql);
+    $altA38Fresh = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    $fullSchema007Noop = ($altA38Fresh - $altB38Fresh) === 0;
+
+    // Seed du lieu nghiep vu + rollback 007 de mo phong DB pre-007.
+    $m7Pdo->exec("INSERT INTO users (id, full_name, email, password_hash) VALUES (1, 'A', 'm7_a@test.local', 'h'), (2, 'B', 'm7_b@test.local', 'h'), (3, 'C', 'm7_c@test.local', 'h')");
+    $m7Pdo->exec("INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES (1, 'Tour M7', 'Da Lat', 1, 100000, 'published')");
+    $m7Pdo->exec("INSERT INTO tour_departures (id, tour_id, starts_at_utc, status) VALUES (1, 1, '2026-12-20 00:00:00', 'scheduled')");
+    $m7Pdo->exec("INSERT INTO tour_groups (id, departure_id, name, status) VALUES (10, 1, 'Group M7', 'active')");
+    $m7Pdo->exec("INSERT INTO group_members (group_id, user_id, role, status, joined_at_utc) VALUES (10, 1, 'leader', 'active', UTC_TIMESTAMP()), (10, 2, 'member', 'active', UTC_TIMESTAMP()), (10, 3, 'member', 'active', UTC_TIMESTAMP())");
+    $m7Pdo->exec("INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc) VALUES (10, 1, 1, 3, 9, UTC_TIMESTAMP(3)), (10, 2, 0, 2, 5, UTC_TIMESTAMP(3)), (10, 3, 0, 0, 0, UTC_TIMESTAMP(3))");
+    $m7Pdo->exec("INSERT INTO group_locations (group_id, user_id, latitude, longitude, accuracy_m, consent_version, captured_at_utc, received_at_utc) VALUES (10, 1, 10.8000000, 106.7000000, 5.00, 3, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))");
+
+    // Rollback 007 -> kiem tra cot bi go nhung du lieu nghiep vu duoc bao toan.
+    runSqlScript($m7Pdo, $rb007Sql);
+    $hasColAfterRb = (int) $m7Pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'location_shares' AND COLUMN_NAME = 'state_revision'")->fetchColumn();
+    $locCountAfterRb = (int) $m7Pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    $u1VerAfterRb = (int) $m7Pdo->query("SELECT consent_version FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    $u1EnAfterRb = (int) $m7Pdo->query("SELECT is_enabled FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    recordResult(
+        $results,
+        $passCount,
+        $failCount,
+        38,
+        '[08.1.5] Migration 007 rollback go state_revision, bao toan is_enabled/consent_version/group_locations',
+        $fullSchema007Noop && $hasColAfterRb === 0 && $locCountAfterRb === 1 && $u1VerAfterRb === 3 && $u1EnAfterRb === 1,
+        "fullSchemaNoop=" . ($fullSchema007Noop ? 'true' : 'false') . ", hasCol={$hasColAfterRb}, loc={$locCountAfterRb}"
+    );
+
+    // Chay Migration 007 lan 1 tren DB pre-007 -> kiem tra metadata cot + backfill.
+    runSqlScript($m7Pdo, $mig007Sql);
+    $colMeta39 = $m7Pdo->query("
+        SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'location_shares' AND COLUMN_NAME = 'state_revision'
+    ")->fetch();
+    $revs39 = $m7Pdo->query("SELECT user_id, state_revision FROM location_shares WHERE group_id = 10 ORDER BY user_id")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $metaOk39 = $colMeta39 !== false
+        && stripos((string) $colMeta39['COLUMN_TYPE'], 'bigint') !== false
+        && stripos((string) $colMeta39['COLUMN_TYPE'], 'unsigned') !== false
+        && $colMeta39['IS_NULLABLE'] === 'NO'
+        && (string) $colMeta39['COLUMN_DEFAULT'] === '0';
+    $backfillOk39 = (int) ($revs39[1] ?? -1) === 3 && (int) ($revs39[2] ?? -1) === 2 && (int) ($revs39[3] ?? -1) === 0;
+    recordResult(
+        $results,
+        $passCount,
+        $failCount,
+        39,
+        '[08.1.5] Migration 007 lan 1 tao cot BIGINT UNSIGNED NOT NULL DEFAULT 0 & backfill dung',
+        $metaOk39 && $backfillOk39,
+        "type=" . ($colMeta39['COLUMN_TYPE'] ?? 'none') . ", revs=" . json_encode($revs39)
+    );
+
+    // Tang state_revision cua user 1 len 9, chay lai Migration 007 lan 2 -> idempotent (0 ALTER) & khong ghi de gia tri cao hon.
+    $m7Pdo->exec("UPDATE location_shares SET state_revision = 9 WHERE group_id = 10 AND user_id = 1");
+    $altB40 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    runSqlScript($m7Pdo, $mig007Sql);
+    $altA40 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    $u1Rev40 = (int) $m7Pdo->query("SELECT state_revision FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    recordResult(
+        $results,
+        $passCount,
+        $failCount,
+        40,
+        '[08.1.5] Migration 007 lan 2 idempotent (0 ALTER) & khong ghi de state_revision cao hon',
+        ($altA40 - $altB40) === 0 && $u1Rev40 === 9,
+        "alter=" . ($altA40 - $altB40) . ", u1Rev={$u1Rev40}"
+    );
+
+    // Mo phong Migration 007 bi gian doan sau ADD COLUMN truoc backfill (state_revision = 0 du consent_version = 2) -> chay lai phuc hoi backfill.
+    $m7Pdo->exec("UPDATE location_shares SET state_revision = 0 WHERE group_id = 10 AND user_id = 2");
+    $altB41 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    runSqlScript($m7Pdo, $mig007Sql);
+    $altA41 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
+    $u2Rev41 = (int) $m7Pdo->query("SELECT state_revision FROM location_shares WHERE group_id = 10 AND user_id = 2")->fetchColumn();
+    $u1Rev41 = (int) $m7Pdo->query("SELECT state_revision FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
+    recordResult(
+        $results,
+        $passCount,
+        $failCount,
+        41,
+        '[08.1.5] Migration 007 phuc hoi khi gian doan giua ADD COLUMN va backfill (0 ALTER)',
+        ($altA41 - $altB41) === 0 && $u2Rev41 === 2 && $u1Rev41 === 9,
+        "alter=" . ($altA41 - $altB41) . ", u2Rev={$u2Rev41}, u1Rev={$u1Rev41}"
+    );
+
     // Don dep toan bo DB kiem thu co lap.
+    $adminPdo->exec("DROP DATABASE IF EXISTS `{$mig007DbName}`");
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$partialDbName}`");
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$freshDbName}`");

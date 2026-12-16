@@ -67,13 +67,22 @@ class HttpLocationApiService implements LocationApiService {
     String? overrideAccessToken,
     Duration? timeout,
   }) async {
+    // FIX 08.1.2: Không cho phép gửi request bật chia sẻ khi thiếu hoặc sai state_revision.
+    if (isEnabled &&
+        (expectedStateRevision == null || expectedStateRevision < 0)) {
+      throw const LocationApiException(
+        kind: LocationApiErrorKind.validation,
+        code: 'MISSING_STATE_REVISION',
+        message: 'Thiếu state_revision hợp lệ từ máy chủ để bật chia sẻ.',
+      );
+    }
     final data = await _send(
       method: 'PUT',
       path: '/locations/sharing.php',
       queryParameters: {'group_id': groupId.toString()},
       body: <String, dynamic>{
         'is_enabled': isEnabled,
-        'expected_state_revision': ?expectedStateRevision,
+        if (isEnabled) 'expected_state_revision': expectedStateRevision,
       },
       overrideAccessToken: overrideAccessToken,
       timeoutOverride: timeout,

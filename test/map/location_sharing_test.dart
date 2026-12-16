@@ -178,6 +178,7 @@ void main() {
               'group_id': 10,
               'is_enabled': true,
               'consent_version': 3,
+              'state_revision': 3,
               'consent_updated_at_utc': '2026-12-16T05:30:00.123Z',
             },
           }),

@@ -290,6 +290,7 @@ try {
     // 09: Giả mạo user_id=1 và role=leader khi đăng nhập bằng memberA1 (user_id=3, role=member).
     $r09Share = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA1'], [
         'is_enabled' => true,
+        'expected_state_revision' => 0,
         'user_id' => 1,
         'role' => 'leader',
     ]);
@@ -313,13 +314,20 @@ try {
     $d11 = $r11['body']['data'] ?? [];
     $check(11, 'Trạng thái mặc định là tắt', $r11['status'] === 200 && ($d11['is_enabled'] ?? true) === false && ($d11['consent_version'] ?? -1) === 0 && array_key_exists('consent_updated_at_utc', $d11) && $d11['consent_updated_at_utc'] === null);
 
-    $r12 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
+    $r12 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
+        'is_enabled' => true,
+        'expected_state_revision' => 0,
+    ]);
     $v12 = $r12['body']['data']['consent_version'] ?? 0;
+    $rev12 = (int) ($r12['body']['data']['state_revision'] ?? -1);
     $t12 = $r12['body']['data']['consent_updated_at_utc'] ?? '';
-    $check(12, 'Bật chia sẻ lần đầu -> v=1', $r12['status'] === 200 && ($r12['body']['data']['is_enabled'] ?? false) === true && $v12 === 1);
+    $check(12, 'Bật chia sẻ lần đầu -> v=1', $r12['status'] === 200 && ($r12['body']['data']['is_enabled'] ?? false) === true && $v12 === 1 && $rev12 === 1);
 
     usleep(15000);
-    $r13 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
+    $r13 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
+        'is_enabled' => true,
+        'expected_state_revision' => $rev12,
+    ]);
     $check(13, 'Gửi lại yêu cầu bật giữ nguyên phiên', $r13['status'] === 200 && ($r13['body']['data']['consent_version'] ?? 0) === $v12 && ($r13['body']['data']['consent_updated_at_utc'] ?? '') === $t12);
 
     // Gửi tọa độ cho memberA2 trước khi test tắt xóa tọa độ.
@@ -332,12 +340,16 @@ try {
     $check(14, 'Tắt chia sẻ -> is_enabled=false', $r14['status'] === 200 && ($r14['body']['data']['is_enabled'] ?? true) === false);
 
     $r15 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => false]);
+    $rev15 = (int) ($r15['body']['data']['state_revision'] ?? 0);
     $check(15, 'Gửi lại yêu cầu tắt không gây lỗi', $r15['status'] === 200 && ($r15['body']['data']['is_enabled'] ?? true) === false);
 
     $cnt16 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 4")->fetchColumn();
     $check(16, 'Tắt chia sẻ xóa tọa độ trong DB', $cnt16 === 0);
 
-    $r17 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
+    $r17 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
+        'is_enabled' => true,
+        'expected_state_revision' => $rev15,
+    ]);
     $v17 = $r17['body']['data']['consent_version'] ?? 0;
     $check(17, 'Bật lại tạo phiên mới -> v=2', $r17['status'] === 200 && $v17 === 2);
 
@@ -354,7 +366,10 @@ try {
     $check(20, 'Thành viên không thể thay đổi chia sẻ của người khác', ($r20['body']['data']['is_enabled'] ?? true) === false);
 
     // ==================== NHÓM C: GỬI GPS (21-36) ====================
-    $rL = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
+    $rL = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => 0,
+    ]);
     $vL = $rL['body']['data']['consent_version'] ?? 1;
     usleep(15000);
     $cap21 = isoUtcNow();
@@ -444,7 +459,11 @@ try {
     $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 4");
 
     // 35: Gửi GPS thuộc phiên chia sẻ cũ (memberA2 bật lên v3, gửi v2).
-    $r35On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
+    $r35Cur = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2']);
+    $r35On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
+        'is_enabled' => true,
+        'expected_state_revision' => (int) ($r35Cur['body']['data']['state_revision'] ?? 0),
+    ]);
     $v35 = $r35On['body']['data']['consent_version'] ?? 0;
     usleep(10000);
     $r35 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
@@ -470,8 +489,14 @@ try {
 
     // ==================== NHÓM D: LẤY DANH SÁCH VỊ TRÍ (37-46) ====================
     // Bật chia sẻ & gửi GPS cho guideA (user 2) và outsiderB (group 20, user 6).
-    $rG = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['guideA'], ['is_enabled' => true]);
-    $rB = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['outsiderB'], ['is_enabled' => true]);
+    $rG = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['guideA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => 0,
+    ]);
+    $rB = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['outsiderB'], [
+        'is_enabled' => true,
+        'expected_state_revision' => 0,
+    ]);
     usleep(15000);
     httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['guideA'], [
         'latitude' => 10.8040, 'longitude' => 106.7160, 'accuracy_m' => 9.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $rG['body']['data']['consent_version'] ?? 1,
@@ -525,13 +550,14 @@ try {
     $check(45, 'Danh sách rỗng [] khi không có ai chia sẻ', $r45['status'] === 200 && ($r45['body']['data']['locations'] ?? null) === []);
 
     // ==================== NHÓM E: ĐỒNG THỜI & PHỤC HỒI (47-55) ====================
-    // 49: Hai yêu cầu bật chia sẻ đồng thời khi chưa có bản ghi location_shares (user 9 ở đoàn 10).
-    $w49a = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true]);
-    $w49b = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true]);
+    // 49: Hai yêu cầu bật chia sẻ đồng thời với expected_state_revision=0 khi chưa có bản ghi location_shares.
+    $w49a = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true, 'expected_state_revision' => 0]);
+    $w49b = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true, 'expected_state_revision' => 0]);
     $r49a = finishHttpWorker($w49a);
     $r49b = finishHttpWorker($w49b);
     $cnt49 = (int) $pdo->query("SELECT COUNT(*) FROM location_shares WHERE group_id = 10 AND user_id = 9")->fetchColumn();
-    $check(49, 'Hai yêu cầu bật chia sẻ đồng thời -> 1 dòng v=1', $r49a['status'] === 200 && $r49b['status'] === 200 && $cnt49 === 1);
+    $ok49 = (($r49a['status'] === 200 && $r49b['status'] === 409) || ($r49a['status'] === 409 && $r49b['status'] === 200)) && $cnt49 === 1;
+    $check(49, 'Hai yêu cầu bật chia sẻ đồng thời (OCC) -> 1 thành công, 1 xung đột 409, 1 dòng v=1', $ok49);
 
     // 47: Hai thiết bị gửi GPS đồng thời qua 2 HTTP worker song song (memberA2, v35).
     usleep(15000);
@@ -559,7 +585,11 @@ try {
     $check(48, 'Gửi GPS đồng thời tắt chia sẻ -> không rò rỉ tọa độ', $r48Off['status'] === 200 && in_array($r48Gps['status'], [200, 409], true) && $cnt48 === 0);
 
     // 50: GPS phiên cũ đến sau khi bật lại.
-    $r50On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
+    $r50Cur = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2']);
+    $r50On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
+        'is_enabled' => true,
+        'expected_state_revision' => (int) ($r50Cur['body']['data']['state_revision'] ?? 0),
+    ]);
     $v50 = $r50On['body']['data']['consent_version'] ?? 0;
     usleep(10000);
     $r50 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
@@ -732,6 +762,57 @@ try {
         66,
         '[P08-FIX 08.1] Tắt lặp lại thành công và tăng state_revision',
         $dis66['status'] === 200 && ($dis66['body']['data']['is_enabled'] ?? true) === false && $revAfterRep > $revBeforeRep
+    );
+
+    // 67: Prompt 08.1 (FIX 08.1.1) — Bật chia sẻ thiếu hoặc sai kiểu expected_state_revision -> 400 INVALID_REQUEST.
+    $invalidRevPayloads = [
+        ['is_enabled' => true],
+        ['is_enabled' => true, 'expected_state_revision' => null],
+        ['is_enabled' => true, 'expected_state_revision' => true],
+        ['is_enabled' => true, 'expected_state_revision' => '1'],
+        ['is_enabled' => true, 'expected_state_revision' => 1.5],
+        ['is_enabled' => true, 'expected_state_revision' => -1],
+        ['is_enabled' => true, 'expected_state_revision' => 99999999999999999999999.0],
+    ];
+    $allBadRevRejected = true;
+    foreach ($invalidRevPayloads as $badPayload) {
+        $respBad = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], $badPayload);
+        if ($respBad['status'] !== 400 || ($respBad['body']['error']['code'] ?? '') !== 'INVALID_REQUEST') {
+            $allBadRevRejected = false;
+            break;
+        }
+    }
+    $check(67, '[P08.1-08.1.1] Bật thiếu/sai kiểu/âm/vượt phạm vi expected_state_revision -> 400 INVALID_REQUEST', $allBadRevRejected);
+
+    // 68: Prompt 08.1 (FIX 08.1.1) — Gọi trực tiếp LocationRepository::setSharingEnabled(true) thiếu revision bị chặn 400.
+    $repoBlocked = false;
+    try {
+        LocationRepository::setSharingEnabled($pdo, 10, 1, true, 3, null);
+    } catch (LocationApiException $e) {
+        $repoBlocked = $e->getHttpStatus() === 400 && $e->getErrorCode() === 'INVALID_REQUEST';
+    }
+    $check(68, '[P08.1-08.1.1] Gọi trực tiếp LocationRepository::setSharingEnabled(true) thiếu revision bị chặn 400', $repoBlocked);
+
+    // 69: Prompt 08.1 (FIX 08.1.1) — Tắt với expected_state_revision cũ vẫn thành công (ưu tiên quyền riêng tư).
+    $dis69 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => false,
+        'expected_state_revision' => 0,
+    ]);
+    $check(69, '[P08.1-08.1.1] Tắt với expected_state_revision cũ vẫn thành công (ưu tiên quyền riêng tư)', $dis69['status'] === 200 && ($dis69['body']['data']['is_enabled'] ?? true) === false);
+
+    // 70: Prompt 08.1 (FIX 08.1.6) — revokeSharingInsideTransaction trên user chưa từng có location_shares chặn enable cũ (rev=0) sau khi tham gia lại.
+    $pdo->exec("INSERT INTO group_members (group_id, user_id, role, status, joined_at_utc) VALUES (20, 3, 'member', 'active', UTC_TIMESTAMP())");
+    $pdo->beginTransaction();
+    LocationRepository::revokeSharingInsideTransaction($pdo, 20, 3);
+    $pdo->commit();
+    $staleAfterRejoin = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['memberA1'], [
+        'is_enabled' => true,
+        'expected_state_revision' => 0,
+    ]);
+    $check(
+        70,
+        '[P08.1-08.1.6] revokeSharingInsideTransaction trên user chưa có dòng share chặn enable cũ (rev=0) với 409',
+        $staleAfterRejoin['status'] === 409 && ($staleAfterRejoin['body']['error']['code'] ?? '') === 'SHARING_STATE_CONFLICT'
     );
 
     // Dọn dẹp DB kiểm thử cô lập.

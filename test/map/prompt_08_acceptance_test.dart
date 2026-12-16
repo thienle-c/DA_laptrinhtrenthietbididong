@@ -12,6 +12,7 @@ import 'package:android_project1/features/map/widgets/member_location_sheet.dart
 import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
 import 'package:android_project1/features/thien/models/auth_session.dart';
 import 'package:android_project1/features/thien/services/chat_websocket_client.dart';
+import 'package:android_project1/features/thien/services/thien_api_config.dart';
 import 'package:android_project1/ui_preview/theme/preview_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,6 +92,12 @@ class _FakeWs implements ChatRealtimeTransport {
   void simulateReconnecting() {
     _state = WsConnectionState.reconnecting;
     if (!_states.isClosed) _states.add(_state);
+  }
+
+  void simulateEvent(String type, Map<String, dynamic> payload) {
+    if (!_events.isClosed) {
+      _events.add(WsIncomingEvent(type: type, payload: payload));
+    }
   }
 
   Future<void> close() async {
@@ -468,5 +475,171 @@ void main() {
         expect(find.text('Trưởng đoàn A'), findsNothing);
       },
     );
+
+    test('[08.1.2] Strict state_revision parsing, auto-sync before enable & HTTP guard', () async {
+      // 1. LocationSharingState.fromJson phải từ chối thiếu / null / double / string / âm.
+      expect(
+        () => LocationSharingState.fromJson({
+          'group_id': 10,
+          'is_enabled': false,
+          'consent_version': 0,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => LocationSharingState.fromJson({
+          'group_id': 10,
+          'is_enabled': false,
+          'consent_version': 0,
+          'state_revision': null,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => LocationSharingState.fromJson({
+          'group_id': 10,
+          'is_enabled': false,
+          'consent_version': 0,
+          'state_revision': 1.5,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => LocationSharingState.fromJson({
+          'group_id': 10,
+          'is_enabled': false,
+          'consent_version': 0,
+          'state_revision': '3',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => LocationSharingState.fromJson({
+          'group_id': 10,
+          'is_enabled': false,
+          'consent_version': 0,
+          'state_revision': -1,
+        }),
+        throwsFormatException,
+      );
+
+      // 2. HttpLocationApiService bắt buộc expectedStateRevision >= 0 khi bật.
+      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
+      final httpApi = HttpLocationApiService(
+        config: const ThienApiConfig(
+          apiBaseUrl: 'http://127.0.0.1:1',
+          wsUrl: 'ws://127.0.0.1:1',
+        ),
+        authProvider: auth,
+      );
+      await expectLater(
+        () => httpApi.setSharingEnabled(
+          groupId: 10,
+          isEnabled: true,
+          expectedStateRevision: null,
+        ),
+        throwsA(
+          isA<LocationApiException>().having(
+            (e) => e.code,
+            'code',
+            'MISSING_STATE_REVISION',
+          ),
+        ),
+      );
+
+      // 3. LocationSharingController tự đồng bộ state_revision trước khi bật nếu _serverState == null.
+      var getCalls = 0;
+      final api = _FakeApi()
+        ..onGetSharing = (gid) async {
+          getCalls++;
+          return LocationSharingState(
+            groupId: gid,
+            isEnabled: false,
+            consentVersion: 2,
+            stateRevision: 7,
+            consentUpdatedAtUtc: baseNow,
+          );
+        }
+        ..onSetSharing = (gid, enabled, expectedRev) async {
+          return LocationSharingState(
+            groupId: gid,
+            isEnabled: enabled,
+            consentVersion: 3,
+            stateRevision: (expectedRev ?? 0) + 1,
+            consentUpdatedAtUtc: baseNow,
+          );
+        };
+
+      final ctrl = LocationSharingController(
+        authProvider: auth,
+        apiService: api,
+        gpsService: _FakeGps(
+          PersonalLocation(
+            latitude: 10.8,
+            longitude: 106.7,
+            accuracyMeters: 6,
+            capturedAt: baseNow,
+          ),
+        ),
+        initialGroupId: 10,
+      );
+      addTearDown(ctrl.dispose);
+
+      await ctrl.enableSharing();
+      expect(getCalls, 1);
+      expect(api.lastExpectedRevision, 7);
+      expect(ctrl.serverState?.isEnabled, isTrue);
+      expect(ctrl.serverState?.stateRevision, 8);
+    });
+
+    test('[08.1.3] Bounded location.snapshot_required storm falls back to pollingFallback', () async {
+      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
+      final ws = _FakeWs();
+      addTearDown(ws.close);
+
+      final api = _FakeApi()
+        ..onFetch = (gid, call) async {
+          // Mỗi lần đang tải snapshot lại có sự kiện location.snapshot_required mới đến.
+          ws.simulateEvent('location.snapshot_required', {
+            'type': 'location.snapshot_required',
+            'group_id': gid,
+            'server_time_utc': baseNow
+                .add(Duration(seconds: call))
+                .toIso8601String(),
+          });
+          return GroupLocationsSnapshot(
+            groupId: gid,
+            serverTimeUtc: baseNow.add(Duration(seconds: call)),
+            locationTtlSeconds: 180,
+            locations: const [],
+          );
+        };
+
+      final ctrl = GroupLocationsController(
+        authProvider: auth,
+        apiService: api,
+        realtimeTransport: ws,
+        initialGroupId: 10,
+        pollingInterval: const Duration(minutes: 10),
+        retryBackoffDelays: const [
+          Duration(milliseconds: 5),
+          Duration(milliseconds: 5),
+          Duration(milliseconds: 5),
+        ],
+        maxSyncRetries: 3,
+        clockUtc: () => baseNow,
+      );
+      addTearDown(ctrl.dispose);
+
+      await ctrl.startPolling();
+      ws.simulateJoined(10);
+
+      // Chờ đủ lâu để toàn bộ vòng retry có giới hạn hoàn tất.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
+      expect(ctrl.realtimeMode, GroupRealtimeMode.pollingFallback);
+      // 1 lần fetch initial polling + tối đa 1 initial join sync + 3 bounded retries (<= 6).
+      expect(api.fetchCount, lessThanOrEqualTo(6));
+    });
   });
 }

@@ -309,7 +309,10 @@ try {
     $check(7, 'Client không thể tự phát location.updated (UNSUPPORTED_EVENT)', ($rForge['code'] ?? '') === 'UNSUPPORTED_EVENT');
 
     // [04] Bật chia sẻ chưa có GPS -> KHÔNG phát tọa độ cũ
-    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
+    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => 0,
+    ]);
     $v1 = (int) ($enRes['body']['data']['consent_version'] ?? 0);
     $noEventOnEnable = $wsMemberA->readJson(0.6);
     $check(8, 'Bật chia sẻ chưa gửi GPS không phát location.updated', $enRes['status'] === 200 && $v1 === 1 && $noEventOnEnable === null);
@@ -438,7 +441,11 @@ try {
 
     // [13] Thành viên rời đoàn (gm.status = 'left') lập tức không nhận event GPS nữa
     $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 2");
-    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
+    $curEn2 = httpCall('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
+    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => (int) ($curEn2['body']['data']['state_revision'] ?? 0),
+    ]);
     $v3 = (int) ($en2['body']['data']['consent_version'] ?? 0);
     httpCall('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
         'latitude' => 10.8080,

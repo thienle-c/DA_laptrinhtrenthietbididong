@@ -306,9 +306,46 @@ class LocationSharingController extends ChangeNotifier {
     }
 
     if (_isLoggingOut) return;
+
+    // FIX 08.1.2: Không gửi request bật nếu chưa có state_revision hợp lệ từ máy chủ.
+    if (_serverState == null || _serverState!.groupId != gid) {
+      try {
+        final preSync = await _api.getSharingState(groupId: gid);
+        if (!_isValidContext(
+          generation: gen,
+          userId: session.userId,
+          groupId: gid,
+        )) {
+          return;
+        }
+        if (preSync.groupId != gid) {
+          _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
+          _setState(LocationSharingPhase.error);
+          return;
+        }
+        _serverState = preSync;
+      } on LocationApiException catch (e) {
+        if (!_isValidContext(
+          generation: gen,
+          userId: session.userId,
+          groupId: gid,
+        )) {
+          return;
+        }
+        _handleApiError(e, whileSharing: false);
+        return;
+      }
+    }
+
+    final expectedRev = _serverState?.stateRevision;
+    if (expectedRev == null || expectedRev < 0) {
+      _statusDetail = 'Chưa đồng bộ được phiên bản trạng thái chia sẻ.';
+      _setState(LocationSharingPhase.error);
+      return;
+    }
+
     final targetKey = _targetKey(session.userId, gid);
     _possiblyEnabledTargets.add(targetKey);
-    final expectedRev = _serverState?.stateRevision;
     try {
       final state = await _api.setSharingEnabled(
         groupId: gid,
@@ -398,10 +435,28 @@ class LocationSharingController extends ChangeNotifier {
       )) {
         return;
       }
-      if (e.kind == LocationApiErrorKind.timeout ||
-          e.kind == LocationApiErrorKind.sharingStateConflict) {
-        // Nếu request bật bị timeout hoặc xung đột revision (ví dụ đã tắt ở thiết bị khác),
-        // đồng bộ lại trạng thái thật từ máy chủ thay vì tự bật chia sẻ.
+      if (e.kind == LocationApiErrorKind.sharingStateConflict) {
+        // FIX 08.1.2: Khi gặp 409 SHARING_STATE_CONFLICT, không tự lấy revision mới để bật lại;
+        // đồng bộ trạng thái thật và yêu cầu người dùng xác nhận lại nếu muốn bật.
+        await _syncFromServer(
+          userId: session.userId,
+          groupId: gid,
+          generation: gen,
+        );
+        if (_isValidContext(
+              generation: gen,
+              userId: session.userId,
+              groupId: gid,
+            ) &&
+            !isServerSharingEnabled) {
+          _statusDetail = 'Trạng thái chia sẻ đã thay đổi trên máy chủ. Vui lòng xác nhận lại nếu muốn bật.';
+          if (!_disposed) {
+            notifyListeners();
+          }
+        }
+        return;
+      }
+      if (e.kind == LocationApiErrorKind.timeout) {
         await _syncFromServer(
           userId: session.userId,
           groupId: gid,

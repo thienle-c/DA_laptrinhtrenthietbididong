@@ -145,6 +145,15 @@ final class LocationRepository
         int $maxAttempts = 3,
         ?int $expectedStateRevision = null
     ): array {
+        // FIX 08.1.1: Không cho phép gọi trực tiếp repository để bỏ qua kiểm tra revision khi bật.
+        if ($enabled && ($expectedStateRevision === null || $expectedStateRevision < 0)) {
+            throw new LocationApiException(
+                400,
+                'INVALID_REQUEST',
+                'Thiếu hoặc không hợp lệ trường bắt buộc expected_state_revision khi bật chia sẻ vị trí.'
+            );
+        }
+
         return self::runWithTransactionRetry(
             $pdo,
             static function () use ($pdo, $groupId, $userId, $enabled, $expectedStateRevision): array {
@@ -163,7 +172,7 @@ final class LocationRepository
                 $currentRev = $row === false ? 0 : (int) $row['state_revision'];
 
                 if ($enabled) {
-                    if ($expectedStateRevision !== null && $currentRev !== $expectedStateRevision) {
+                    if ($currentRev !== $expectedStateRevision) {
                         throw new LocationApiException(
                             409,
                             'SHARING_STATE_CONFLICT',
@@ -557,6 +566,15 @@ final class LocationRepository
                  WHERE group_id = :group_id AND user_id = :user_id"
             );
             $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
+        } else {
+            // FIX 08.1.6: Nếu chưa có bản ghi location_shares, tạo dòng tắt với state_revision=1
+            // để vô hiệu hóa mọi request bật cũ (expected_state_revision=0) dù thành viên tham gia lại.
+            $ins = $pdo->prepare(
+                "INSERT INTO location_shares (
+                   group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc
+                 ) VALUES (:group_id, :user_id, 0, 0, 1, UTC_TIMESTAMP(3))"
+            );
+            $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
         }
 
         $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id");

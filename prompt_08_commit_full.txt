@@ -1,0 +1,1554 @@
+﻿diff --git a/android/gradle.properties b/android/gradle.properties
+index 6dd7275..dc5fea2 100644
+--- a/android/gradle.properties
++++ b/android/gradle.properties
+@@ -6,3 +6,5 @@ android.overridePathCheck=true
+ android.newDsl=false
+ # This builtInKotlin flag was added by the Flutter template
+ android.builtInKotlin=false
++# Tranh loi khoa incremental cache Kotlin tren Windows voi plugin nhu package_info_plus
++kotlin.incremental=false
+diff --git a/backend/api/locations/sharing.php b/backend/api/locations/sharing.php
+index 7491151..ed5232c 100644
+--- a/backend/api/locations/sharing.php
++++ b/backend/api/locations/sharing.php
+@@ -55,13 +55,24 @@ try {
+             Response::error(400, 'INVALID_REQUEST', 'Tr╞░ß╗¥ng is_enabled phß║úi l├á kiß╗âu boolean (true hoß║╖c false).');
+         }
+ 
++        // T├╣y chß╗ìn kiß╗âm so├ít thß╗⌐ tß╗▒ thao t├íc ph├¡a m├íy chß╗º (FIX 08.1 ΓÇö Optimistic Concurrency Control).
++        $expectedStateRevision = null;
++        if (array_key_exists('expected_state_revision', $body) && $body['expected_state_revision'] !== null) {
++            $rawRev = $body['expected_state_revision'];
++            if (is_bool($rawRev) || !is_int($rawRev) || $rawRev < 0) {
++                Response::error(400, 'INVALID_REQUEST', 'Tr╞░ß╗¥ng expected_state_revision phß║úi l├á sß╗æ nguy├¬n kh├┤ng ├óm.');
++            }
++            $expectedStateRevision = $rawRev;
++        }
++
+         // Lu├┤n d├╣ng $user['id'] tß╗½ phi├¬n x├íc thß╗▒c, bß╗Å qua user_id/role nß║┐u client gß╗¡i k├¿m.
+         $state = LocationRepository::setSharingEnabled(
+             $pdo,
+             $groupCheck['value'],
+             $user['id'],
+             $enabled,
+-            $gpsConfig['transaction_max_attempts']
++            $gpsConfig['transaction_max_attempts'],
++            $expectedStateRevision
+         );
+ 
+         Response::ok($state);
+diff --git a/backend/core/LocationRepository.php b/backend/core/LocationRepository.php
+index 77fd85b..f1020aa 100644
+--- a/backend/core/LocationRepository.php
++++ b/backend/core/LocationRepository.php
+@@ -98,7 +98,7 @@ final class LocationRepository
+         self::requireActiveGroupMember($pdo, $groupId, $userId, false);
+ 
+         $stmt = $pdo->prepare(
+-            "SELECT is_enabled, consent_version, consent_updated_at_utc
++            "SELECT is_enabled, consent_version, state_revision, consent_updated_at_utc
+              FROM location_shares
+              WHERE group_id = :group_id AND user_id = :user_id
+              LIMIT 1"
+@@ -111,6 +111,7 @@ final class LocationRepository
+                 'group_id' => $groupId,
+                 'is_enabled' => false,
+                 'consent_version' => 0,
++                'state_revision' => 0,
+                 'consent_updated_at_utc' => null,
+             ];
+         }
+@@ -119,6 +120,7 @@ final class LocationRepository
+             'group_id' => $groupId,
+             'is_enabled' => ((int) $row['is_enabled']) === 1,
+             'consent_version' => (int) $row['consent_version'],
++            'state_revision' => (int) $row['state_revision'],
+             'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
+                 (string) $row['consent_updated_at_utc']
+             ),
+@@ -128,37 +130,51 @@ final class LocationRepository
+     /**
+      * API 02: Bß║¡t hoß║╖c tß║»t chia sß║╗ vß╗ï tr├¡ cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng trong ─æo├án.
+      *
+-     * @return array{group_id:int, is_enabled:bool, consent_version:int, consent_updated_at_utc:string}
++     * Hß╗ù trß╗ú kiß╗âm so├ít xung ─æß╗Öt lß║íc quan `expected_state_revision` khi bß║¡t chia sß║╗ (FIX 08.1):
++     * - Thao t├íc tß║»t (`$enabled === false`) lu├┤n ─æ╞░ß╗úc ╞░u ti├¬n quyß╗ün ri├¬ng t╞░ v├á t─âng `state_revision`.
++     * - Thao t├íc bß║¡t (`$enabled === true`) mang `expected_state_revision` c┼⌐ sß║╜ bß╗ï tß╗½ chß╗æi vß╗¢i HTTP 409
++     *   `SHARING_STATE_CONFLICT` nß║┐u m├íy chß╗º ─æ├ú chuyß╗ân trß║íng th├íi mß╗¢i h╞ín (v├¡ dß╗Ñ ─æ├ú tß║»t hoß║╖c tß╗½ thiß║┐t bß╗ï kh├íc).
++     *
++     * @return array{group_id:int, is_enabled:bool, consent_version:int, state_revision:int, consent_updated_at_utc:string}
+      */
+     public static function setSharingEnabled(
+         PDO $pdo,
+         int $groupId,
+         int $userId,
+         bool $enabled,
+-        int $maxAttempts = 3
++        int $maxAttempts = 3,
++        ?int $expectedStateRevision = null
+     ): array {
+         return self::runWithTransactionRetry(
+             $pdo,
+-            static function () use ($pdo, $groupId, $userId, $enabled): array {
++            static function () use ($pdo, $groupId, $userId, $enabled, $expectedStateRevision): array {
+                 // B╞░ß╗¢c 1: Kh├│a group_members + x├íc thß╗▒c ─æo├án/t├ái khoß║ún/th├ánh vi├¬n active.
+                 self::requireActiveGroupMember($pdo, $groupId, $userId, true);
+ 
+                 // B╞░ß╗¢c 2: Kh├│a location_shares.
+                 $lsStmt = $pdo->prepare(
+-                    "SELECT is_enabled, consent_version, consent_updated_at_utc
++                    "SELECT is_enabled, consent_version, state_revision, consent_updated_at_utc
+                      FROM location_shares
+                      WHERE group_id = :group_id AND user_id = :user_id
+                      FOR UPDATE"
+                 );
+                 $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
+                 $row = $lsStmt->fetch();
++                $currentRev = $row === false ? 0 : (int) $row['state_revision'];
+ 
+                 if ($enabled) {
++                    if ($expectedStateRevision !== null && $currentRev !== $expectedStateRevision) {
++                        throw new LocationApiException(
++                            409,
++                            'SHARING_STATE_CONFLICT',
++                            'Trß║íng th├íi chia sß║╗ vß╗ï tr├¡ ─æ├ú thay ─æß╗òi. Vui l├▓ng ─æß╗ông bß╗Ö lß║íi tr╞░ß╗¢c khi bß║¡t.'
++                        );
++                    }
+                     if ($row === false) {
+                         $ins = $pdo->prepare(
+                             "INSERT INTO location_shares (
+-                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
+-                             ) VALUES (:group_id, :user_id, 1, 1, UTC_TIMESTAMP(3))"
++                               group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc
++                             ) VALUES (:group_id, :user_id, 1, 1, 1, UTC_TIMESTAMP(3))"
+                         );
+                         $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
+                     } elseif (((int) $row['is_enabled']) === 0) {
+@@ -166,6 +182,7 @@ final class LocationRepository
+                             "UPDATE location_shares
+                              SET is_enabled = 1,
+                                  consent_version = consent_version + 1,
++                                 state_revision = state_revision + 1,
+                                  consent_updated_at_utc = UTC_TIMESTAMP(3)
+                              WHERE group_id = :group_id AND user_id = :user_id"
+                         );
+@@ -180,16 +197,27 @@ final class LocationRepository
+                     // Nß║┐u ─æang bß║¡t (is_enabled == 1): idempotent no-op, giß╗» nguy├¬n phi├¬n hiß╗çn tß║íi.
+                 } else {
+                     if ($row === false) {
++                        // T─âng state_revision l├¬n 1 ─æß╗â chß║╖n request bß║¡t c┼⌐ (expected=0) ─æß║┐n muß╗Ön.
+                         $ins = $pdo->prepare(
+                             "INSERT INTO location_shares (
+-                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
+-                             ) VALUES (:group_id, :user_id, 0, 0, UTC_TIMESTAMP(3))"
++                               group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc
++                             ) VALUES (:group_id, :user_id, 0, 0, 1, UTC_TIMESTAMP(3))"
+                         );
+                         $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
+                     } elseif (((int) $row['is_enabled']) === 1) {
+                         $upd = $pdo->prepare(
+                             "UPDATE location_shares
+                              SET is_enabled = 0,
++                                 state_revision = state_revision + 1,
++                                 consent_updated_at_utc = UTC_TIMESTAMP(3)
++                             WHERE group_id = :group_id AND user_id = :user_id"
++                        );
++                        $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                    } else {
++                        // Tß║»t lß║╖p lß║íi khi ─æang tß║»t: t─âng state_revision ─æß╗â v├┤ hiß╗çu mß╗ìi enable ─æang chß╗¥.
++                        $upd = $pdo->prepare(
++                            "UPDATE location_shares
++                             SET state_revision = state_revision + 1,
+                                  consent_updated_at_utc = UTC_TIMESTAMP(3)
+                              WHERE group_id = :group_id AND user_id = :user_id"
+                         );
+@@ -214,6 +242,7 @@ final class LocationRepository
+                     'group_id' => $groupId,
+                     'is_enabled' => ((int) $final['is_enabled']) === 1,
+                     'consent_version' => (int) $final['consent_version'],
++                    'state_revision' => (int) $final['state_revision'],
+                     'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
+                         (string) $final['consent_updated_at_utc']
+                     ) ?? '',
+@@ -522,7 +551,9 @@ final class LocationRepository
+             $revokedVersion = (int) $shareRow['consent_version'];
+             $upd = $pdo->prepare(
+                 "UPDATE location_shares
+-                 SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
++                 SET is_enabled = 0,
++                     state_revision = state_revision + 1,
++                     consent_updated_at_utc = UTC_TIMESTAMP(3)
+                  WHERE group_id = :group_id AND user_id = :user_id"
+             );
+             $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
+diff --git a/backend/database/migrations/007_gps_sharing_state_revision.sql b/backend/database/migrations/007_gps_sharing_state_revision.sql
+new file mode 100644
+index 0000000..e0092fa
+--- /dev/null
++++ b/backend/database/migrations/007_gps_sharing_state_revision.sql
+@@ -0,0 +1,26 @@
++-- Migration 007: Th├¬m cß╗Öt state_revision v├áo location_shares ─æß╗â kiß╗âm so├ít thß╗⌐ tß╗▒ thao t├íc bß║¡t/tß║»t
++-- ph├¡a m├íy chß╗º (Optimistic Concurrency Control ΓÇö FIX 08.1 PROMPT 08).
++-- Chß╗æng tr╞░ß╗¥ng hß╗úp request bß║¡t chia sß║╗ bß╗ï timeout nh╞░ng ─æß║┐n m├íy chß╗º muß╗Ön sau request tß║»t chia sß║╗.
++-- Idempotent, kh├┤ng l├ám mß║Ñt dß╗» liß╗çu hiß╗çn c├│, kh├┤ng chß║ím bß║úng cß╗ºa th├ánh vi├¬n kh├íc.
++
++SET @has_state_rev := (
++  SELECT COUNT(*)
++  FROM information_schema.COLUMNS
++  WHERE TABLE_SCHEMA = DATABASE()
++    AND TABLE_NAME = 'location_shares'
++    AND COLUMN_NAME = 'state_revision'
++);
++
++SET @sql_add_state_rev := IF(
++  @has_state_rev = 0,
++  'ALTER TABLE location_shares ADD COLUMN state_revision BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER consent_version',
++  'SELECT 1'
++);
++PREPARE stmt_add_state_rev FROM @sql_add_state_rev;
++EXECUTE stmt_add_state_rev;
++DEALLOCATE PREPARE stmt_add_state_rev;
++
++-- Backfill tß╗æi thiß╗âu cho bß║ún ghi ─æ├ú c├│ phi├¬n chia sß║╗.
++UPDATE location_shares
++SET state_revision = GREATEST(state_revision, consent_version)
++WHERE consent_version > 0 AND state_revision = 0;
+diff --git a/backend/database/migrations/007_gps_sharing_state_revision_rollback.sql b/backend/database/migrations/007_gps_sharing_state_revision_rollback.sql
+new file mode 100644
+index 0000000..877a4bf
+--- /dev/null
++++ b/backend/database/migrations/007_gps_sharing_state_revision_rollback.sql
+@@ -0,0 +1,19 @@
++-- Rollback Migration 007: Gß╗í cß╗Öt state_revision khß╗Åi location_shares.
++-- L╞░u ├╜: Chß╗ë gß╗í si├¬u dß╗» liß╗çu kiß╗âm so├ít xung ─æß╗Öt bß║¡t/tß║»t; giß╗» nguy├¬n is_enabled, consent_version v├á group_locations.
++
++SET @has_state_rev := (
++  SELECT COUNT(*)
++  FROM information_schema.COLUMNS
++  WHERE TABLE_SCHEMA = DATABASE()
++    AND TABLE_NAME = 'location_shares'
++    AND COLUMN_NAME = 'state_revision'
++);
++
++SET @sql_drop_state_rev := IF(
++  @has_state_rev > 0,
++  'ALTER TABLE location_shares DROP COLUMN state_revision',
++  'SELECT 1'
++);
++PREPARE stmt_drop_state_rev FROM @sql_drop_state_rev;
++EXECUTE stmt_drop_state_rev;
++DEALLOCATE PREPARE stmt_drop_state_rev;
+diff --git a/backend/database/schema/00_cmp177_full_schema.sql b/backend/database/schema/00_cmp177_full_schema.sql
+index 414fa64..8a9b076 100644
+--- a/backend/database/schema/00_cmp177_full_schema.sql
++++ b/backend/database/schema/00_cmp177_full_schema.sql
+@@ -234,6 +234,7 @@ CREATE TABLE location_shares (
+   user_id BIGINT UNSIGNED NOT NULL,
+   is_enabled TINYINT(1) NOT NULL DEFAULT 0,
+   consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
++  state_revision BIGINT UNSIGNED NOT NULL DEFAULT 0,
+   consent_updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+   PRIMARY KEY (group_id, user_id),
+   KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id),
+diff --git a/backend/tests/gps_api_integration_test.php b/backend/tests/gps_api_integration_test.php
+index 7ab13bb..4c6d413 100644
+--- a/backend/tests/gps_api_integration_test.php
++++ b/backend/tests/gps_api_integration_test.php
+@@ -685,6 +685,55 @@ try {
+         && str_contains($postmanRaw, 'YOUR_ACCESS_TOKEN');
+     $check(63, '[P04-4.4] Postman Collection d├╣ng timestamp ─æß╗Öng & consent_version thß║¡t, kh├┤ng token thß║¡t', $okPostman);
+ 
++    // 64ΓÇô66: Prompt 08 (FIX 08.1) ΓÇö Chß╗æng request bß║¡t chia sß║╗ c┼⌐/timeout xß╗¡ l├╜ muß╗Ön sau request tß║»t (OCC state_revision).
++    $cur64 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
++    $revBefore = (int) ($cur64['body']['data']['state_revision'] ?? -1);
++    // Giß║ú lß║¡p request tß║»t ─æß║┐n tr╞░ß╗¢c (t─âng state_revision), sau ─æ├│ request bß║¡t c┼⌐ mang expected_state_revision c┼⌐ ─æß║┐n muß╗Ön.
++    $dis64 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
++    $revAfterDis = (int) ($dis64['body']['data']['state_revision'] ?? -1);
++    $lateEnable64 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => $revBefore,
++    ]);
++    $final64 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
++    $check(
++        64,
++        '[P08-FIX 08.1] Request bß║¡t c┼⌐/timeout ─æß║┐n sau tß║»t bß╗ï tß╗½ chß╗æi 409 SHARING_STATE_CONFLICT v├á giß╗» trß║íng th├íi tß║»t',
++        $revAfterDis > $revBefore
++            && $lateEnable64['status'] === 409
++            && ($lateEnable64['body']['error']['code'] ?? '') === 'SHARING_STATE_CONFLICT'
++            && ($final64['body']['data']['is_enabled'] ?? true) === false
++    );
++
++    // 65: Hai thiß║┐t bß╗ï c├╣ng t├ái khoß║ún / replay request bß║¡t vß╗¢i revision c┼⌐ sau khi ─æ├ú bß║¡t -> tß║»t bß╗ï chß║╖n 409.
++    $en65 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => $revAfterDis,
++    ]);
++    $dis65 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
++    $replay65 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => $revAfterDis,
++    ]);
++    $check(
++        65,
++        '[P08-FIX 08.1] Replay request bß║¡t c┼⌐ hoß║╖c thiß║┐t bß╗ï kh├íc d├╣ng revision c┼⌐ bß╗ï chß║╖n 409 SHARING_STATE_CONFLICT',
++        $en65['status'] === 200
++            && $dis65['status'] === 200
++            && $replay65['status'] === 409
++            && ($replay65['body']['error']['code'] ?? '') === 'SHARING_STATE_CONFLICT'
++    );
++
++    // 66: Tß║»t lß║╖p lß║íi vß║½n th├ánh c├┤ng v├á t─âng state_revision ─æß╗â v├┤ hiß╗çu mß╗ìi enable ─æang chß╗¥.
++    $revBeforeRep = (int) ($dis65['body']['data']['state_revision'] ?? 0);
++    $dis66 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
++    $revAfterRep = (int) ($dis66['body']['data']['state_revision'] ?? 0);
++    $check(
++        66,
++        '[P08-FIX 08.1] Tß║»t lß║╖p lß║íi th├ánh c├┤ng v├á t─âng state_revision',
++        $dis66['status'] === 200 && ($dis66['body']['data']['is_enabled'] ?? true) === false && $revAfterRep > $revBeforeRep
++    );
++
+     // Dß╗ìn dß║╣p DB kiß╗âm thß╗¡ c├┤ lß║¡p.
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+ 
+diff --git a/backend/tests/gps_websocket_integration_test.php b/backend/tests/gps_websocket_integration_test.php
+index fef771c..9773a7c 100644
+--- a/backend/tests/gps_websocket_integration_test.php
++++ b/backend/tests/gps_websocket_integration_test.php
+@@ -314,13 +314,14 @@ try {
+     $noEventOnEnable = $wsMemberA->readJson(0.6);
+     $check(8, 'Bß║¡t chia sß║╗ ch╞░a gß╗¡i GPS kh├┤ng ph├ít location.updated', $enRes['status'] === 200 && $v1 === 1 && $noEventOnEnable === null);
+ 
+-    // [05] Gß╗¡i GPS hß╗úp lß╗ç qua REST -> Member A nhß║¡n location.updated qua WebSocket + ─æo ─æß╗Ö trß╗à (5 mß║½u)
++    // [05] Gß╗¡i GPS hß╗úp lß╗ç qua REST -> Member A nhß║¡n location.updated qua WebSocket + ─æo ─æß╗Ö trß╗à (20 mß║½u ΓÇö PROMPT 08)
+     $latenciesMs = [];
++    $sampleErrors = 0;
+     $lastEvent = null;
+     $lastCap = '';
+-    for ($i = 0; $i < 5; $i++) {
+-        $lat = 10.8010 + ($i * 0.0005);
+-        $lng = 106.7140 + ($i * 0.0005);
++    for ($i = 0; $i < 20; $i++) {
++        $lat = 10.8010 + ($i * 0.0002);
++        $lng = 106.7140 + ($i * 0.0002);
+         $cap = isoUtcOffset(0);
+         $lastCap = $cap;
+         $t0 = hrtime(true);
+@@ -337,8 +338,10 @@ try {
+         if ($put['status'] === 200 && ($evtM['type'] ?? '') === 'location.updated') {
+             $latenciesMs[] = round(($t1 - $t0) / 1e6, 1);
+             $lastEvent = $evtM;
++        } else {
++            $sampleErrors++;
+         }
+-        usleep(120000);
++        usleep(40000);
+     }
+ 
+     $hasSensitiveLeak = $lastEvent !== null && (
+@@ -348,15 +351,16 @@ try {
+     );
+     $check(
+         9,
+-        'GPS hß╗úp lß╗ç tß║ío outbox & ─æß║⌐y location.updated ─æ├║ng ─æo├án, kh├┤ng lß╗Ö PII',
+-        count($latenciesMs) === 5
++        'GPS hß╗úp lß╗ç tß║ío outbox & ─æß║⌐y location.updated ─æ├║ng ─æo├án, kh├┤ng lß╗Ö PII (20 mß║½u)',
++        count($latenciesMs) === 20
++            && $sampleErrors === 0
+             && ($lastEvent['group_id'] ?? 0) === 10
+             && ($lastEvent['user_id'] ?? 0) === 1
+             && ($lastEvent['consent_version'] ?? 0) === 1
+             && is_string($lastEvent['event_id'] ?? null)
+             && is_int($lastEvent['event_seq'] ?? null)
+             && !$hasSensitiveLeak,
+-        '5/5 mß║½u, latency_ms=[' . implode(', ', $latenciesMs) . ']'
++        '20/20 mß║½u, errors=' . $sampleErrors
+     );
+ 
+     // [06] Kh├┤ng r├▓ rß╗ë sang Outsider v├á ─Éo├án B
+@@ -470,9 +474,17 @@ try {
+         ($ackChat['type'] ?? '') === 'message_ack' && ($recvChat['type'] ?? '') === 'chat_message'
+     );
+ 
+-    $avgLatency = count($latenciesMs) > 0 ? round(array_sum($latenciesMs) / count($latenciesMs), 1) : -1;
+-    $maxLatency = count($latenciesMs) > 0 ? max($latenciesMs) : -1;
+-    echo "\nLATENCY SUMMARY (REST write -> outbox -> WS -> client): avg={$avgLatency}ms, max={$maxLatency}ms\n";
++    $sortedLat = $latenciesMs;
++    sort($sortedLat);
++    $nLat = count($sortedLat);
++    $avgLatency = $nLat > 0 ? round(array_sum($sortedLat) / $nLat, 1) : -1;
++    $medianLatency = $nLat > 0
++        ? ($nLat % 2 === 1 ? $sortedLat[intdiv($nLat, 2)] : round(($sortedLat[$nLat / 2 - 1] + $sortedLat[$nLat / 2]) / 2, 1))
++        : -1;
++    $p95Idx = $nLat > 0 ? (int) max(0, ceil($nLat * 0.95) - 1) : 0;
++    $p95Latency = $nLat > 0 ? $sortedLat[$p95Idx] : -1;
++    $maxLatency = $nLat > 0 ? max($sortedLat) : -1;
++    echo "\nLATENCY SUMMARY (REST write -> outbox -> WS -> client): n={$nLat}, errors={$sampleErrors}, avg={$avgLatency}ms, median={$medianLatency}ms, p95={$p95Latency}ms, max={$maxLatency}ms\n";
+     echo "GPS WEBSOCKET INTEGRATION SUMMARY: {$pass} PASS, {$fail} FAIL\n";
+     exit($fail > 0 ? 1 : 0);
+ } finally {
+diff --git a/docs/GPS_DEFENSE_QA.md b/docs/GPS_DEFENSE_QA.md
+new file mode 100644
+index 0000000..108990a
+--- /dev/null
++++ b/docs/GPS_DEFENSE_QA.md
+@@ -0,0 +1,61 @@
++# C├éU Hß╗ÄI V├Ç TRß║ó Lß╗£I Bß║óO Vß╗å ─Éß╗Æ ├üN CMP177 ΓÇö PH├éN Hß╗å GPS (20 C├éU)
++
++1. **V├¼ sao kh├┤ng kß║┐t nß╗æi Flutter trß╗▒c tiß║┐p tß╗¢i MySQL?**  
++   V├¼ nh├║ng th├┤ng tin kß║┐t nß╗æi MySQL v├áo ß╗⌐ng dß╗Ñng di ─æß╗Öng sß║╜ l├ám lß╗Ö mß║¡t khß║⌐u DB, kh├┤ng thß╗â kiß╗âm so├ít ph├ón quyß╗ün theo ─æo├án, kh├┤ng ├íp dß╗Ñng ─æ╞░ß╗úc rate limiting v├á dß╗à bß╗ï truy vß║Ñn tr├íi ph├⌐p. Mß╗ìi truy cß║¡p ─æß╗üu ─æi qua PHP REST API.
++
++2. **V├¼ sao sß╗¡ dß╗Ñng PHP REST API cho viß╗çc ghi v├á ─æß╗ìc snapshot GPS?**  
++   PHP REST API chß╗ïu tr├ích nhiß╗çm x├íc thß╗▒c Bearer token, kiß╗âm tra t╞░ c├ích th├ánh vi├¬n `active`, kiß╗âm tra tß╗ìa ─æß╗Ö/timestamp, giß╗¢i hß║ín tß║ºn suß║Ñt (30 req/ph├║t), chß║íy transaction MySQL v├á l├á nguß╗ôn ch├ón l├╜ (source of truth) khi ─æß╗ông bß╗Ö snapshot.
++
++3. **V├¼ sao sß╗¡ dß╗Ñng WebSocket thay v├¼ chß╗ë d├╣ng REST polling?**  
++   REST polling 10 gi├óy g├óy ─æß╗Ö trß╗à cao v├á tß║ío nhiß╗üu request d╞░ thß╗½a khi kh├┤ng ai di chuyß╗ân. WebSocket ─æß║⌐y sß╗▒ kiß╗çn `location.updated` / `location.revoked` tß╗½ server sang client vß╗¢i ─æß╗Ö trß╗à thß╗▒c ─æo ~214 ms (20 mß║½u), giß║úm tß║úi HTTP.
++
++4. **V├¼ sao kh├┤ng sß╗¡ dß╗Ñng Firebase?**  
++   Tu├ón thß╗º y├¬u cß║ºu bß║»t buß╗Öc cß╗ºa ─æß╗ô ├ín CMP177 (tß╗▒ x├óy dß╗▒ng stack Flutter + PHP REST API + MySQL + SQLite + WebSocket) v├á ─æß║úm bß║úo l├ám chß╗º ho├án to├án dß╗» liß╗çu vß╗ï tr├¡ nhß║íy cß║úm tr├¬n m├íy chß╗º tß╗▒ quß║ún l├╜.
++
++5. **GPS c├í nh├ón hoß║ít ─æß╗Öng thß║┐ n├áo?**  
++   `PersonalGpsService` d├╣ng `geolocator` kiß╗âm tra dß╗ïch vß╗Ñ GPS v├á xin quyß╗ün vß╗ï tr├¡ khi d├╣ng ß╗⌐ng dß╗Ñng (`whileInUse`), trß║ú vß╗ü kinh ─æß╗Ö, v─⌐ ─æß╗Ö, ─æß╗Ö ch├¡nh x├íc v├á hiß╗ân thß╗ï cß╗Ñc bß╗Ö tr├¬n `flutter_map` (OpenStreetMap).
++
++6. **Quyß╗ün GPS cß╗ºa Android v├á ─æß╗ông ├╜ chia sß║╗ vß╗ï tr├¡ kh├íc nhau thß║┐ n├áo?**  
++   Cß║Ñp quyß╗ün GPS chß╗ë cho ph├⌐p thiß║┐t bß╗ï ─æß╗ìc vß╗ï tr├¡ cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng. Chia sß║╗ vß╗ï tr├¡ l├á h├ánh ─æß╗Öng tß╗▒ nguyß╗çn theo tß╗½ng ─æo├án, mß║╖c ─æß╗ïnh Tß║«T, y├¬u cß║ºu ng╞░ß╗¥i d├╣ng x├íc nhß║¡n hß╗Öp thoß║íi ─æß╗ông ├╜ v├á chß╗ë c├│ hiß╗çu lß╗▒c khi server x├íc nhß║¡n `is_enabled = true`.
++
++7. **`consent_version` d├╣ng ─æß╗â l├ám g├¼?**  
++   Mß╗ùi lß║ºn ng╞░ß╗¥i d├╣ng chuyß╗ân tß╗½ tß║»t sang bß║¡t chia sß║╗, `consent_version` t─âng l├¬n 1. Mß╗ìi g├│i GPS gß╗¡i l├¬n phß║úi khß╗¢p `consent_version` hiß╗çn tß║íi, nhß╗¥ ─æ├│ chß║╖n ho├án to├án tß╗ìa ─æß╗Ö ─æß║┐n muß╗Ön tß╗½ phi├¬n chia sß║╗ c┼⌐ v├á ng─ân tß╗ìa ─æß╗Ö c┼⌐ xuß║Ñt hiß╗çn lß║íi khi bß║¡t lß║íi.
++
++8. **TTL vß╗ï tr├¡ (180 gi├óy) d├╣ng ─æß╗â l├ám g├¼?**  
++   Tr├ính hiß╗ân thß╗ï tß╗ìa ─æß╗Ö ─æ├ú lß╗ùi thß╗¥i nh╞░ vß╗ï tr├¡ trß╗▒c tiß║┐p (v├¡ dß╗Ñ khi thiß║┐t bß╗ï gß╗¡i bß╗ï tß║»t nguß╗ôn hoß║╖c mß║Ñt mß║íng). Qu├í 180 gi├óy, cß║ú Backend lß║½n Flutter ─æß╗üu tß╗▒ loß║íi bß╗Å marker.
++
++9. **V├¼ sao phß║úi kiß╗âm tra cß║ú `captured_at_utc` v├á `received_at_utc`?**  
++   Nß║┐u chß╗ë kiß╗âm tra `received_at_utc`, mß╗Öt tß╗ìa ─æß╗Ö chß╗Ñp c├ích ─æ├óy 10 ph├║t nh╞░ng vß╗½a mß╗¢i gß╗¡i l├¬n server vß║½n sß║╜ bß╗ï coi l├á "mß╗¢i". Kiß╗âm tra cß║ú hai ─æß║úm bß║úo tß╗ìa ─æß╗Ö vß╗½a mß╗¢i ─æ╞░ß╗úc chß╗Ñp gß║ºn ─æ├óy, vß╗½a mß╗¢i ─æ╞░ß╗úc server nhß║¡n gß║ºn ─æ├óy.
++
++10. **V├¼ sao cß║ºn MySQL transaction v├á `SELECT ... FOR UPDATE`?**  
++    ─Éß╗â xß╗¡ l├╜ ─æß╗ông thß╗¥i an to├án (v├¡ dß╗Ñ gß╗¡i GPS c├╣ng l├║c vß╗¢i tß║»t chia sß║╗ hoß║╖c rß╗¥i ─æo├án) vß╗¢i thß╗⌐ tß╗▒ kh├│a cß╗æ ─æß╗ïnh `group_members ΓåÆ location_shares ΓåÆ group_locations ΓåÆ location_ws_outbox`, tr├ính deadlock v├á tr├ính ghi ─æ├¿ dß╗» liß╗çu kh├┤ng nhß║Ñt qu├ín.
++
++11. **V├¼ sao phß║úi tß║úi REST snapshot sau khi WebSocket `joined_group`?**  
++    V├¼ trong l├║c ch╞░a join hoß║╖c ─æang kß║┐t nß╗æi, client ─æ├ú bß╗Å lß╗í c├íc sß╗▒ kiß╗çn tr╞░ß╗¢c ─æ├│. Chß╗ë snapshot ─æ╞░ß╗úc y├¬u cß║ºu *sau* `joined_group` mß╗¢i ─æ╞░ß╗úc d├╣ng ─æß╗â x├íc nhß║¡n trß║íng th├íi `"Trß╗▒c tiß║┐p"`; snapshot tiß╗ün-join trß║ú vß╗ü muß╗Ön sß║╜ bß╗ï bß╗Å qua (FIX 07.1).
++
++12. **Buffer overflow khi ─æang ─æß╗ông bß╗Ö WebSocket ─æ╞░ß╗úc xß╗¡ l├╜ thß║┐ n├áo?**  
++    Buffer giß╗¢i hß║ín tß╗æi ─æa 100 event. Nß║┐u bß╗ï tr├án, chu kß╗│ ─æß╗ông bß╗Ö hiß╗çn tß║íi bß╗ï ─æ├ính dß║Ñu kh├┤ng ─æ├íng tin cß║¡y: kh├┤ng ├íp dß╗Ñng snapshot c┼⌐ (tr├ính lß╗Ö marker ─æ├ú thu hß╗ôi), x├│a marker tß╗½ xa ch╞░a x├íc minh v├á mß╗ƒ chu kß╗│ ─æß╗ông bß╗Ö mß╗¢i c├│ backoff v├á giß╗¢i hß║ín retry (FIX 07.2).
++
++13. **V├¼ sao cß║ºn REST fallback khi ─æ├ú c├│ WebSocket?**  
++    Khi WebSocket mß║Ñt kß║┐t nß╗æi hoß║╖c bß╗ï t╞░ß╗¥ng lß╗¡a chß║╖n, ß╗⌐ng dß╗Ñng lß║¡p tß╗⌐c rß╗¥i trß║íng th├íi `"Trß╗▒c tiß║┐p"`, x├│a marker ch╞░a x├íc minh v├á chuyß╗ân sang REST polling 10 gi├óy (t├┤n trß╗ìng `Retry-After`) ─æß╗â vß║½n theo d├╡i ─æ╞░ß╗úc ─æo├án an to├án.
++
++14. **V├¼ sao kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ th├ánh vi├¬n v├áo SQLite?**  
++    ─Éß╗â bß║úo vß╗ç quyß╗ün ri├¬ng t╞░, tr├ính biß║┐n ß╗⌐ng dß╗Ñng th├ánh c├┤ng cß╗Ñ theo d├╡i lß╗ïch sß╗¡ di chuyß╗ân v├á kh├┤ng hiß╗ân thß╗ï dß╗» liß╗çu vß╗ï tr├¡ c┼⌐ khi thiß║┐t bß╗ï ngoß║íi tuyß║┐n.
++
++15. **C╞í chß║┐ `pending_revoke` tr├¬n SQLite hoß║ít ─æß╗Öng thß║┐ n├áo?**  
++    Khi ng╞░ß╗¥i d├╣ng tß║»t chia sß║╗, Flutter dß╗½ng GPS ngay lß║¡p tß╗⌐c v├á ghi `(user_id, group_id)` v├áo bß║úng `pending_revoke` tr├¬n SQLite *tr╞░ß╗¢c* khi gß╗ìi API tß║»t. Nß║┐u mß║Ñt mß║íng hoß║╖c tß║»t app ─æß╗Öt ngß╗Öt, khi c├│ mß║íng hoß║╖c mß╗ƒ lß║íi app, ─æ├║ng t├ái khoß║ún ─æ├│ sß║╜ tß╗▒ ─æß╗Öng gß╗¡i lß║íi lß╗çnh tß║»t cho ─æß║┐n khi server x├íc nhß║¡n `is_enabled = false`.
++
++16. **L├ám sao ng─ân ng╞░ß╗¥i ngo├ái ─æo├án xem vß╗ï tr├¡?**  
++    Cß║ú REST API (`LocationRepository::listGroupLocations` trong transaction `REPEATABLE READ`) lß║½n WebSocket (`join_group` v├á re-verify trß╗▒c tiß║┐p trong `wsBroadcastToGroup`) ─æß╗üu kiß╗âm tra token hß╗úp lß╗ç, t├ái khoß║ún `active`, ─æo├án `active` v├á th├ánh vi├¬n `active` thuß╗Öc ─æ├║ng `group_id`.
++
++17. **L├ám sao chß╗æng request bß║¡t chia sß║╗ c┼⌐/timeout xß╗¡ l├╜ muß╗Ön sau request tß║»t?**  
++    Sß╗¡ dß╗Ñng `state_revision` tr├¬n bß║úng `location_shares` (Optimistic Concurrency Control ΓÇö FIX 08.1). Mß╗ìi thao t├íc tß║»t ─æß╗üu ╞░u ti├¬n quyß╗ün ri├¬ng t╞░ v├á t─âng `state_revision`; request bß║¡t c┼⌐ mang `expected_state_revision` kh├┤ng khß╗¢p bß╗ï server tß╗½ chß╗æi vß╗¢i HTTP `409 SHARING_STATE_CONFLICT`.
++
++18. **Khi mß║Ñt mß║íng th├¼ ─æiß╗üu g├¼ xß║úy ra tr├¬n ß╗⌐ng dß╗Ñng?**  
++    Vß╗ü ph├¡a xem: x├│a ngay to├án bß╗Ö marker tß╗½ xa (╞░u ti├¬n quyß╗ün ri├¬ng t╞░), hiß╗ân thß╗ï trß║íng th├íi mß║Ñt kß║┐t nß╗æi; GPS c├í nh├ón vß║½n hiß╗ân thß╗ï cß╗Ñc bß╗Ö. Vß╗ü ph├¡a chia sß║╗: tß║ím dß╗½ng gß╗¡i, kh├┤ng t├¡ch l┼⌐y h├áng ─æß╗úi tß╗ìa ─æß╗Ö offline; nß║┐u ─æang tß║»t chia sß║╗ th├¼ l╞░u `pending_revoke`.
++
++19. **Khi ß╗⌐ng dß╗Ñng bß╗ï buß╗Öc dß╗½ng (force stop) th├¼ ─æiß╗üu g├¼ xß║úy ra?**  
++    ß╗¿ng dß╗Ñng kh├┤ng chß║íy GPS nß╗ün hay foreground service n├¬n sß║╜ ngß╗½ng gß╗¡i GPS v├á ngß║»t WebSocket. Vß╗ï tr├¡ cuß╗æi tr├¬n server sß║╜ tß╗▒ hß║┐t hß║ín sau 180 gi├óy (TTL); khi mß╗ƒ lß║íi ß╗⌐ng dß╗Ñng sß║╜ ─æß╗ông bß╗Ö lß║íi trß║íng th├íi thß║¡t tß╗½ server.
++
++20. **Ph├ón hß╗ç GPS phß╗æi hß╗úp vß╗¢i 4 th├ánh vi├¬n c├▓n lß║íi nh╞░ thß║┐ n├áo?**  
++    T├íi sß╗¡ dß╗Ñng x├íc thß╗▒c token cß╗ºa **T├óm**, giao diß╗çn `previewTheme` & 5 tab `UnifiedShell` cß╗ºa **Viß╗çt**, m├íy chß╗º WebSocket & `ChatWebSocketClient` cß╗ºa **Thi├¬n**, v├á chuß║⌐n bß╗ï sß║╡n h├ám `LocationRepository::revokeSharingInsideTransaction()` ─æß╗â t├¡ch hß╗úp v├áo luß╗ông rß╗¥i/x├│a ─æo├án cß╗ºa **Thuß║¡n** (hiß╗çn ß╗ƒ trß║íng th├íi `PENDING INTEGRATION` chß╗¥ module cß╗ºa Thuß║¡n hß╗úp nhß║Ñt).
+diff --git a/docs/GPS_DEMO_SCRIPT.md b/docs/GPS_DEMO_SCRIPT.md
+new file mode 100644
+index 0000000..4a8b2bc
+--- /dev/null
++++ b/docs/GPS_DEMO_SCRIPT.md
+@@ -0,0 +1,41 @@
++# Kß╗èCH Bß║óN DEMO Bß║óO Vß╗å ─Éß╗Æ ├üN CMP177 ΓÇö PH├éN Hß╗å Bß║óN ─Éß╗Æ GPS (5ΓÇô7 PH├ÜT)
++
++**Ng╞░ß╗¥i tr├¼nh b├áy:** Thiß╗çn | **Ph├ón hß╗ç:** Bß║ún ─æß╗ô GPS & Chia sß║╗ vß╗ï tr├¡ ─æo├án thß╗¥i gian thß╗▒c.
++
++---
++
++## Ph├║t 0:00 ΓÇô 0:45 | Giß╗¢i thiß╗çu phß║ím vi & Kiß║┐n tr├║c
++- Giß╗¢i thiß╗çu b├ái to├ín: hß╗ù trß╗ú tr╞░ß╗ƒng ─æo├án v├á th├ánh vi├¬n theo d├╡i vß╗ï tr├¡ tß╗▒ nguyß╗çn tr├¬n bß║ún ─æß╗ô OpenStreetMap ─æß╗â tr├ính lß║íc ─æo├án.
++- Nhß║Ñn mß║ính c├┤ng nghß╗ç bß║»t buß╗Öc: Flutter (`flutter_map`, `latlong2`, `geolocator`) ΓåÆ PHP REST API ΓåÆ MySQL 8.0 + PHP WebSocket (t├íi sß╗¡ dß╗Ñng server cß╗ºa Thi├¬n) + SQLite (`pending_revoke`), **kh├┤ng d├╣ng Firebase**.
++
++## Ph├║t 0:45 ΓÇô 1:45 | ─É─âng nhß║¡p, Bß║ún ─æß╗ô c├í nh├ón & Quyß╗ün GPS
++1. ─É─âng nhß║¡p T├ái khoß║ún A (Tr╞░ß╗ƒng ─æo├án) v├á T├ái khoß║ún B (Th├ánh vi├¬n c├╣ng ─æo├án) tr├¬n 2 thiß║┐t bß╗ï/emulator.
++2. Mß╗ƒ tab **─Éo├án cß╗ºa t├┤i ΓåÆ Bß║ún ─æß╗ô v├á chia sß║╗ vß╗ï tr├¡**.
++3. Chß╗ë r├╡:
++   - Bß║ún ─æß╗ô OpenStreetMap k├¿m attribution `┬⌐ OpenStreetMap contributors`, k├⌐o/zoom m╞░ß╗út.
++   - Vß╗ï tr├¡ c├í nh├ón hiß╗ân thß╗ï cß╗Ñc bß╗Ö k├¿m v├▓ng ─æß╗Ö ch├¡nh x├íc.
++   - C├┤ng tß║»c chia sß║╗ **mß║╖c ─æß╗ïnh Tß║«T** ΓÇö giß║úi th├¡ch sß╗▒ kh├íc biß╗çt giß╗»a quyß╗ün GPS thiß║┐t bß╗ï v├á sß╗▒ ─æß╗ông ├╜ chia sß║╗ vß╗¢i ─æo├án.
++
++## Ph├║t 1:45 ΓÇô 3:15 | Bß║¡t chia sß║╗ tß╗▒ nguyß╗çn & Cß║¡p nhß║¡t Realtime qua WebSocket
++1. Tr├¬n thiß║┐t bß╗ï A (Tr╞░ß╗ƒng ─æo├án), bß║¡t c├┤ng tß║»c **Chia sß║╗ vß╗ï tr├¡** ΓåÆ chß╗ë r├╡ hß╗Öp thoß║íi ─æß╗ông ├╜ (5 nß╗Öi dung: ai xem, mß╗Ñc ─æ├¡ch, foreground-only, quyß╗ün tß║»t, t├ích biß╗çt ─æiß╗âm danh QR).
++2. X├íc nhß║¡n tr├¬n thiß║┐t bß╗ï B: nh├ún trß║íng th├íi hiß╗ân thß╗ï **`Trß╗▒c tiß║┐p`**, marker **Tr╞░ß╗ƒng ─æo├án** (m├áu hß╗ò ph├ích + icon cß╗¥ + nh├ún `"Tr╞░ß╗ƒng ─æo├án"`) xuß║Ñt hiß╗çn ngay lß║¡p tß╗⌐c.
++3. Nhß║Ñn v├áo marker Tr╞░ß╗ƒng ─æo├án ─æß╗â mß╗ƒ **MemberLocationSheet** (t├¬n, vai tr├▓, thß╗¥i gian cß║¡p nhß║¡t, ─æß╗Ö ch├¡nh x├íc ΓÇö kh├┤ng lß╗Ö email/S─ÉT).
++4. Demo n├║t **T├¼m tr╞░ß╗ƒng ─æo├án**, **Vß╗ü vß╗ï tr├¡ hiß╗çn tß║íi**, **Hiß╗ân thß╗ï to├án bß╗Ö vß╗ï tr├¡ hß╗úp lß╗ç** v├á chß╗ë r├╡ camera **kh├┤ng tß╗▒ recenter** khi c├│ sß╗▒ kiß╗çn mß╗¢i.
++
++## Ph├║t 3:15 ΓÇô 4:15 | Tß║»t chia sß║╗, Thu hß╗ôi tß╗⌐c th├¼ & Bß║úo vß╗ç quyß╗ün ri├¬ng t╞░
++1. Tr├¬n thiß║┐t bß╗ï A, tß║»t c├┤ng tß║»c chia sß║╗.
++2. Quan s├ít tr├¬n thiß║┐t bß╗ï B: marker Tr╞░ß╗ƒng ─æo├án biß║┐n mß║Ñt ngay qua sß╗▒ kiß╗çn `location.revoked` (kh├┤ng chß╗⌐a tß╗ìa ─æß╗Ö), bottom sheet tß╗▒ ─æß╗Öng ─æ├│ng v├á n├║t **T├¼m tr╞░ß╗ƒng ─æo├án** chuyß╗ân sang trß║íng th├íi v├┤ hiß╗çu h├│a.
++3. Giß║úi th├¡ch c╞í chß║┐ `consent_version`, `state_revision` (chß╗æng request bß║¡t timeout ─æß║┐n muß╗Ön sau lß╗çnh tß║»t) v├á SQLite `pending_revoke` khi tß║»t l├║c mß║Ñt mß║íng.
++
++## Ph├║t 4:15 ΓÇô 5:15 | Mß║Ñt kß║┐t nß╗æi, REST Fallback & T├¡ch hß╗úp chung
++1. Tß║ím dß╗½ng `backend/websocket/server.php`: chß╗ë r├╡ tr├¬n ß╗⌐ng dß╗Ñng nh├ún rß╗¥i **`Trß╗▒c tiß║┐p`** ΓåÆ **`─Éang kß║┐t nß╗æi lß║íi`** / **`Cß║¡p nhß║¡t ─æß╗ïnh kß╗│`**, marker ch╞░a x├íc minh bß╗ï ß║⌐n v├á chß╗ë hiß╗ân thß╗ï lß║íi sau khi REST polling x├íc minh snapshot.
++2. Khß╗ƒi ─æß╗Öng lß║íi `server.php`: ß╗⌐ng dß╗Ñng tß╗▒ reconnect, ─æß╗ông bß╗Ö snapshot hß║¡u-join v├á quay lß║íi **`Trß╗▒c tiß║┐p`**.
++3. Chuyß╗ân sang tab **Tin nhß║»n** v├á **Lß╗ïch tr├¼nh**: chß╗⌐ng minh chat nh├│m cß╗ºa Thi├¬n v├á lß╗ïch tr├¼nh offline cß╗ºa Viß╗çt hoß║ít ─æß╗Öng b├¼nh th╞░ß╗¥ng.
++
++## Ph├║t 5:15 ΓÇô 6:00 | Tß╗òng kß║┐t & N├¬u r├╡ giß╗¢i hß║ín
++- T├│m tß║»t ─æiß╗âm mß║ính: kiß║┐n tr├║c chuß║⌐n, bß║úo mß║¡t theo ─æo├án, ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu chß╗æng k├⌐o d├ái TTL, 224 test tß╗▒ ─æß╗Öng PASS.
++- N├¬u trung thß╗▒c giß╗¢i hß║ín: chß╗ë hß╗ù trß╗ú foreground (kh├┤ng GPS chß║íy nß╗ün), v├á ─æiß╗âm gß╗ìi `revokeSharingInsideTransaction()` ─æang chß╗¥ t├¡ch hß╗úp v├áo API rß╗¥i ─æo├án cß╗ºa Thuß║¡n.
++
++## Ph╞░╞íng ├ín dß╗▒ ph├▓ng khi mß║íng ph├▓ng bß║úo vß╗ç gß║╖p sß╗▒ cß╗æ
++- Ph├ít Wi-Fi hotspot cß╗Ñc bß╗Ö tß╗½ laptop chß║íy sß║╡n PHP API (`0.0.0.0:8080`) + WebSocket (`0.0.0.0:8081`) + MySQL 8.0.
++- Nß║┐u kh├┤ng thß╗â kß║┐t nß╗æi 2 ─æiß╗çn thoß║íi thß║¡t, chß║íy trß╗▒c tiß║┐p bß╗Ö test t├¡ch hß╗úp end-to-end thß║¡t `backend/tests/gps_websocket_integration_test.php` (20 mß║½u ─æo ─æß╗Ö trß╗à thß╗▒c tß║┐) v├á `flutter test` tr╞░ß╗¢c hß╗Öi ─æß╗ông (tuyß╗çt ─æß╗æi kh├┤ng d├╣ng dß╗» liß╗çu giß║ú giß║ú vß╗¥ l├á realtime thß║¡t).
+diff --git a/docs/GPS_FINAL_ACCEPTANCE.md b/docs/GPS_FINAL_ACCEPTANCE.md
+new file mode 100644
+index 0000000..8014d3a
+--- /dev/null
++++ b/docs/GPS_FINAL_ACCEPTANCE.md
+@@ -0,0 +1,73 @@
++# T├ÇI LIß╗åU NGHIß╗åM THU CUß╗ÉI C├ÖNG ΓÇö PH├éN Hß╗å Bß║óN ─Éß╗Æ GPS & CHIA Sß║║ Vß╗è TR├ì
++
++**─Éß╗ô ├ín:** ß╗¿ng dß╗Ñng quß║ún l├╜ v├á hß╗ù trß╗ú ─æo├án du lß╗ïch ΓÇö M├┤n CMP177 (HUTECH)  
++**Th├ánh vi├¬n phß╗Ñ tr├ích:** Thiß╗çn  
++**C├┤ng nghß╗ç sß╗¡ dß╗Ñng:** Flutter/Dart (`flutter_map`, `latlong2`, `geolocator`), PHP REST API, MySQL 8.0, SQLite, PHP WebSocket (t├íi sß╗¡ dß╗Ñng hß╗ç thß╗æng chung cß╗ºa Thi├¬n, **KH├öNG sß╗¡ dß╗Ñng Firebase**).
++
++---
++
++## 1. Mß╗Ñc ti├¬u chß╗⌐c n─âng & 2. Phß║ím vi phß╗Ñ tr├ích cß╗ºa Thiß╗çn
++- Hiß╗ân thß╗ï bß║ún ─æß╗ô OpenStreetMap (k├⌐o, ph├│ng to/thu nhß╗Å, tu├ón thß╗º tile policy & attribution).
++- ─Éß╗ïnh vß╗ï GPS c├í nh├ón tr├¬n thiß║┐t bß╗ï (chß╗ë chß║íy ß╗ƒ foreground khi mß╗ƒ ß╗⌐ng dß╗Ñng).
++- Bß║¡t/tß║»t chia sß║╗ vß╗ï tr├¡ tß╗▒ nguyß╗çn theo ─æo├án vß╗¢i hß╗Öp thoß║íi ─æß╗ông ├╜ r├╡ r├áng.
++- Hiß╗ân thß╗ï vß╗ï tr├¡ tr╞░ß╗ƒng ─æo├án, h╞░ß╗¢ng dß║½n vi├¬n v├á th├ánh vi├¬n c├╣ng ─æo├án ─æß╗ông ├╜ chia sß║╗.
++- Cß║¡p nhß║¡t vß╗ï tr├¡ thß╗¥i gian thß╗▒c qua WebSocket v├á tß╗▒ ─æß╗Öng chuyß╗ân sang REST polling khi mß║Ñt kß║┐t nß╗æi.
++
++## 3. Kiß║┐n tr├║c hß╗ç thß╗æng & 4. S╞í ─æß╗ô luß╗ông dß╗» liß╗çu
++```text
++Flutter App (UnifiedShell -> PersonalMapScreen)
++ Γö£ΓöÇΓöÇ PersonalMapController       -> GPS c├í nh├ón cß╗Ñc bß╗Ö (geolocator)
++ Γö£ΓöÇΓöÇ LocationSharingController   -> PUT /locations/sharing.php & PUT /locations/me.php (Bearer Token)
++ Γöé    ΓööΓöÇΓöÇ SqlitePendingRevokeStore (chß╗ë l╞░u pending_revoke theo user_id + group_id)
++ ΓööΓöÇΓöÇ GroupLocationsController    -> GET /locations/index.php + Shared ChatWebSocketClient
++      Γöé
++      Γû╝
++PHP Backend (backend/api/locations/* + backend/websocket/server.php)
++ Γö£ΓöÇΓöÇ LocationRepository (Transaction + SELECT FOR UPDATE + lock order thß╗æng nhß║Ñt)
++ Γö£ΓöÇΓöÇ LocationRateLimiter (File lock 30 req/ph├║t/ng╞░ß╗¥i/─æo├án, trß║ú 429 + Retry-After)
++ ΓööΓöÇΓöÇ wsPollLocations() (250ms) -> re-verify DB live -> wsBroadcastToGroup() (re-verify tß╗½ng ng╞░ß╗¥i nhß║¡n)
++      Γöé
++      Γû╝
++MySQL 8.0 (location_shares [consent_version + state_revision], group_locations, location_ws_outbox)
++```
++
++## 5. Cß║Ñu tr├║c th╞░ mß╗Ñc
++- **Flutter:** `lib/features/map/{models,services,controllers,widgets,screens}/`, t├¡ch hß╗úp trong `lib/app/unified_shell.dart`.
++- **Backend:** `backend/api/locations/{sharing,me,index}.php`, `backend/core/Location*.php`, `backend/websocket/server.php`, `backend/database/migrations/004ΓÇô007`.
++- **Tests:** `test/map/` (5 bß╗Ö test Flutter), `backend/tests/gps_{database,api_integration,websocket_integration}_test.php`.
++
++## 6. Database GPS
++- `location_shares (group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc)` ΓÇö PK `(group_id, user_id)`, mß║╖c ─æß╗ïnh `is_enabled = 0`.
++- `group_locations (group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc)` ΓÇö PK `(group_id, user_id)`, 5 `CHECK` constraints, ─æß╗Ö ph├ón giß║úi `DATETIME(3)`, chß╗ë l╞░u vß╗ï tr├¡ mß╗¢i nhß║Ñt.
++- `location_ws_outbox (group_id, user_id, event_type, consent_version, event_seq, updated_at_utc)` ΓÇö PK `(group_id, user_id)`, kh├┤ng l╞░u tß╗ìa ─æß╗Ö, kh├┤ng t├¡ch l┼⌐y lß╗ïch sß╗¡ GPS.
++- Migrations: `004`, `005`, `006`, `007` ─æß╗üu c├│ file rollback t╞░╞íng ß╗⌐ng v├á kiß╗âm thß╗¡ tr├¬n DB c├┤ lß║¡p.
++
++## 7. REST API & 8. WebSocket Events
++- `GET /locations/sharing.php?group_id={id}` ΓÇö Trß║ú `{ group_id, is_enabled, consent_version, state_revision, consent_updated_at_utc }`.
++- `PUT /locations/sharing.php?group_id={id}` ΓÇö Body `{ is_enabled, expected_state_revision? }`. Trß║ú `409 SHARING_STATE_CONFLICT` nß║┐u request bß║¡t mang revision c┼⌐.
++- `PUT /locations/me.php?group_id={id}` ΓÇö Body `{ latitude, longitude, accuracy_m, captured_at_utc, consent_version }`. Trß║ú `updated` hoß║╖c `ignored_stale_or_duplicate`.
++- `GET /locations/index.php?group_id={id}` ΓÇö Trß║ú `{ group_id, server_time_utc, location_ttl_seconds, locations[] }` (c├│ `consent_version`, kh├┤ng PII).
++- WebSocket (server-only): `location.updated`, `location.revoked` (kh├┤ng tß╗ìa ─æß╗Ö), `location.snapshot_required`.
++
++## 9ΓÇô14. Quy tr├¼nh chia sß║╗, OCC, Snapshot/Buffer, TTL, REST Fallback & Quyß╗ün ri├¬ng t╞░
++- **Kiß╗âm so├ít thß╗⌐ tß╗▒ bß║¡t/tß║»t (FIX 08.1):** `location_shares.state_revision` t─âng tr├¬n mß╗ùi thao t├íc tß║»t/bß║¡t. Thao t├íc tß║»t lu├┤n ─æ╞░ß╗úc ╞░u ti├¬n quyß╗ün ri├¬ng t╞░; request bß║¡t bß╗ï timeout hoß║╖c tß╗½ thiß║┐t bß╗ï kh├íc d├╣ng `expected_state_revision` c┼⌐ bß╗ï server tß╗½ chß╗æi `409 SHARING_STATE_CONFLICT`.
++- **Snapshot & Buffer (FIX 07.1ΓÇô07.2, 08.4):** Chß╗ë snapshot y├¬u cß║ºu *sau* `joined_group` mß╗¢i ─æ╞░ß╗úc x├íc nhß║¡n trß║íng th├íi `"Trß╗▒c tiß║┐p"`; buffer tr├án (max 100) hß╗ºy chu kß╗│ hiß╗çn tß║íi, x├│a marker ch╞░a x├íc minh v├á ─æß╗ông bß╗Ö lß║íi c├│ backoff; snapshot lß╗ùi tß╗▒ retry chu kß╗│ post-join ─æß╗â kh├┤i phß╗Ñc Live.
++- **TTL (FIX 07.3):** 180 gi├óy, kiß╗âm tra cß║ú `captured_at_utc` v├á `received_at_utc`, neo `server_time_utc` v├áo `Stopwatch` ─æ╞ín ─æiß╗çu (kh├┤ng chß║íy l├╣i, kh├┤ng bß╗ï k├⌐o d├ái khi chß╗ënh ─æß╗ông hß╗ô m├íy).
++- **REST Fallback & Retry-After (FIX 07.4, 08.3):** Mß║Ñt WebSocket lß║¡p tß╗⌐c x├│a marker ch╞░a x├íc minh v├á chuyß╗ân sang REST polling (10s); mß╗ìi ─æ╞░ß╗¥ng gß╗ìi ─æß╗üu t├┤n trß╗ìng `Retry-After` khi gß║╖p HTTP 429.
++- **Quyß╗ün ri├¬ng t╞░ (FIX 08.5ΓÇô08.6):** Hß╗Öp thoß║íi ─æß╗ông ├╜ r├áng buß╗Öc chß║╖t `(userId, groupId, generation)`; `MemberLocationSheet` r├áng buß╗Öc `(groupId, userId)` v├á tß╗▒ ─æ├│ng khi thu hß╗ôi/─æß╗òi ─æo├án/hß║┐t TTL; kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ v├áo SQLite.
++
++## 15ΓÇô18. T├¡ch hß╗úp vß╗¢i 4 th├ánh vi├¬n c├▓n lß║íi
++- **T├óm (Auth/Tour):** T├íi sß╗¡ dß╗Ñng `AuthSessionProvider`, `AuthMiddleware`, `user_tokens`, luß╗ông logout gß╗ìi `revokeBeforeLogout()`.
++- **Thuß║¡n (─Éo├án/QR):** T├íi sß╗¡ dß╗Ñng `group_id`/`role`, t├ích biß╗çt ho├án to├án GPS ─æiß╗âm danh QR; h├ám `LocationRepository::revokeSharingInsideTransaction()` ─æ├ú sß║╡n s├áng (`PENDING INTEGRATION` chß╗¥ API rß╗¥i ─æo├án cß╗ºa Thuß║¡n).
++- **Thi├¬n (Chat/WS):** T├íi sß╗¡ dß╗Ñng `server.php` v├á `ChatWebSocketClient`; chat nh├│m & th├┤ng b├ío hoß║ít ─æß╗Öng song song kh├┤ng ß║únh h╞░ß╗ƒng.
++- **Viß╗çt (UI/Lß╗ïch tr├¼nh):** T├íi sß╗¡ dß╗Ñng `previewTheme` v├á 5 tab `UnifiedShell`; kh├┤ng ─æß╗Ñng SQLite lß╗ïch tr├¼nh.
++
++## 19ΓÇô20. H╞░ß╗¢ng dß║½n cß║Ñu h├¼nh, chß║íy & kiß╗âm thß╗¡
++- PHP API: `php -S 0.0.0.0:8080 -t backend/api`
++- WebSocket: `php backend/websocket/server.php`
++- Flutter test: `flutter analyze --no-pub` v├á `flutter test --no-pub`
++- Build APK Debug: `cd android; .\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart`
++
++## 21ΓÇô23. Kß║┐t quß║ú nghiß╗çm thu, Giß╗¢i hß║ín & Viß╗çc cß║ºn phß╗æi hß╗úp
++- **Trß║íng th├íi ─æß╗ü xuß║Ñt:** **`CONDITIONAL ACCEPTANCE`**.
++- **Giß╗¢i hß║ín & Blocker:** (1) Ch╞░a kiß╗âm thß╗¡ tay E2E tr├¬n 2 thiß║┐t bß╗ï Android thß║¡t (`adb devices` = 0 thiß║┐t bß╗ï); (2) T├¡ch hß╗úp rß╗¥i/x├│a ─æo├án vß╗¢i module Thuß║¡n ß╗ƒ trß║íng th├íi `PENDING INTEGRATION` chß╗¥ Thuß║¡n hß╗úp nhß║Ñt API quß║ún l├╜ ─æo├án.
+diff --git a/lib/features/map/controllers/group_locations_controller.dart b/lib/features/map/controllers/group_locations_controller.dart
+index 02be168..73bfb5c 100644
+--- a/lib/features/map/controllers/group_locations_controller.dart
++++ b/lib/features/map/controllers/group_locations_controller.dart
+@@ -468,6 +468,25 @@ class GroupLocationsController extends ChangeNotifier {
+     int? forWsConnGen,
+   }) {
+     if (_disposed) return Future<void>.value();
++
++    // FIX 08.3: Kiß╗âm so├ít Retry-After tß║¡p trung tr├¬n Mß╗îI ─æ╞░ß╗¥ng gß╗ìi
++    // (refresh, startPolling, onAppResumed, joined_group, reconnect, overflow resync).
++    if (isRateLimitedCooldownActive) {
++      final remainingMs = (_rateLimitedUntilMonotonicMs! - _monotonicMs())
++          .clamp(1, 300000);
++      final waitDelay = Duration(milliseconds: remainingMs);
++      if (forJoinSyncCycleId != null && _wsJoinedCurrentGroup) {
++        _scheduleOverflowResync(
++          delay: waitDelay,
++          generation: _generation,
++          wsConnGen: forWsConnGen ?? _wsConnectionGeneration,
++        );
++      } else if (_isActive) {
++        _scheduleNextPoll(delay: waitDelay, generation: _generation);
++      }
++      return Future<void>.value();
++    }
++
+     if (forJoinSyncCycleId == null && _inFlightFetch != null) {
+       return _inFlightFetch!;
+     }
+@@ -536,7 +555,8 @@ class GroupLocationsController extends ChangeNotifier {
+     required int? forWsConnGen,
+   }) async {
+     Duration? nextDelay;
+-    var triggerOverflowResync = false;
++    var triggerPostJoinRetry = false;
++    Duration? postJoinRetryDelay;
+     try {
+       final snapshot = await _api.getGroupLocations(groupId: groupId);
+       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
+@@ -562,15 +582,23 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorCode = 'GROUP_MISMATCH';
+         _errorMessage = 'Phß║ún hß╗ôi vß╗ï tr├¡ kh├┤ng khß╗¢p ─æo├án ─æang xem.';
+         _locations = const <GroupMemberLocation>[];
+-        _realtimeMode = GroupRealtimeMode.error;
+-        _setPhase(GroupLocationsPhase.error);
+-        nextDelay = _nextBackoffDelay();
++        if (forJoinSyncCycleId != null && _canRetryPostJoinSync()) {
++          _syncRetryCount++;
++          _realtimeMode = GroupRealtimeMode.synchronizing;
++          _setPhase(GroupLocationsPhase.error);
++          triggerPostJoinRetry = true;
++          postJoinRetryDelay = _nextBackoffDelay();
++        } else {
++          _isSynchronizingSnapshot = false;
++          _activeJoinSyncCycleId = null;
++          _realtimeMode = GroupRealtimeMode.error;
++          _setPhase(GroupLocationsPhase.error);
++          nextDelay = _nextBackoffDelay();
++        }
+         return;
+       }
+ 
+       // FIX 07.2: Nß║┐u buffer bß╗ï tr├án trong l├║c ─æang ─æß╗ông bß╗Ö -> chu kß╗│ hiß╗çn tß║íi kh├┤ng c├▓n ─æ├íng tin cß║¡y.
+-      // Tuyß╗çt ─æß╗æi KH├öNG ├íp dß╗Ñng snapshot c┼⌐ (tr├ính hiß╗ân thß╗ï tß║ím marker ─æ├ú bß╗ï thu hß╗ôi),
+-      // x├│a dß╗» liß╗çu tß╗½ xa kh├┤ng x├íc minh ─æ╞░ß╗úc v├á mß╗ƒ chu kß╗│ ─æß╗ông bß╗Ö mß╗¢i c├│ giß╗¢i hß║ín retry!
+       if (forJoinSyncCycleId != null && _syncBufferOverflow) {
+         _syncBuffer.clear();
+         _syncBufferOverflow = false;
+@@ -578,10 +606,11 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorCode = 'SYNC_BUFFER_OVERFLOW';
+         _errorMessage = '─Éang ─æß╗ông bß╗Ö lß║íi vß╗ï tr├¡ ─æo├án...';
+         _syncRetryCount++;
+-        if (_syncRetryCount <= maxSyncRetries) {
++        if (_syncRetryCount <= maxSyncRetries && _canRetryPostJoinSync()) {
+           _realtimeMode = GroupRealtimeMode.synchronizing;
+           _notifySafe();
+-          triggerOverflowResync = true;
++          triggerPostJoinRetry = true;
++          postJoinRetryDelay = _nextBackoffDelay();
+         } else {
+           _isSynchronizingSnapshot = false;
+           _activeJoinSyncCycleId = null;
+@@ -603,10 +632,18 @@ class GroupLocationsController extends ChangeNotifier {
+         _syncBuffer.clear();
+         _isSynchronizingSnapshot = false;
+         _syncRetryCount = 0;
++        var snapshotRequiredInBuffer = false;
+         for (final evt in buffered) {
+-          _applyRealtimeEventDirect(evt);
++          if (evt is LocationSnapshotRequiredEvent) {
++            snapshotRequiredInBuffer = true;
++          } else {
++            _applyRealtimeEventDirect(evt);
++          }
+         }
+-        if (_wsJoinedCurrentGroup &&
++        if (snapshotRequiredInBuffer && _canRetryPostJoinSync()) {
++          triggerPostJoinRetry = true;
++          postJoinRetryDelay = Duration.zero;
++        } else if (_wsJoinedCurrentGroup &&
+             _realtime?.currentState == WsConnectionState.connected) {
+           _realtimeMode = GroupRealtimeMode.realtime;
+           _notifySafe();
+@@ -623,32 +660,71 @@ class GroupLocationsController extends ChangeNotifier {
+           reqSeq != _fetchRequestSeq) {
+         return;
+       }
+-      _isSynchronizingSnapshot = false;
+       _syncBuffer.clear();
+       _syncBufferOverflow = false;
+-      nextDelay = _handleApiError(e);
++      final retryDelay = _handleApiError(e);
++      // FIX 08.4: Nß║┐u snapshot sau join thß║Ñt bß║íi (500, timeout, 429...) nh╞░ng WS vß║½n ─æang join,
++      // thß╗¡ lß║íi bß║▒ng chu kß╗│ post-join mß╗¢i c├│ giß╗¢i hß║ín retry ─æß╗â kh├┤i phß╗Ñc Live thay v├¼ kß║╣t ß╗ƒ polling!
++      final isAuthOrForbidden =
++          e.kind == LocationApiErrorKind.unauthorized ||
++          e.kind == LocationApiErrorKind.forbidden;
++      if (!isAuthOrForbidden &&
++          forJoinSyncCycleId != null &&
++          _canRetryPostJoinSync() &&
++          _syncRetryCount < maxSyncRetries) {
++        _syncRetryCount++;
++        _locations = const <GroupMemberLocation>[];
++        _realtimeMode = GroupRealtimeMode.synchronizing;
++        _notifySafe();
++        triggerPostJoinRetry = true;
++        postJoinRetryDelay = retryDelay ?? _nextBackoffDelay();
++      } else {
++        _isSynchronizingSnapshot = false;
++        _activeJoinSyncCycleId = null;
++        if (!isAuthOrForbidden &&
++            forJoinSyncCycleId != null &&
++            _realtimeMode == GroupRealtimeMode.synchronizing) {
++          _realtimeMode = GroupRealtimeMode.pollingFallback;
++          _notifySafe();
++        }
++        nextDelay = retryDelay;
++      }
+     } catch (_) {
+       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId) ||
+           reqSeq != _fetchRequestSeq) {
+         return;
+       }
+-      _isSynchronizingSnapshot = false;
+       _syncBuffer.clear();
+       _syncBufferOverflow = false;
+       _errorCode = 'UNEXPECTED_ERROR';
+       _errorMessage = 'Kh├┤ng thß╗â tß║úi danh s├ích vß╗ï tr├¡ ─æo├án.';
+-      expireLocations();
+-      _realtimeMode = GroupRealtimeMode.error;
+-      _setPhase(GroupLocationsPhase.error);
+-      nextDelay = _nextBackoffDelay();
++      if (forJoinSyncCycleId != null &&
++          _canRetryPostJoinSync() &&
++          _syncRetryCount < maxSyncRetries) {
++        _syncRetryCount++;
++        _locations = const <GroupMemberLocation>[];
++        _realtimeMode = GroupRealtimeMode.synchronizing;
++        _setPhase(GroupLocationsPhase.error);
++        triggerPostJoinRetry = true;
++        postJoinRetryDelay = _nextBackoffDelay();
++      } else {
++        _isSynchronizingSnapshot = false;
++        _activeJoinSyncCycleId = null;
++        expireLocations();
++        _realtimeMode = forJoinSyncCycleId != null
++            ? GroupRealtimeMode.pollingFallback
++            : GroupRealtimeMode.error;
++        _setPhase(GroupLocationsPhase.error);
++        nextDelay = _nextBackoffDelay();
++      }
+     } finally {
+       if (!_disposed && gen == _generation && reqSeq == _fetchRequestSeq) {
+         _isRefreshing = false;
+         _inFlightFetch = null;
+         _inFlightSyncCycleId = null;
+         _notifySafe();
+-        if (triggerOverflowResync && _isActive && _wsJoinedCurrentGroup) {
+-          final delay = _nextBackoffDelay();
++        if (triggerPostJoinRetry && _isActive && _wsJoinedCurrentGroup) {
++          final delay = postJoinRetryDelay ?? _nextBackoffDelay();
+           _scheduleOverflowResync(
+             delay: delay,
+             generation: gen,
+@@ -661,6 +737,11 @@ class GroupLocationsController extends ChangeNotifier {
+     }
+   }
+ 
++  bool _canRetryPostJoinSync() =>
++      _isActive &&
++      _wsJoinedCurrentGroup &&
++      _realtime?.currentState == WsConnectionState.connected;
++
+   void _scheduleOverflowResync({
+     required Duration delay,
+     required int generation,
+@@ -1134,6 +1215,7 @@ class GroupLocationsController extends ChangeNotifier {
+       case LocationApiErrorKind.validation:
+       case LocationApiErrorKind.sharingDisabled:
+       case LocationApiErrorKind.consentVersionMismatch:
++      case LocationApiErrorKind.sharingStateConflict:
+       case LocationApiErrorKind.server:
+         _errorMessage = e.message;
+         expireLocations();
+diff --git a/lib/features/map/controllers/location_sharing_controller.dart b/lib/features/map/controllers/location_sharing_controller.dart
+index b4e5383..fdd9e0c 100644
+--- a/lib/features/map/controllers/location_sharing_controller.dart
++++ b/lib/features/map/controllers/location_sharing_controller.dart
+@@ -96,6 +96,9 @@ class LocationSharingController extends ChangeNotifier {
+   static String _targetKey(int userId, int groupId) => '$userId:$groupId';
+ 
+   int? get groupId => _groupId;
++  int? get currentUserId => _auth.currentSession?.userId;
++  int get contextGeneration => _generation;
++  bool get isPausedInBackground => _isPausedInBackground;
+   LocationSharingPhase get phase => _phase;
+   LocationSharingState? get serverState => _serverState;
+   int get consentVersion => _serverState?.consentVersion ?? 0;
+@@ -305,8 +308,13 @@ class LocationSharingController extends ChangeNotifier {
+     if (_isLoggingOut) return;
+     final targetKey = _targetKey(session.userId, gid);
+     _possiblyEnabledTargets.add(targetKey);
++    final expectedRev = _serverState?.stateRevision;
+     try {
+-      final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
++      final state = await _api.setSharingEnabled(
++        groupId: gid,
++        isEnabled: true,
++        expectedStateRevision: expectedRev,
++      );
+       if (!state.isEnabled) {
+         _possiblyEnabledTargets.remove(targetKey);
+       }
+@@ -390,8 +398,10 @@ class LocationSharingController extends ChangeNotifier {
+       )) {
+         return;
+       }
+-      if (e.kind == LocationApiErrorKind.timeout) {
+-        // Nß║┐u request bß║¡t bß╗ï timeout nh╞░ng m├íy chß╗º c├│ thß╗â ─æ├ú thß╗▒c thi, ─æß╗ông bß╗Ö lß║íi trß║íng th├íi thß║¡t.
++      if (e.kind == LocationApiErrorKind.timeout ||
++          e.kind == LocationApiErrorKind.sharingStateConflict) {
++        // Nß║┐u request bß║¡t bß╗ï timeout hoß║╖c xung ─æß╗Öt revision (v├¡ dß╗Ñ ─æ├ú tß║»t ß╗ƒ thiß║┐t bß╗ï kh├íc),
++        // ─æß╗ông bß╗Ö lß║íi trß║íng th├íi thß║¡t tß╗½ m├íy chß╗º thay v├¼ tß╗▒ bß║¡t chia sß║╗.
+         await _syncFromServer(
+           userId: session.userId,
+           groupId: gid,
+@@ -1161,6 +1171,7 @@ class LocationSharingController extends ChangeNotifier {
+         _statusDetail = error.message;
+         _setState(LocationSharingPhase.disabled);
+       case LocationApiErrorKind.consentVersionMismatch:
++      case LocationApiErrorKind.sharingStateConflict:
+       case LocationApiErrorKind.validation:
+       case LocationApiErrorKind.rateLimited:
+       case LocationApiErrorKind.server:
+diff --git a/lib/features/map/models/location_sharing_models.dart b/lib/features/map/models/location_sharing_models.dart
+index 1959db2..df6ff58 100644
+--- a/lib/features/map/models/location_sharing_models.dart
++++ b/lib/features/map/models/location_sharing_models.dart
+@@ -5,17 +5,20 @@ class LocationSharingState {
+     required this.isEnabled,
+     required this.consentVersion,
+     required this.consentUpdatedAtUtc,
++    this.stateRevision = 0,
+   });
+ 
+   final int groupId;
+   final bool isEnabled;
+   final int consentVersion;
++  final int stateRevision;
+   final DateTime? consentUpdatedAtUtc;
+ 
+   factory LocationSharingState.fromJson(Map<String, dynamic> json) {
+     final rawGroupId = json['group_id'];
+     final rawEnabled = json['is_enabled'];
+     final rawVersion = json['consent_version'];
++    final rawRevision = json['state_revision'];
+     final rawUpdated = json['consent_updated_at_utc'];
+ 
+     if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
+@@ -23,8 +26,10 @@ class LocationSharingState {
+     }
+     final groupId = rawGroupId.toInt();
+     final consentVersion = rawVersion.toInt();
++    final stateRevision = rawRevision is num ? rawRevision.toInt() : 0;
+     if (groupId < 1 ||
+         consentVersion < 0 ||
++        stateRevision < 0 ||
+         (rawEnabled && consentVersion < 1)) {
+       throw const FormatException(
+         'group_id hoß║╖c consent_version trong phß║ún hß╗ôi kh├┤ng hß╗úp lß╗ç.',
+@@ -45,6 +50,7 @@ class LocationSharingState {
+       groupId: groupId,
+       isEnabled: rawEnabled,
+       consentVersion: consentVersion,
++      stateRevision: stateRevision,
+       consentUpdatedAtUtc: parsedUpdated,
+     );
+   }
+@@ -198,6 +204,7 @@ enum LocationApiErrorKind {
+   forbidden,
+   sharingDisabled,
+   consentVersionMismatch,
++  sharingStateConflict,
+   validation,
+   rateLimited,
+   server,
+diff --git a/lib/features/map/services/location_api_service.dart b/lib/features/map/services/location_api_service.dart
+index 28de8af..5bc093f 100644
+--- a/lib/features/map/services/location_api_service.dart
++++ b/lib/features/map/services/location_api_service.dart
+@@ -16,6 +16,7 @@ abstract class LocationApiService {
+   Future<LocationSharingState> setSharingEnabled({
+     required int groupId,
+     required bool isEnabled,
++    int? expectedStateRevision,
+     String? overrideAccessToken,
+     Duration? timeout,
+   });
+@@ -62,6 +63,7 @@ class HttpLocationApiService implements LocationApiService {
+   Future<LocationSharingState> setSharingEnabled({
+     required int groupId,
+     required bool isEnabled,
++    int? expectedStateRevision,
+     String? overrideAccessToken,
+     Duration? timeout,
+   }) async {
+@@ -69,7 +71,10 @@ class HttpLocationApiService implements LocationApiService {
+       method: 'PUT',
+       path: '/locations/sharing.php',
+       queryParameters: {'group_id': groupId.toString()},
+-      body: <String, dynamic>{'is_enabled': isEnabled},
++      body: <String, dynamic>{
++        'is_enabled': isEnabled,
++        'expected_state_revision': ?expectedStateRevision,
++      },
+       overrideAccessToken: overrideAccessToken,
+       timeoutOverride: timeout,
+     );
+@@ -265,6 +270,8 @@ class HttpLocationApiService implements LocationApiService {
+     } else if (response.statusCode == 409 &&
+         code == 'CONSENT_VERSION_MISMATCH') {
+       kind = LocationApiErrorKind.consentVersionMismatch;
++    } else if (response.statusCode == 409 && code == 'SHARING_STATE_CONFLICT') {
++      kind = LocationApiErrorKind.sharingStateConflict;
+     } else if (response.statusCode == 429 || code == 'RATE_LIMIT_EXCEEDED') {
+       kind = LocationApiErrorKind.rateLimited;
+     } else if (response.statusCode == 400 || response.statusCode == 422) {
+diff --git a/lib/features/map/widgets/location_sharing_panel.dart b/lib/features/map/widgets/location_sharing_panel.dart
+index 30e6fb1..67cf840 100644
+--- a/lib/features/map/widgets/location_sharing_panel.dart
++++ b/lib/features/map/widgets/location_sharing_panel.dart
+@@ -34,6 +34,11 @@ class _LocationSharingPanelState extends State<LocationSharingPanel> {
+     if (widget.requireConsentDialog) {
+       if (_isDialogOpen) return;
+       _isDialogOpen = true;
++      // FIX 08.5: Chß╗Ñp ngß╗» cß║únh (controller, userId, groupId, generation) tr╞░ß╗¢c khi mß╗ƒ dialog.
++      final capturedController = widget.controller;
++      final capturedUserId = capturedController.currentUserId;
++      final capturedGroupId = capturedController.groupId;
++      final capturedGeneration = capturedController.contextGeneration;
+       bool? confirmed;
+       try {
+         final targetGroup =
+@@ -68,7 +73,33 @@ class _LocationSharingPanelState extends State<LocationSharingPanel> {
+       } finally {
+         _isDialogOpen = false;
+       }
+-      if (confirmed != true || !mounted) return;
++      if (confirmed != true || !mounted || !context.mounted) return;
++
++      // X├íc minh lß║íi to├án bß╗Ö ngß╗» cß║únh tr╞░ß╗¢c khi bß║¡t chia sß║╗: nß║┐u ─æß╗òi t├ái khoß║ún, ─æß╗òi ─æo├án,
++      // xuß╗æng nß╗ün, ─æ─âng xuß║Ñt hoß║╖c phi├¬n thay ─æß╗òi -> hß╗ºy v├á y├¬u cß║ºu x├íc nhß║¡n lß║íi.
++      final sameContext =
++          widget.controller == capturedController &&
++          capturedUserId != null &&
++          capturedGroupId != null &&
++          capturedController.currentUserId == capturedUserId &&
++          capturedController.groupId == capturedGroupId &&
++          capturedController.contextGeneration == capturedGeneration &&
++          !capturedController.isPausedInBackground &&
++          capturedController.phase != LocationSharingPhase.sessionExpired &&
++          capturedController.phase != LocationSharingPhase.noActiveGroup &&
++          capturedController.phase != LocationSharingPhase.pendingServerDisable;
++      if (!sameContext) {
++        ScaffoldMessenger.of(context)
++          ..hideCurrentSnackBar()
++          ..showSnackBar(
++            const SnackBar(
++              content: Text(
++                'Ngß╗» cß║únh t├ái khoß║ún hoß║╖c ─æo├án ─æ├ú thay ─æß╗òi. Vui l├▓ng x├íc nhß║¡n lß║íi tr╞░ß╗¢c khi bß║¡t chia sß║╗.',
++              ),
++            ),
++          );
++        return;
++      }
+     }
+ 
+     await widget.controller.enableSharing();
+diff --git a/lib/features/map/widgets/member_location_sheet.dart b/lib/features/map/widgets/member_location_sheet.dart
+index d996d09..a91bca4 100644
+--- a/lib/features/map/widgets/member_location_sheet.dart
++++ b/lib/features/map/widgets/member_location_sheet.dart
+@@ -48,8 +48,13 @@ class _MemberLocationSheetState extends State<MemberLocationSheet> {
+       listenable: widget.controller,
+       builder: (context, _) {
+         final member = widget.controller.findByUserId(widget.userId);
++        // FIX 08.6: R├áng buß╗Öc bottom sheet theo cß║ú groupId lß║½n userId (kh├┤ng giß╗» dß╗» liß╗çu ─æo├án c┼⌐).
++        final sameGroup =
++            widget.controller.groupId == widget.initialMember.groupId &&
++            member?.groupId == widget.initialMember.groupId;
+         final isStillValid =
+             member != null &&
++            sameGroup &&
+             member.isFreshAt(
+               widget.controller.estimatedServerNowUtc,
+               ttlSeconds: widget.controller.locationTtlSeconds,
+diff --git a/test/map/group_map_test.dart b/test/map/group_map_test.dart
+index 9751f22..003b661 100644
+--- a/test/map/group_map_test.dart
++++ b/test/map/group_map_test.dart
+@@ -97,6 +97,7 @@ class _FakeGroupLocationApi implements LocationApiService {
+   Future<LocationSharingState> setSharingEnabled({
+     required int groupId,
+     required bool isEnabled,
++    int? expectedStateRevision,
+     String? overrideAccessToken,
+     Duration? timeout,
+   }) async => LocationSharingState(
+diff --git a/test/map/group_realtime_hardening_test.dart b/test/map/group_realtime_hardening_test.dart
+index 5a48c78..04bfb59 100644
+--- a/test/map/group_realtime_hardening_test.dart
++++ b/test/map/group_realtime_hardening_test.dart
+@@ -154,6 +154,7 @@ class _FakeApi implements LocationApiService {
+   Future<LocationSharingState> setSharingEnabled({
+     required int groupId,
+     required bool isEnabled,
++    int? expectedStateRevision,
+     String? overrideAccessToken,
+     Duration? timeout,
+   }) async => LocationSharingState(
+diff --git a/test/map/group_realtime_test.dart b/test/map/group_realtime_test.dart
+index 41b6433..60c8594 100644
+--- a/test/map/group_realtime_test.dart
++++ b/test/map/group_realtime_test.dart
+@@ -162,6 +162,7 @@ class _FakeApi implements LocationApiService {
+   Future<LocationSharingState> setSharingEnabled({
+     required int groupId,
+     required bool isEnabled,
++    int? expectedStateRevision,
+     String? overrideAccessToken,
+     Duration? timeout,
+   }) async => LocationSharingState(
+diff --git a/test/map/location_sharing_test.dart b/test/map/location_sharing_test.dart
+index 707eeb2..17d6adf 100644
+--- a/test/map/location_sharing_test.dart
++++ b/test/map/location_sharing_test.dart
+@@ -98,6 +98,7 @@ class _FakeLocationApiService implements LocationApiService {
+   Future<LocationSharingState> setSharingEnabled({
+     required int groupId,
+     required bool isEnabled,
++    int? expectedStateRevision,
+     String? overrideAccessToken,
+     Duration? timeout,
+   }) async {
+diff --git a/test/map/prompt_08_acceptance_test.dart b/test/map/prompt_08_acceptance_test.dart
+new file mode 100644
+index 0000000..27cf585
+--- /dev/null
++++ b/test/map/prompt_08_acceptance_test.dart
+@@ -0,0 +1,472 @@
++import 'dart:async';
++
++import 'package:android_project1/features/map/controllers/group_locations_controller.dart';
++import 'package:android_project1/features/map/controllers/location_sharing_controller.dart';
++import 'package:android_project1/features/map/models/group_member_location.dart';
++import 'package:android_project1/features/map/models/location_sharing_models.dart';
++import 'package:android_project1/features/map/models/personal_location.dart';
++import 'package:android_project1/features/map/services/location_api_service.dart';
++import 'package:android_project1/features/map/services/personal_gps_service.dart';
++import 'package:android_project1/features/map/widgets/location_sharing_panel.dart';
++import 'package:android_project1/features/map/widgets/member_location_sheet.dart';
++import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
++import 'package:android_project1/features/thien/models/auth_session.dart';
++import 'package:android_project1/features/thien/services/chat_websocket_client.dart';
++import 'package:android_project1/ui_preview/theme/preview_theme.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:material_ui/material_ui.dart';
++
++class _FakeGps implements PersonalGpsService {
++  _FakeGps(this.location);
++  final PersonalLocation location;
++
++  @override
++  Future<bool> isLocationServiceEnabled() async => true;
++
++  @override
++  Future<LocationResult> getCurrentLocation({
++    Duration timeout = const Duration(seconds: 15),
++  }) async => LocationResult.success(location);
++
++  @override
++  Stream<PersonalLocation> watchPosition({int distanceFilterMeters = 5}) =>
++      const Stream.empty();
++
++  @override
++  Future<bool> openLocationSettings() async => true;
++
++  @override
++  Future<bool> openAppSettings() async => true;
++}
++
++class _FakeWs implements ChatRealtimeTransport {
++  final _states = StreamController<WsConnectionState>.broadcast();
++  final _events = StreamController<WsIncomingEvent>.broadcast();
++  WsConnectionState _state = WsConnectionState.disconnected;
++
++  @override
++  Stream<WsConnectionState> get connectionStates => _states.stream;
++
++  @override
++  Stream<WsIncomingEvent> get events => _events.stream;
++
++  @override
++  WsConnectionState get currentState => _state;
++
++  @override
++  Future<void> connect({required String accessToken, int? groupId}) async {
++    _state = WsConnectionState.connecting;
++    if (!_states.isClosed) _states.add(_state);
++  }
++
++  @override
++  Future<void> joinGroup(int groupId) async {}
++
++  @override
++  Future<void> sendChatMessage({
++    required int groupId,
++    required String clientMsgId,
++    required String content,
++  }) async {}
++
++  @override
++  Future<void> disconnect() async {
++    _state = WsConnectionState.disconnected;
++    if (!_states.isClosed) _states.add(_state);
++  }
++
++  void simulateJoined(int groupId) {
++    _state = WsConnectionState.connected;
++    if (!_states.isClosed) _states.add(_state);
++    if (!_events.isClosed) {
++      _events.add(
++        WsIncomingEvent(
++          type: 'joined_group',
++          payload: {'type': 'joined_group', 'group_id': groupId},
++        ),
++      );
++    }
++  }
++
++  void simulateReconnecting() {
++    _state = WsConnectionState.reconnecting;
++    if (!_states.isClosed) _states.add(_state);
++  }
++
++  Future<void> close() async {
++    await _states.close();
++    await _events.close();
++  }
++}
++
++class _FakeApi implements LocationApiService {
++  Future<GroupLocationsSnapshot> Function(int groupId, int call)? onFetch;
++  Future<LocationSharingState> Function(int groupId)? onGetSharing;
++  Future<LocationSharingState> Function(
++    int groupId,
++    bool isEnabled,
++    int? expectedRev,
++  )?
++  onSetSharing;
++
++  int fetchCount = 0;
++  int enableCalls = 0;
++  int? lastExpectedRevision;
++
++  @override
++  Future<GroupLocationsSnapshot> getGroupLocations({
++    required int groupId,
++  }) async {
++    final c = ++fetchCount;
++    if (onFetch != null) return onFetch!(groupId, c);
++    return GroupLocationsSnapshot(
++      groupId: groupId,
++      serverTimeUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++      locationTtlSeconds: 180,
++      locations: const [],
++    );
++  }
++
++  @override
++  Future<LocationSharingState> getSharingState({required int groupId}) async {
++    if (onGetSharing != null) return onGetSharing!(groupId);
++    return LocationSharingState(
++      groupId: groupId,
++      isEnabled: false,
++      consentVersion: 0,
++      stateRevision: 0,
++      consentUpdatedAtUtc: null,
++    );
++  }
++
++  @override
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    int? expectedStateRevision,
++    String? overrideAccessToken,
++    Duration? timeout,
++  }) async {
++    if (isEnabled) enableCalls++;
++    lastExpectedRevision = expectedStateRevision;
++    if (onSetSharing != null) {
++      return onSetSharing!(groupId, isEnabled, expectedStateRevision);
++    }
++    return LocationSharingState(
++      groupId: groupId,
++      isEnabled: isEnabled,
++      consentVersion: isEnabled ? 1 : 0,
++      stateRevision: 1,
++      consentUpdatedAtUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++    );
++  }
++
++  @override
++  Future<LocationUpdateResult> updateMyLocation(
++    LocationUpdateRequest request,
++  ) async => throw UnimplementedError();
++}
++
++void main() {
++  const sessionA = AuthSession(
++    userId: 10,
++    fullName: 'Th├ánh vi├¬n A',
++    role: 'user',
++    accessToken: 'tok_a',
++  );
++  const sessionB = AuthSession(
++    userId: 20,
++    fullName: 'Th├ánh vi├¬n B',
++    role: 'user',
++    accessToken: 'tok_b',
++  );
++  final baseNow = DateTime.utc(2026, 12, 16, 6, 0, 0);
++
++  group('PROMPT 08 ΓÇö Nh├│m H & I (FIX 08.1, 08.3, 08.4, 08.5, 08.6)', () {
++    test('[FIX 08.1 ΓÇö H01, H02, H05] Conflict SHARING_STATE_CONFLICT khiß║┐n Flutter ─æß╗ông bß╗Ö lß║íi trß║íng th├íi tß║»t thay v├¼ tß╗▒ bß║¡t', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final gps = _FakeGps(
++        PersonalLocation(
++          latitude: 10.8017,
++          longitude: 106.7145,
++          accuracyMeters: 6.0,
++          capturedAt: baseNow,
++        ),
++      );
++      var serverRev = 2;
++      final api = _FakeApi();
++      api.onGetSharing = (gid) async => LocationSharingState(
++        groupId: gid,
++        isEnabled: false,
++        consentVersion: 1,
++        stateRevision: serverRev,
++        consentUpdatedAtUtc: baseNow,
++      );
++      api.onSetSharing = (gid, enabled, expectedRev) async {
++        if (enabled && expectedRev != serverRev) {
++          throw const LocationApiException(
++            kind: LocationApiErrorKind.sharingStateConflict,
++            code: 'SHARING_STATE_CONFLICT',
++            message: 'State changed',
++            statusCode: 409,
++          );
++        }
++        serverRev++;
++        return LocationSharingState(
++          groupId: gid,
++          isEnabled: enabled,
++          consentVersion: enabled ? 2 : 1,
++          stateRevision: serverRev,
++          consentUpdatedAtUtc: baseNow,
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      expect(controller.serverState?.stateRevision, 2);
++
++      // Giß║ú lß║¡p thiß║┐t bß╗ï kh├íc vß╗½a tß║»t chia sß║╗ -> serverRev t─âng l├¬n 3 tr╞░ß╗¢c khi enable gß╗¡i tß╗¢i.
++      serverRev = 3;
++      await controller.enableSharing();
++
++      expect(api.lastExpectedRevision, 2);
++      // Kh├┤ng tß╗▒ bß║¡t chia sß║╗, tß╗▒ ─æß╗ông bß╗Ö lß║íi ─æ├║ng trß║íng th├íi tß║»t & revision 3!
++      expect(controller.phase, LocationSharingPhase.disabled);
++      expect(controller.isServerSharingEnabled, isFalse);
++      expect(controller.serverState?.stateRevision, 3);
++    });
++
++    test('[FIX 08.3 ΓÇö I01, I02, I03] Retry-After chß║╖n tß║¡p trung mß╗ìi ─æ╞░ß╗¥ng gß╗ìi (joined_group, reconnect, app resume)', () async {
++      var monoMs = 1000;
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++
++      var fail429 = true;
++      final api = _FakeApi()
++        ..onFetch = (gid, call) async {
++          if (fail429) {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.rateLimited,
++              code: 'RATE_LIMIT_EXCEEDED',
++              message: '429',
++              statusCode: 429,
++              retryAfterSeconds: 30,
++            );
++          }
++          return GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: const [],
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++        monotonicMs: () => monoMs,
++      );
++      addTearDown(controller.dispose);
++
++      // Lß║ºn ─æß║ºu gß║╖p HTTP 429 -> k├¡ch hoß║ít cooldown 30s.
++      await controller.startPolling();
++      final countAfter429 = api.fetchCount;
++      expect(controller.isRateLimitedCooldownActive, isTrue);
++
++      // Thß╗¡ cß║ú 3 ─æ╞░ß╗¥ng gß╗ìi trong l├║c ─æang cooldown -> KH├öNG gß╗¡i th├¬m HTTP n├áo!
++      ws.simulateJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      ws.simulateReconnecting();
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      await controller.onAppResumed();
++      expect(api.fetchCount, countAfter429);
++
++      // Qua 31s -> hß║┐t cooldown -> fetch hoß║ít ─æß╗Öng lß║íi b├¼nh th╞░ß╗¥ng.
++      monoMs += 31 * 1000;
++      fail429 = false;
++      await controller.refresh();
++      expect(api.fetchCount, countAfter429 + 1);
++    });
++
++    test('[FIX 08.4 ΓÇö I04, I05, I06] Snapshot sau join gß║╖p HTTP 500 -> kh├┤ng bß║¡t Live, retry chu kß╗│ post-join v├á kh├┤i phß╗Ñc Live khi phß╗Ñc hß╗ôi', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++
++      var failSecondCall = true;
++      final api = _FakeApi()
++        ..onFetch = (gid, call) async {
++          if (call == 2 && failSecondCall) {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.server,
++              code: 'INTERNAL_SERVER_ERROR',
++              message: '500',
++              statusCode: 500,
++            );
++          }
++          return GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: const [],
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        retryBackoffDelays: const [Duration(milliseconds: 40)],
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      // WS join -> gß╗ìi snapshot #2 (gß║╖p HTTP 500).
++      ws.simulateJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 15));
++
++      // Tuyß╗çt ─æß╗æi kh├┤ng hiß╗ân thß╗ï Live khi snapshot lß╗ùi.
++      expect(controller.realtimeMode, GroupRealtimeMode.synchronizing);
++
++      // Sau 40ms backoff -> tß╗▒ retry chu kß╗│ post-join mß╗¢i (#3) -> kh├┤i phß╗Ñc Live th├ánh c├┤ng!
++      await Future<void>.delayed(const Duration(milliseconds: 65));
++      expect(api.fetchCount, 3);
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++    });
++
++    testWidgets(
++      '[FIX 08.5 ΓÇö H09, H10] Hß╗Öp thoß║íi ─æß╗ông ├╜ bß╗ï hß╗ºy nß║┐u ─æß╗òi ─æo├án hoß║╖c ─æß╗òi t├ái khoß║ún trong l├║c dialog ─æang mß╗ƒ',
++      (tester) async {
++        final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++        final api = _FakeApi();
++        final gps = _FakeGps(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 6.0,
++            capturedAt: baseNow,
++          ),
++        );
++        final sharingCtrl = LocationSharingController(
++          authProvider: auth,
++          apiService: api,
++          gpsService: gps,
++          initialGroupId: 10,
++          clockUtc: () => baseNow,
++        );
++        addTearDown(sharingCtrl.dispose);
++        await sharingCtrl.initialize();
++
++        await tester.pumpWidget(
++          MaterialApp(
++            theme: previewTheme(Brightness.light),
++            home: Scaffold(
++              body: LocationSharingPanel(
++                controller: sharingCtrl,
++                groupName: '─Éo├án A',
++              ),
++            ),
++          ),
++        );
++        await tester.pumpAndSettle();
++
++        // Mß╗ƒ dialog ß╗ƒ ─Éo├án 10 (User 10).
++        await tester.tap(find.byType(Switch));
++        await tester.pumpAndSettle();
++        expect(find.text('Bß║¡t chia sß║╗ vß╗ï tr├¡'), findsOneWidget);
++
++        // Trong l├║c dialog ─æang mß╗ƒ: ─æß╗òi sang ─Éo├án 20 (v├á ─æß╗òi sang User B)!
++        unawaited(sharingCtrl.switchGroup(20));
++        auth.updateMockSession(sessionB);
++        await tester.pumpAndSettle();
++
++        // Ng╞░ß╗¥i d├╣ng bß║Ñm "─Éß╗ông ├╜ chia sß║╗" -> PHß║óI bß╗ï chß║╖n, kh├┤ng gß╗ìi API enable!
++        await tester.tap(find.text('─Éß╗ông ├╜ chia sß║╗'));
++        await tester.pumpAndSettle();
++        expect(api.enableCalls, 0);
++        expect(find.textContaining('─æ├ú thay ─æß╗òi'), findsOneWidget);
++      },
++    );
++
++    testWidgets(
++      '[FIX 08.6] MemberLocationSheet tß╗▒ ─æ├│ng ngay khi chuyß╗ân ─æo├án (r├áng buß╗Öc theo cß║ú groupId & userId)',
++      (tester) async {
++        final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++        final member10 = GroupMemberLocation(
++          groupId: 10,
++          userId: 1,
++          displayName: 'Tr╞░ß╗ƒng ─æo├án A',
++          role: GroupMemberRole.leader,
++          latitude: 10.802,
++          longitude: 106.715,
++          accuracyM: 5.0,
++          capturedAtUtc: baseNow,
++          receivedAtUtc: baseNow,
++          consentVersion: 1,
++        );
++        final api = _FakeApi()
++          ..onFetch = (gid, _) async => GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: gid == 10 ? [member10] : const [],
++          );
++
++        final groupCtrl = GroupLocationsController(
++          authProvider: auth,
++          apiService: api,
++          initialGroupId: 10,
++          clockUtc: () => baseNow,
++        );
++        addTearDown(groupCtrl.dispose);
++        await groupCtrl.startPolling();
++
++        await tester.pumpWidget(
++          MaterialApp(
++            theme: previewTheme(Brightness.light),
++            home: Scaffold(
++              body: Builder(
++                builder: (context) => ElevatedButton(
++                  onPressed: () {
++                    showModalBottomSheet<void>(
++                      context: context,
++                      builder: (_) => MemberLocationSheet(
++                        controller: groupCtrl,
++                        userId: 1,
++                        initialMember: member10,
++                      ),
++                    );
++                  },
++                  child: const Text('Mß╗ƒ sheet'),
++                ),
++              ),
++            ),
++          ),
++        );
++
++        await tester.tap(find.text('Mß╗ƒ sheet'));
++        await tester.pumpAndSettle();
++        expect(find.text('Tr╞░ß╗ƒng ─æo├án A'), findsOneWidget);
++
++        // Chuyß╗ân sang ─æo├án 20 -> bottom sheet phß║úi tß╗▒ ─æ├│ng ngay!
++        await groupCtrl.switchGroup(20);
++        await tester.pumpAndSettle();
++        expect(find.text('Tr╞░ß╗ƒng ─æo├án A'), findsNothing);
++      },
++    );
++  });
++}
+diff --git a/windows/flutter/generated_plugin_registrant.cc b/windows/flutter/generated_plugin_registrant.cc
+index a7bdd4b..1ece8f2 100644
+--- a/windows/flutter/generated_plugin_registrant.cc
++++ b/windows/flutter/generated_plugin_registrant.cc
+@@ -6,12 +6,9 @@
+ 
+ #include "generated_plugin_registrant.h"
+ 
+-#include <flutter_secure_storage_windows/flutter_secure_storage_windows_plugin.h>
+ #include <geolocator_windows/geolocator_windows.h>
+ 
+ void RegisterPlugins(flutter::PluginRegistry* registry) {
+-  FlutterSecureStorageWindowsPluginRegisterWithRegistrar(
+-      registry->GetRegistrarForPlugin("FlutterSecureStorageWindowsPlugin"));
+   GeolocatorWindowsRegisterWithRegistrar(
+       registry->GetRegistrarForPlugin("GeolocatorWindows"));
+ }
+diff --git a/windows/flutter/generated_plugins.cmake b/windows/flutter/generated_plugins.cmake
+index 77c4ba6..a49b9f6 100644
+--- a/windows/flutter/generated_plugins.cmake
++++ b/windows/flutter/generated_plugins.cmake
+@@ -3,7 +3,6 @@
+ #
+ 
+ list(APPEND FLUTTER_PLUGIN_LIST
+-  flutter_secure_storage_windows
+   geolocator_windows
+ )
+ 

@@ -6,7 +6,7 @@
 
 ## Phút 0:00 – 0:45 | Giới thiệu phạm vi & Kiến trúc
 - Giới thiệu bài toán: hỗ trợ trưởng đoàn và thành viên theo dõi vị trí tự nguyện trên bản đồ OpenStreetMap để tránh lạc đoàn.
-- Nhấn mạnh công nghệ bắt buộc: Flutter (`flutter_map`, `latlong2`, `geolocator`) → PHP REST API → MySQL 8.0 + PHP WebSocket (tái sử dụng server của Thiên) + SQLite (`pending_revoke`), **không dùng Firebase**.
+- Nhấn mạnh công nghệ thống nhất của nhóm: Flutter (`flutter_map`, `latlong2`, `geolocator`) → PHP REST API → MySQL 8.0 + PHP WebSocket (tái sử dụng server của Thiên) + SQLite (`pending_revoke`), **không dùng Firebase**.
 
 ## Phút 0:45 – 1:45 | Đăng nhập, Bản đồ cá nhân & Quyền GPS
 1. Đăng nhập Tài khoản A (Trưởng đoàn) và Tài khoản B (Thành viên cùng đoàn) trên 2 thiết bị/emulator.
@@ -33,7 +33,7 @@
 3. Chuyển sang tab **Tin nhắn** và **Lịch trình**: chứng minh chat nhóm của Thiên và lịch trình offline của Việt hoạt động bình thường.
 
 ## Phút 5:15 – 6:00 | Tổng kết & Nêu rõ giới hạn
-- Tóm tắt điểm mạnh: kiến trúc chuẩn, bảo mật theo đoàn, đồng hồ đơn điệu chống kéo dài TTL, 224 test tự động PASS.
+- Tóm tắt điểm mạnh: kiến trúc chuẩn, bảo mật theo đoàn, đồng hồ đơn điệu chống kéo dài TTL, 234 test tự động PASS (0 FAIL).
 - Nêu trung thực giới hạn: chỉ hỗ trợ foreground (không GPS chạy nền), và điểm gọi `revokeSharingInsideTransaction()` đang chờ tích hợp vào API rời đoàn của Thuận.
 
 ## Phương án dự phòng khi mạng phòng bảo vệ gặp sự cố

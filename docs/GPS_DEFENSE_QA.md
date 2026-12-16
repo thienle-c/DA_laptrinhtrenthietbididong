@@ -7,10 +7,10 @@
    PHP REST API chịu trách nhiệm xác thực Bearer token, kiểm tra tư cách thành viên `active`, kiểm tra tọa độ/timestamp, giới hạn tần suất (30 req/phút), chạy transaction MySQL và là nguồn chân lý (source of truth) khi đồng bộ snapshot.
 
 3. **Vì sao sử dụng WebSocket thay vì chỉ dùng REST polling?**  
-   REST polling 10 giây gây độ trễ cao và tạo nhiều request dư thừa khi không ai di chuyển. WebSocket đẩy sự kiện `location.updated` / `location.revoked` từ server sang client với độ trễ thực đo ~214 ms (20 mẫu), giảm tải HTTP.
+   REST polling 10 giây gây độ trễ cao và tạo nhiều request dư thừa khi không ai di chuyển. WebSocket đẩy sự kiện `location.updated` / `location.revoked` từ server sang client với độ trễ thực đo trung bình ~213 ms (20 mẫu trên loopback), giảm tải HTTP.
 
 4. **Vì sao không sử dụng Firebase?**  
-   Tuân thủ yêu cầu bắt buộc của đồ án CMP177 (tự xây dựng stack Flutter + PHP REST API + MySQL + SQLite + WebSocket) và đảm bảo làm chủ hoàn toàn dữ liệu vị trí nhạy cảm trên máy chủ tự quản lý.
+   Theo quy ước công nghệ thống nhất của nhóm đồ án (tự xây dựng stack Flutter + PHP REST API + MySQL + SQLite + WebSocket) để làm chủ hoàn toàn dữ liệu vị trí nhạy cảm trên máy chủ tự quản lý và không phụ thuộc dịch vụ đám mây bên thứ ba.
 
 5. **GPS cá nhân hoạt động thế nào?**  
    `PersonalGpsService` dùng `geolocator` kiểm tra dịch vụ GPS và xin quyền vị trí khi dùng ứng dụng (`whileInUse`), trả về kinh độ, vĩ độ, độ chính xác và hiển thị cục bộ trên `flutter_map` (OpenStreetMap).
@@ -49,7 +49,7 @@
     Cả REST API (`LocationRepository::listGroupLocations` trong transaction `REPEATABLE READ`) lẫn WebSocket (`join_group` và re-verify trực tiếp trong `wsBroadcastToGroup`) đều kiểm tra token hợp lệ, tài khoản `active`, đoàn `active` và thành viên `active` thuộc đúng `group_id`.
 
 17. **Làm sao chống request bật chia sẻ cũ/timeout xử lý muộn sau request tắt?**  
-    Sử dụng `state_revision` trên bảng `location_shares` (Optimistic Concurrency Control — FIX 08.1). Mọi thao tác tắt đều ưu tiên quyền riêng tư và tăng `state_revision`; request bật cũ mang `expected_state_revision` không khớp bị server từ chối với HTTP `409 SHARING_STATE_CONFLICT`.
+    Sử dụng `state_revision` trên bảng `location_shares` (tách biệt với `consent_version`, áp dụng Optimistic Concurrency Control — FIX 08.1 & 08.1.1). Thao tác bật **bắt buộc** truyền `expected_state_revision` (số nguyên `>= 0`; thiếu/sai kiểu trả `400 INVALID_REQUEST`, không khớp trả `409 SHARING_STATE_CONFLICT`). Mọi thao tác tắt đều không yêu cầu revision (ưu tiên quyền riêng tư) và tăng `state_revision` để vô hiệu hóa các request bật cũ.
 
 18. **Khi mất mạng thì điều gì xảy ra trên ứng dụng?**  
     Về phía xem: xóa ngay toàn bộ marker từ xa (ưu tiên quyền riêng tư), hiển thị trạng thái mất kết nối; GPS cá nhân vẫn hiển thị cục bộ. Về phía chia sẻ: tạm dừng gửi, không tích lũy hàng đợi tọa độ offline; nếu đang tắt chia sẻ thì lưu `pending_revoke`.
