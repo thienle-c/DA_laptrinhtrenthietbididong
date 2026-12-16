@@ -443,6 +443,10 @@ class _UnifiedShellState extends State<UnifiedShell>
                                 groupId: group?.groupId,
                                 groupName: group?.groupName,
                                 sharingController: _locationSharing,
+                                apiConfig: widget.http.config,
+                                authProvider: widget.auth,
+                                onSessionExpired: () =>
+                                    unawaited(widget.onSessionExpired()),
                               ),
                             ),
                           );

@@ -1,0 +1,163 @@
+================================================================================
+BÁO CÁO NGHIỆM THU PROMPT 05 — BẢN ĐỒ ĐOÀN & THEO DÕI VỊ TRÍ THÀNH VIÊN (GPS)
+Dự án: CMP177 – Ứng dụng quản lý và hỗ trợ đoàn du lịch (HUTECH)
+Thành viên: Thiện | Công nghệ: Flutter/Dart, PHP REST API, MySQL, SQLite (KHÔNG Firebase)
+================================================================================
+
+A. TÓM TẮT KẾT QUẢ
+- Hoàn thành xử lý 2 lỗi hồi quy PROMPT 04.1 (FIX 01 & FIX 02) trong LocationSharingController và bổ sung kiểm thử hồi quy bằng Completer.
+- Mở rộng LocationApiService tích hợp API 04 thực tế (GET /locations/index.php?group_id=...).
+- Xây dựng model GroupMemberLocation / GroupLocationsSnapshot parse an toàn, không crash và không thay bằng (0,0) khi có bản ghi lỗi.
+- Xây dựng GroupLocationsController hỗ trợ REST API polling (mặc định 10s), chống trùng timer/chồng chéo request, backoff/Retry-After, tự loại bỏ marker hết TTL (180s), ẩn marker từ xa khi mất mạng/401/403 và tách sẵn các hook cho WebSocket PROMPT 06.
+- Mở rộng trực tiếp PersonalMapScreen thành bản đồ đoàn (không tạo màn hình trùng lặp, không thêm tab mới): marker phân biệt vai trò (màu + icon + nhãn), không trùng marker bản thân, popup chi tiết tự đóng khi thu hồi/hết hạn, nút Tìm trưởng đoàn, nút Hiển thị toàn bộ, nút Làm mới thủ công, thanh trạng thái & chú thích.
+- Toàn bộ kiểm thử tự động đạt: Flutter 74/74 PASS, Flutter Analyze 0 lỗi, PHP Lint 0 lỗi, PHP GPS API Integration 62/62 PASS, PHP GPS Database 37/37 PASS, Android Debug APK BUILD SUCCESSFUL.
+
+B. BRANCH VÀ COMMIT CƠ SỞ
+- Branch: main
+- Base commit: d63504e (feat: implement server-side GPS rate limiter and unified map location sharing shell)
+- Không tự ý commit, push, merge hay reset Git.
+
+C. KẾT QUẢ KHẢO SÁT MÃ NGUỒN
+- Backend API 04 thực tế: GET /locations/index.php?group_id={group_id}, xác thực Authorization: Bearer <token>, truy vấn trong transaction REPEATABLE READ của LocationRepository::listGroupLocations().
+- Backend đã kiểm tra đầy đủ: viewer active, group active, member active, is_enabled=1, khớp consent_version, captured_at_utc & received_at_utc >= consent_updated_at_utc, TTL (180s) và max_future_skew (60s); không trả email/SĐT/token.
+- Ghi nhận thực tế: API 04 lọc consent_version ở server và không trả trường consent_version trong từng phần tử locations[] -> Model Flutter giữ consentVersion là int? tùy chọn, không tự bịa giá trị.
+- Không cần sửa mã nguồn PHP Backend vì đã đáp ứng đầy đủ yêu cầu bảo mật & quyền riêng tư.
+
+D. DANH SÁCH TỆP TẠO MỚI VÀ CHỈNH SỬA
+Tệp tạo mới (6):
+1. lib/features/map/models/group_member_location.dart
+2. lib/features/map/controllers/group_locations_controller.dart
+3. lib/features/map/widgets/group_map_widgets.dart
+4. lib/features/map/widgets/member_location_sheet.dart
+5. test/map/group_map_test.dart
+6. docs/GPS_GROUP_MAP_DOCUMENTATION.md
+
+Tệp chỉnh sửa (5):
+1. lib/features/map/controllers/location_sharing_controller.dart (FIX 01 & FIX 02)
+2. lib/features/map/services/location_api_service.dart (thêm getGroupLocations)
+3. lib/features/map/screens/personal_map_screen.dart (mở rộng bản đồ đoàn & marker)
+4. lib/app/unified_shell.dart (+4 dòng truyền apiConfig, authProvider, onSessionExpired)
+5. test/map/location_sharing_test.dart (thêm stub + 3 test hồi quy Nhóm E)
+
+Tệp báo cáo không commit:
+- prompt_05_report.txt (tệp này)
+
+E. KẾT QUẢ SỬA HAI LỖI HỒI QUY PROMPT 04.1
+1. FIX 01 (Pending revoke & generation):
+   - disableSharing() chụp đồng bộ (userId, accessToken, groupId) và gọi _safeMarkPendingRevoke() ngay lập tức trước khi xếp vào _stateQueue.
+   - Khi người dùng lập tức chuyển đoàn hoặc đổi tài khoản làm tăng _generation, pending revoke vẫn được giữ đúng (userId, groupId) ban đầu, tuyệt đối không dùng token của tài khoản mới và không ghi đè UI phiên mới.
+2. FIX 02 (Logout trong khi đang bật chia sẻ):
+   - Bổ sung cờ _isLoggingOut và tập _possiblyEnabledTargets.
+   - revokeBeforeLogout() lập tức đặt _isLoggingOut = true (chặn mọi enableSharing() mới), lưu trước pending revoke nếu đang bật/chờ bật, tuần tự hóa lệnh tắt sau request bật đang chờ bằng đúng token sắp đăng xuất (timeout 4s) và giữ pending revoke nếu mất mạng/chưa xác nhận.
+
+F. API DANH SÁCH VỊ TRÍ THỰC TẾ
+- GET /locations/index.php?group_id={group_id}
+- Header: Authorization: Bearer <ACCESS_TOKEN>, Accept: application/json
+- Response data: { group_id, server_time_utc, location_ttl_seconds, locations: [{ user_id, display_name, role, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc }] }.
+
+G. MODEL VÀ CONTROLLER
+- GroupMemberLocation / GroupLocationsSnapshot: parse an toàn int/double/chuỗi số, loại bỏ NaN/Infinity, lat ngoài [-90,90], lng ngoài [-180,180], accuracy âm, timestamp sai hoặc thiếu trường bắt buộc mà không crash.
+- GroupLocationsController: quản lý groupId, currentUserId, locations, phase (idle/loading/ready/empty/noActiveGroup/offline/sessionExpired/error), lastSyncedAtUtc, polling timer, expiration timer, backoff/Retry-After, generation guard.
+
+H. GIAO DIỆN VÀ MARKER
+- Mở rộng trực tiếp PersonalMapScreen (không trùng màn hình, giữ nguyên 5 tab của Việt).
+- Marker phân biệt bằng màu + biểu tượng + nhãn: Bản thân (primary + vòng chính xác, không hiển thị trùng), Trưởng đoàn (hổ phách + Icons.flag_rounded + "Trưởng đoàn"), HDV (xanh ngọc + Icons.explore_rounded + "HDV"), Thành viên (xanh dương + Icons.person_pin_circle_rounded + tên gọn).
+- Nhấn marker mở MemberLocationSheet (tên, vai trò, thời gian cập nhật, độ chính xác, trạng thái còn hiệu lực; không có email/SĐT/token/lịch sử; tự đóng nếu marker bị thu hồi hoặc hết TTL).
+- Có thanh trạng thái (tên đoàn, số người chia sẻ, đồng bộ, chú thích), nút Về vị trí của tôi, nút Tìm trưởng đoàn (vô hiệu hóa khi trưởng đoàn chưa chia sẻ), nút Hiển thị toàn bộ và nút Làm mới thủ công.
+- Không khởi tạo lại FlutterMap và không tự kéo camera khi polling cập nhật.
+
+I. POLLING, LIFECYCLE VÀ QUẢN LÝ REQUEST
+- One-shot timer sau mỗi lần fetch hoàn tất (mặc định 10s), bảo đảm tối đa 1 timer và 0 request chồng chéo.
+- Làm mới thủ công phối hợp với _inFlightFetch.
+- Dừng polling khi rời màn hình, chuyển tab (isVisible=false) hoặc app xuống nền; tải lại và quét TTL khi quay lại foreground.
+- Tôn trọng Retry-After (HTTP 429) và backoff giới hạn [5s, 10s, 20s, 40s] (mất mạng/HTTP 5xx).
+
+J. TTL VÀ QUYỀN RIÊNG TƯ
+- Mỗi snapshot thành công thay thế toàn bộ danh sách marker từ xa.
+- Tính độ lệch đồng hồ máy chủ từ server_time_utc, kiểm tra TTL (180s) trên cả captured_at_utc và received_at_utc và quét loại bỏ marker hết hạn định kỳ ngay cả khi polling lỗi.
+- Khi mất mạng / timeout / HTTP 401 / HTTP 403: ẩn ngay toàn bộ marker từ xa; GPS cá nhân vẫn dùng cục bộ.
+- Không lưu lịch sử vị trí thành viên vào SQLite.
+
+K. XỬ LÝ CHUYỂN ĐOÀN, ĐỔI TÀI KHOẢN VÀ LOGOUT
+- switchGroup(): xóa ngay marker cũ, tăng generation, đặt lại serverClockOffset, tải đoàn mới.
+- clearSession() / đổi tài khoản / logout: xóa sạch marker từ xa, dừng timer, vô hiệu hóa response đang chờ.
+- LocationSharingController.revokeBeforeLogout() được tích hợp sẵn trong UnifiedShell._logout().
+
+L. KẾT QUẢ UNIT TEST, CONTROLLER TEST VÀ WIDGET TEST (FLUTTER)
+- Lệnh: flutter analyze --no-pub lib/features/map lib/app/unified_shell.dart test/map -> No issues found!
+- Lệnh: flutter test --no-pub -> 74/74 PASS (0 FAIL):
+  + test/map/group_map_test.dart: 11/11 PASS (bao phủ Nhóm A 1-10, Nhóm B 11-23, Nhóm C 24-36, Nhóm D 37-49)
+  + test/map/location_sharing_test.dart: 19/19 PASS (gồm 16 test cũ + 3 test hồi quy Nhóm E 50-58)
+  + test/map/personal_map_test.dart: 7/7 PASS
+  + Các test còn lại của nhóm (Thiên, Việt, UI preview): 37/37 PASS
+
+M. KẾT QUẢ KIỂM THỬ TÍCH HỢP BACKEND (HTTP/PHP/MySQL CÔ LẬP)
+- Môi trường: PHP 8.1.10 + MySQL 8.0.30 cô lập (port 3307, datadir tạm đã xóa sau test).
+- PHP lint (8 tệp GPS): 0 lỗi cú pháp.
+- backend/tests/gps_api_integration_test.php: 62/62 PASS, 0 FAIL (bao gồm 2 tài khoản cùng đoàn xem nhau, tài khoản ngoài đoàn bị 403, trưởng đoàn/thành viên bật tắt chia sẻ, TTL, concurrency).
+- backend/tests/gps_database_test.php: 37/37 PASS, 0 FAIL.
+
+N. KẾT QUẢ KIỂM THỬ ANDROID VÀ BUILD APK
+- Lệnh: .\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart
+- Kết quả: BUILD SUCCESSFUL in 1m 8s (APK debug đóng gói thành công).
+- Kiểm thử tương tác trực tiếp bằng 2 máy Android/Emulator thật trên mạng LAN (mục #65): NOT TESTED trong lượt chạy tự động này.
+
+O. TỔNG SỐ PASS, FAIL, NOT TESTED VÀ BLOCKED
+- Tự động đã chạy thực tế:
+  + Flutter tests: 74 PASS, 0 FAIL
+  + PHP GPS API integration tests: 62 PASS, 0 FAIL
+  + PHP GPS database tests: 37 PASS, 0 FAIL
+  + Flutter analyze & PHP lint & Android Debug APK build: PASS
+- Theo nhóm kịch bản PROMPT 05 (68 mục):
+  + Nhóm A (1–10): 10 PASS
+  + Nhóm B (11–23): 13 PASS
+  + Nhóm C (24–36): 13 PASS
+  + Nhóm D (37–49): 13 PASS
+  + Nhóm E (50–58): 9 PASS
+  + Nhóm F (59–68): 9 PASS (59–64 qua PHP HTTP/Controller tests, 66–68), 1 NOT TESTED (#65: chạy tay trực tiếp trên Emulator/thiết bị Android thật)
+  + Tổng cộng: 67 PASS, 0 FAIL, 1 NOT TESTED, 0 BLOCKED.
+
+P. ẢNH HƯỞNG ĐẾN CÁC THÀNH VIÊN KHÁC
+- Tâm, Thuận, Thiên: Không chỉnh sửa tệp nào thuộc phân hệ của Tâm, Thuận, Thiên.
+- Việt: Chỉ bổ sung 4 dòng trong lib/app/unified_shell.dart để truyền apiConfig, authProvider, onSessionExpired khi mở PersonalMapScreen từ tab "Đoàn của tôi". Giữ nguyên 5 tab điều hướng và toàn bộ test unified_shell_test.dart / preview_navigation_test.dart đều PASS.
+
+Q. XÁC NHẬN DATABASE DÙNG CHUNG
+- XÁC NHẬN: KHÔNG chỉnh sửa, không chạy migration và không chạm vào database dùng chung cmp177_tour_manager. Toàn bộ kiểm thử MySQL chạy trên instance MySQL 8.0.30 cô lập riêng biệt và đã dọn sạch sau khi hoàn tất.
+
+R. CÁC LỖI VÀ GIỚI HẠN CÒN TỒN TẠI
+- REST API polling có độ trễ tối đa bằng chu kỳ polling (mặc định 10s), chưa phải WebSocket realtime (đúng phạm vi PROMPT 05).
+- Mục #65 (chạy thực nghiệm trực tiếp 2 tài khoản trên Emulator/thiết bị thật): NOT TESTED.
+- Tích hợp LocationRepository::revokeSharingInsideTransaction() vào module rời đoàn của Thuận vẫn ở trạng thái PENDING INTEGRATION.
+- Lưu ý môi trường Windows Gradle 9.5: cần cờ -Pkotlin.incremental=false khi build APK để tránh lỗi khóa incremental cache của Kotlin trên Windows.
+
+S. GIT DIFF --STAT VÀ GIT STATUS
+ lib/app/unified_shell.dart                         |   4 +
+ .../controllers/location_sharing_controller.dart   | 211 +++++++++++++----
+ lib/features/map/screens/personal_map_screen.dart  | 253 +++++++++++++++++++--
+ .../map/services/location_api_service.dart         |  17 +-
+ test/map/location_sharing_test.dart                | 238 +++++++++++++++++++
+ 5 files changed, 657 insertions(+), 66 deletions(-)
+
+Git status (--short):
+ M lib/app/unified_shell.dart
+ M lib/features/map/controllers/location_sharing_controller.dart
+ M lib/features/map/screens/personal_map_screen.dart
+ M lib/features/map/services/location_api_service.dart
+ M test/map/location_sharing_test.dart
+?? docs/GPS_GROUP_MAP_DOCUMENTATION.md
+?? lib/features/map/controllers/group_locations_controller.dart
+?? lib/features/map/models/group_member_location.dart
+?? lib/features/map/widgets/group_map_widgets.dart
+?? lib/features/map/widgets/member_location_sheet.dart
+?? prompt_04_1_commit.txt
+?? test/map/group_map_test.dart
+?? prompt_05_report.txt (không commit)
+
+T. ĐỀ XUẤT COMMIT MESSAGE
+feat(map): implement group GPS map, member location polling, and Prompt 04.1 regression fixes
+
+U. MỨC ĐỘ SẴN SÀNG CHO PROMPT 06
+- SẴN SÀNG cho PROMPT 06 (WebSocket GPS realtime):
+  + GroupLocationsController đã tách sạch các hook fetchSnapshot(), validateLocations(), applySnapshot(), removeMarker(), clearSession(), expireLocations().
+  + Toàn bộ kiểm thử Flutter (74/74), Backend API (62/62), Database (37/37) và APK Debug đều xanh.
+================================================================================

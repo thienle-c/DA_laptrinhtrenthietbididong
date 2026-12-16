@@ -6,9 +6,10 @@ import 'package:http/http.dart' as http;
 
 import '../../thien/contracts/thien_integrations.dart';
 import '../../thien/services/thien_api_config.dart';
+import '../models/group_member_location.dart';
 import '../models/location_sharing_models.dart';
 
-/// Giao diện gọi PHP REST API cho tính năng chia sẻ vị trí (Prompt 04).
+/// Giao diện gọi PHP REST API cho tính năng chia sẻ & theo dõi vị trí đoàn (Prompt 04 & 05).
 abstract class LocationApiService {
   Future<LocationSharingState> getSharingState({required int groupId});
 
@@ -20,6 +21,8 @@ abstract class LocationApiService {
   });
 
   Future<LocationUpdateResult> updateMyLocation(LocationUpdateRequest request);
+
+  Future<GroupLocationsSnapshot> getGroupLocations({required int groupId});
 }
 
 /// Triển khai HTTP thực tế tái sử dụng `ThienApiConfig` và `AuthSessionProvider`.
@@ -84,6 +87,18 @@ class HttpLocationApiService implements LocationApiService {
       body: request.toJson(),
     );
     return _parseOrThrow(() => LocationUpdateResult.fromJson(data));
+  }
+
+  @override
+  Future<GroupLocationsSnapshot> getGroupLocations({
+    required int groupId,
+  }) async {
+    final data = await _send(
+      method: 'GET',
+      path: '/locations/index.php',
+      queryParameters: {'group_id': groupId.toString()},
+    );
+    return _parseOrThrow(() => GroupLocationsSnapshot.fromJson(data));
   }
 
   T _parseOrThrow<T>(T Function() parser) {

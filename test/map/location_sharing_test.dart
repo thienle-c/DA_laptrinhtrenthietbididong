@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:android_project1/features/map/controllers/location_sharing_controller.dart';
+import 'package:android_project1/features/map/models/group_member_location.dart';
 import 'package:android_project1/features/map/models/location_sharing_models.dart';
 import 'package:android_project1/features/map/models/personal_location.dart';
 import 'package:android_project1/features/map/services/location_api_service.dart';
@@ -77,6 +78,8 @@ class _FakeLocationApiService implements LocationApiService {
 
   final List<LocationUpdateRequest> sentUpdates = <LocationUpdateRequest>[];
   final List<bool> toggleCalls = <bool>[];
+  final List<String?> toggleTokens = <String?>[];
+  final List<int> toggleGroupIds = <int>[];
 
   @override
   Future<LocationSharingState> getSharingState({required int groupId}) async {
@@ -99,6 +102,8 @@ class _FakeLocationApiService implements LocationApiService {
     Duration? timeout,
   }) async {
     toggleCalls.add(isEnabled);
+    toggleTokens.add(overrideAccessToken);
+    toggleGroupIds.add(groupId);
     if (onSetSharingEnabled != null) {
       return onSetSharingEnabled!(groupId, isEnabled);
     }
@@ -128,6 +133,18 @@ class _FakeLocationApiService implements LocationApiService {
       accuracyM: request.accuracyM,
       capturedAtUtc: request.capturedAtUtc,
       receivedAtUtc: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<GroupLocationsSnapshot> getGroupLocations({
+    required int groupId,
+  }) async {
+    return GroupLocationsSnapshot(
+      groupId: groupId,
+      serverTimeUtc: DateTime.now().toUtc(),
+      locationTtlSeconds: 180,
+      locations: const <GroupMemberLocation>[],
     );
   }
 }
@@ -1044,6 +1061,227 @@ void main() {
         expect(controller.hasActiveTimer, isTrue);
         expect(gps.activeListeners, 1);
       }
+    });
+
+    test('[PROMPT 05 FIX 01] Tắt chia sẻ rồi lập tức chuyển đoàn không làm mất pending revoke khi generation đổi', () async {
+      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
+      final auth = DevMockAuthSessionProvider(initialSession: testSession);
+      final store = InMemoryPendingRevokeStore();
+      final gps = _FakeGpsService(
+        onGetCurrent: () async => LocationResult.success(
+          PersonalLocation(
+            latitude: 10.8017,
+            longitude: 106.7145,
+            accuracyMeters: 8.0,
+            capturedAt: nowUtc.add(const Duration(seconds: 1)),
+          ),
+        ),
+      );
+      addTearDown(gps.dispose);
+
+      final pendingEnable = Completer<LocationSharingState>();
+      var disableShouldFail = true;
+      final api = _FakeLocationApiService();
+      api.onSetSharingEnabled = (gid, enabled) async {
+        if (enabled) return pendingEnable.future;
+        if (disableShouldFail) {
+          throw const LocationApiException(
+            kind: LocationApiErrorKind.network,
+            code: 'NETWORK_ERROR',
+            message: 'offline',
+          );
+        }
+        return LocationSharingState(
+          groupId: gid,
+          isEnabled: false,
+          consentVersion: 1,
+          consentUpdatedAtUtc: nowUtc,
+        );
+      };
+
+      final controller = LocationSharingController(
+        authProvider: auth,
+        apiService: api,
+        gpsService: gps,
+        pendingRevokeStore: store,
+        initialGroupId: 10,
+        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
+      );
+      addTearDown(controller.dispose);
+
+      // 1) Bật chia sẻ đang chờ response -> chiếm stateQueue.
+      final enableFut = controller.enableSharing();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      // 2) Người dùng bấm tắt chia sẻ (xếp sau trong stateQueue) rồi LẬP TỨC chuyển sang đoàn 20.
+      final disableFut = controller.disableSharing();
+      final switchFut = controller.switchGroup(20);
+
+      // 3) Response enable cũ hoàn tất muộn.
+      pendingEnable.complete(
+        LocationSharingState(
+          groupId: 10,
+          isEnabled: true,
+          consentVersion: 1,
+          consentUpdatedAtUtc: nowUtc,
+        ),
+      );
+      await Future.wait([enableFut, disableFut, switchFut]);
+
+      // Pending revoke cho (userId=10, groupId=10) PHẢI được lưu bền vững dù generation đã đổi!
+      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isTrue);
+      // Không gửi GPS cá nhân sau khi người dùng yêu cầu tắt.
+      expect(api.sentUpdates, isEmpty);
+      expect(controller.groupId, 20);
+      expect(controller.phase, LocationSharingPhase.disabled);
+
+      // Khi quay lại đoàn 10 và mạng có lại -> tự động đẩy tắt lên máy chủ.
+      disableShouldFail = false;
+      await controller.switchGroup(10);
+      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isFalse);
+      expect(controller.phase, LocationSharingPhase.disabled);
+    });
+
+    test('[PROMPT 05 FIX 01] Tắt chia sẻ rồi lập tức đổi tài khoản không dùng token tài khoản mới', () async {
+      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
+      const userB = AuthSession(
+        userId: 20,
+        fullName: 'Tài khoản B',
+        role: 'user',
+        accessToken: 'token_user_B',
+      );
+      final auth = DevMockAuthSessionProvider(initialSession: testSession);
+      final store = InMemoryPendingRevokeStore();
+      final gps = _FakeGpsService(
+        onGetCurrent: () async => LocationResult.success(
+          PersonalLocation(
+            latitude: 10.8017,
+            longitude: 106.7145,
+            accuracyMeters: 8.0,
+            capturedAt: nowUtc.add(const Duration(seconds: 1)),
+          ),
+        ),
+      );
+      addTearDown(gps.dispose);
+
+      final pendingEnable = Completer<LocationSharingState>();
+      final api = _FakeLocationApiService();
+      api.onSetSharingEnabled = (gid, enabled) async {
+        if (enabled) return pendingEnable.future;
+        return LocationSharingState(
+          groupId: gid,
+          isEnabled: false,
+          consentVersion: 1,
+          consentUpdatedAtUtc: nowUtc,
+        );
+      };
+
+      final controller = LocationSharingController(
+        authProvider: auth,
+        apiService: api,
+        gpsService: gps,
+        pendingRevokeStore: store,
+        initialGroupId: 10,
+      );
+      addTearDown(controller.dispose);
+
+      final enableFut = controller.enableSharing();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      // Tắt chia sẻ rồi lập tức đổi sang tài khoản B trước khi stateQueue chạy tới disable.
+      final disableFut = controller.disableSharing();
+      auth.updateMockSession(userB);
+
+      pendingEnable.complete(
+        LocationSharingState(
+          groupId: 10,
+          isEnabled: true,
+          consentVersion: 1,
+          consentUpdatedAtUtc: nowUtc,
+        ),
+      );
+      await Future.wait([enableFut, disableFut]);
+
+      // Pending revoke được lưu đúng cho tài khoản cũ (userId=10, groupId=10), KHÔNG cho userB (20).
+      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isTrue);
+      expect(await store.hasPendingRevoke(userId: 20, groupId: 10), isFalse);
+      // Tuyệt đối không gọi API tắt bằng token của tài khoản B.
+      expect(api.toggleCalls, [true]);
+      expect(api.toggleTokens.contains('token_user_B'), isFalse);
+    });
+
+    test('[PROMPT 05 FIX 02] Đăng xuất trong khi yêu cầu bật chia sẻ đang chờ response vẫn gửi thu hồi đúng thứ tự', () async {
+      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
+      final auth = DevMockAuthSessionProvider(initialSession: testSession);
+      final store = InMemoryPendingRevokeStore();
+      final gps = _FakeGpsService(
+        onGetCurrent: () async => LocationResult.success(
+          PersonalLocation(
+            latitude: 10.8017,
+            longitude: 106.7145,
+            accuracyMeters: 8.0,
+            capturedAt: nowUtc.add(const Duration(seconds: 1)),
+          ),
+        ),
+      );
+      addTearDown(gps.dispose);
+
+      final enableCompleter = Completer<LocationSharingState>();
+      var serverEnabled = false;
+      final api = _FakeLocationApiService();
+      api.onSetSharingEnabled = (gid, enabled) async {
+        if (enabled) {
+          serverEnabled = true;
+          return enableCompleter.future;
+        }
+        serverEnabled = false;
+        return LocationSharingState(
+          groupId: gid,
+          isEnabled: false,
+          consentVersion: 1,
+          consentUpdatedAtUtc: nowUtc,
+        );
+      };
+
+      final controller = LocationSharingController(
+        authProvider: auth,
+        apiService: api,
+        gpsService: gps,
+        pendingRevokeStore: store,
+        initialGroupId: 10,
+      );
+      addTearDown(controller.dispose);
+
+      // 1) Bật chia sẻ đã gửi HTTP lên máy chủ (serverEnabled=true), chưa có response.
+      final enableFut = controller.enableSharing();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(serverEnabled, isTrue);
+      expect(controller.isServerSharingEnabled, isFalse);
+
+      // 2) Người dùng lập tức đăng xuất.
+      final logoutFut = controller.revokeBeforeLogout();
+
+      // 3) Không cho phép bật mới sau khi bắt đầu logout.
+      await controller.enableSharing();
+
+      // 4) Response bật cũ về tới Flutter -> sau đó lệnh tắt của logout phải chạy nối tiếp.
+      enableCompleter.complete(
+        LocationSharingState(
+          groupId: 10,
+          isEnabled: true,
+          consentVersion: 1,
+          consentUpdatedAtUtc: nowUtc,
+        ),
+      );
+      await enableFut;
+      final revokedOk = await logoutFut;
+
+      expect(revokedOk, isTrue);
+      expect(api.toggleCalls, [true, false]);
+      expect(api.toggleTokens.last, 'test_token_only');
+      expect(serverEnabled, isFalse);
+      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isFalse);
+      expect(api.sentUpdates, isEmpty);
     });
   });
 }
