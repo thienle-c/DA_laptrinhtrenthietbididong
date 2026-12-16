@@ -149,6 +149,19 @@ class GroupMapStatusBar extends StatelessWidget {
       GroupLocationsPhase.idle => colorScheme.outline,
     };
 
+    final Color modeColor = switch (controller.realtimeMode) {
+      GroupRealtimeMode.realtime => const Color(0xFF16A34A),
+      GroupRealtimeMode.connecting ||
+      GroupRealtimeMode.synchronizing => colorScheme.primary,
+      GroupRealtimeMode.reconnecting ||
+      GroupRealtimeMode.pollingFallback => const Color(0xFFD97706),
+      GroupRealtimeMode.offline ||
+      GroupRealtimeMode.sessionExpired ||
+      GroupRealtimeMode.noActiveGroup ||
+      GroupRealtimeMode.error => colorScheme.error,
+      GroupRealtimeMode.idle => colorScheme.outline,
+    };
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -172,6 +185,10 @@ class GroupMapStatusBar extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    StatusPill(
+                      controller.connectionStatusLabel,
+                      color: modeColor,
+                    ),
                     StatusPill('$count người đang chia sẻ', color: pillColor),
                     Text(
                       controller.statusLabel,

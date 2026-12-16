@@ -1,0 +1,163 @@
+================================================================================
+BÁO CÁO NGHIỆM THU PROMPT 06 — THEO DÕI GPS ĐOÀN THỜI GIAN THỰC QUA WEBSOCKET
+Dự án: CMP177 – Ứng dụng quản lý và hỗ trợ đoàn du lịch (HUTECH)
+Thành viên: Thiện | Trạng thái tổng thể: IMPLEMENTED — PENDING VERIFICATION
+(Lý do: kiểm thử tay trực tiếp trên 2 thiết bị/emulator Android Nhóm F #66–#75 chưa thực hiện)
+================================================================================
+
+A. TÓM TẮT KẾT QUẢ
+- Tích hợp theo dõi GPS đoàn thời gian thực bằng cách tái sử dụng trực tiếp PHP WebSocket Server (backend/websocket/server.php) và Flutter ChatWebSocketClient (lib/features/thien/services/chat_websocket_client.dart) hiện có của Thiên — KHÔNG tạo hệ thống WebSocket thứ hai, KHÔNG dùng Firebase.
+- Bổ sung bảng coalescing transactional outbox `location_ws_outbox` (Migration 006 + rollback) không lưu tọa độ và chỉ giữ tối đa 1 dòng/thành viên/đoàn, tích hợp trực tiếp vào LocationRepository (API 02, API 03, revokeSharingInsideTransaction) và trả thêm `consent_version` tương thích ngược trong API 04.
+- Mở rộng GroupLocationsController với đồng bộ REST snapshot + bounded buffer + tombstone thu hồi + TTL theo đồng hồ đơn điệu + tự động chuyển REST polling (10s) khi WebSocket ngắt kết nối.
+- Toàn bộ kiểm thử tự động đạt 100%: Flutter 80/80 PASS, Flutter Analyze 0 lỗi, PHP Lint 0 lỗi, WebSocket Protocol 12/12 PASS, GPS WebSocket Integration 18/18 PASS (độ trễ thực đo avg=142.9ms, max=165.9ms), GPS API Integration 62/62 PASS, GPS Database 37/37 PASS, Android Debug APK BUILD SUCCESSFUL.
+
+B. BRANCH VÀ COMMIT CƠ SỞ
+- Branch: main
+- Base commit: b87eb55 (feat: implement unified shell and map-based group location sharing features)
+- Không tự ý commit, push, merge hay reset Git.
+
+C. KẾT QUẢ KHẢO SÁT WEBSOCKET HIỆN CÓ
+- Server hiện có: backend/websocket/server.php + backend/websocket/Protocol.php (PHP CLI, RFC 6455, stream_select 250ms, GET_LOCK single-worker).
+- Xác thực & phân quyền: auth -> auth_ok / SESSION_EXPIRED; join_group -> joined_group / FORBIDDEN_GROUP; wsBroadcastToGroup() re-verify trực tiếp token và membership active trước mỗi lần gửi.
+- Outbox mẫu hiện có: announcement_ws_outbox (chỉ lưu ID tham chiếu, poll định kỳ bởi wsPollAnnouncements).
+- Flutter client hiện có: ChatRealtimeTransport / ChatWebSocketClient (đã hỗ trợ auth, join_group, ping 25s, reconnect backoff 2–12s, dừng khi SESSION_EXPIRED).
+
+D. DANH SÁCH TỆP TẠO MỚI (6)
+1. backend/database/migrations/006_gps_realtime_outbox.sql
+2. backend/database/migrations/006_gps_realtime_outbox_rollback.sql
+3. backend/tests/gps_websocket_integration_test.php
+4. lib/features/map/models/location_realtime_event.dart
+5. test/map/group_realtime_test.dart
+6. docs/GPS_REALTIME_DOCUMENTATION.md
+(Tệp báo cáo không commit: prompt_06_report.txt)
+
+E. DANH SÁCH TỆP CHỈNH SỬA (8)
+1. backend/database/schema/00_cmp177_full_schema.sql (+15 dòng: bảng location_ws_outbox)
+2. backend/core/LocationRepository.php (+54/-2 dòng: enqueueOutboxEvent trong cùng transaction + trả consent_version ở API 04)
+3. backend/websocket/server.php (+142/-1 dòng: wsPollLocations 250ms, leave_group, tự phát hiện bảng outbox an toàn)
+4. backend/tests/gps_api_integration_test.php (cập nhật kiểm tra schema 17 bảng, 25 FK)
+5. backend/tests/gps_database_test.php (cập nhật test #25 full schema 17 bảng, 25 FK; giữ test #15 pre-006 16 bảng, 24 FK)
+6. lib/features/map/controllers/group_locations_controller.dart (tích hợp WebSocket realtime, buffer, tombstone, đồng hồ đơn điệu, REST fallback)
+7. lib/features/map/screens/personal_map_screen.dart (+11 dòng: khởi tạo/dọn ChatWebSocketClient cho GroupLocationsController)
+8. lib/features/map/widgets/group_map_widgets.dart (+17 dòng: nhãn trạng thái kết nối realtime/fallback)
+
+F. KIẾN TRÚC REALTIME THỰC TẾ
+- Ghi dữ liệu: Flutter GPS -> PHP REST API (PUT /locations/me.php, PUT /locations/sharing.php) -> MySQL Transaction (group_members -> location_shares -> group_locations -> location_ws_outbox).
+- Phát sự kiện: backend/websocket/server.php (wsPollLocations mỗi 250ms) -> re-verify live DB state & TTL -> wsBroadcastToGroup (re-verify từng người nhận) -> Flutter GroupLocationsController -> PersonalMapScreen.
+- Đồng bộ chuẩn & dự phòng: GET /locations/index.php (REST snapshot).
+
+G. EVENT CONTRACT THỰC TẾ
+- location.updated: { type, event_id: "loc:<g>:<u>:<v>:<seq>", event_seq, group_id, user_id, consent_version, server_time_utc, data: { display_name, role, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc } }.
+- location.revoked: { type, event_id, event_seq, group_id, user_id, consent_version, server_time_utc } (KHÔNG chứa tọa độ).
+- location.snapshot_required: hỗ trợ phía Flutter kích hoạt đồng bộ lại snapshot.
+- Client gửi location.updated bị từ chối bằng UNSUPPORTED_EVENT.
+
+H. BACKEND VÀ TRANSACTIONAL OUTBOX
+- Bảng location_ws_outbox (Migration 006): PRIMARY KEY (group_id, user_id), UNIQUE KEY (event_seq AUTO_INCREMENT), FK -> group_members ON DELETE CASCADE.
+- Không lưu tọa độ trong outbox, không tích lũy lịch sử GPS (tối đa 1 dòng/thành viên/đoàn, xóa nguyên tử theo event_seq sau khi phát).
+- Chỉ ghi outbox khi upsert status === 'updated' hoặc khi disable/revoke; không ghi cho ignored_stale_or_duplicate, rollback hay bật chia sẻ chưa có GPS.
+
+I. AUTHENTICATION VÀ AUTHORIZATION
+- Tái sử dụng 100% AuthMiddleware::authenticateToken() và AuthorizationPolicy::findActiveMembership().
+- Re-verify cả phía người phát (trong wsPollLocations) lẫn từng người nhận (trong wsBroadcastToGroup).
+- Người ngoài đoàn, token hết hạn, tài khoản locked, thành viên left/removed, đoàn inactive đều bị chặn.
+
+J. CONSENT VERSION VÀ CHỐNG EVENT CŨ
+- API 04 trả kèm consent_version cho từng vị trí để khớp với WebSocket event.
+- Dedup theo _seenEventIds (giới hạn 500).
+- Tombstone _revokedConsentVersions[userId]: chặn mọi location.updated có consent_version <= phiên đã thu hồi; bỏ qua location.revoked của phiên cũ hơn marker hiện tại; bỏ qua event có captured_at_utc cũ hơn.
+
+K. SNAPSHOT SYNCHRONIZATION
+- Khi nhận joined_group -> chuyển sang synchronizing, bật _syncBuffer (giới hạn 100 event), gọi REST fetchSnapshot().
+- Áp dụng snapshot (tôn trọng tombstone và event mới hơn), xả buffer theo thứ tự, sau đó mới chuyển sang trạng thái realtime.
+- Nếu buffer tràn -> xóa buffer và gọi lại snapshot mới. Không lưu buffer vào SQLite.
+
+L. RECONNECT VÀ POLLING FALLBACK
+- Khi WebSocket ở trạng thái realtime: tắt polling 10s, chuyển sang reconciliation định kỳ 60s và giữ quét TTL 2s.
+- Khi WebSocket ngắt (reconnecting/disconnected): lập tức rời trạng thái "Trực tiếp", chuyển sang REST polling dự phòng 10s.
+- Khi nhận SESSION_EXPIRED: dừng reconnect ngay, xóa marker từ xa và gọi onSessionExpired (không lặp vô hạn).
+
+M. TTL VÀ QUYỀN RIÊNG TƯ
+- Giữ TTL 180s và max_future_skew 60s theo LocationConfig.
+- Dùng server_time_utc neo vào Stopwatch đơn điệu (monotonicMs) -> chỉnh lùi đồng hồ thiết bị không kéo dài TTL.
+- Mất mạng / 401 / 403 / logout / chuyển đoàn: xóa sạch marker từ xa ngay lập tức.
+
+N. LIFECYCLE
+- Rời màn hình / chuyển tab (isVisible=false) / xuống nền: dừng polling, hủy listener và ngắt WS riêng của bản đồ (không ngắt WS chat của Thiên).
+- Quay lại foreground: quét TTL, kết nối lại WS và đồng bộ snapshot.
+
+O. GIAO DIỆN
+- Giữ nguyên thiết kế PersonalMapScreen từ PROMPT 05 (không tạo màn hình trùng lặp, không thêm tab).
+- Bổ sung StatusPill trạng thái kết nối: "Đang kết nối", "Đang đồng bộ", "Trực tiếp" (chỉ khi WS connected + joined + snapshot synced), "Đang kết nối lại", "Cập nhật định kỳ", "Mất kết nối", "Phiên đăng nhập hết hạn".
+- MemberLocationSheet tự đóng ngay khi nhận location.revoked. Không tự kéo camera khi cập nhật marker.
+
+P. KẾT QUẢ PHỐI HỢP MODULE THUẬN
+- Trạng thái: PENDING INTEGRATION (không tự ý sửa mã nguồn module quản lý đoàn của Thuận).
+- Đã hoàn thiện và kiểm thử độc lập LocationRepository::revokeSharingInsideTransaction($pdo, $groupId, $userId): trong cùng transaction sẽ tắt consent, xóa tọa độ và ghi location_ws_outbox ('revoked') để phát location.revoked sau commit (PASS ở test #16).
+
+Q. KẾT QUẢ KIỂM THỬ FLUTTER
+- flutter analyze --no-pub lib/features/map lib/app/unified_shell.dart test/map -> No issues found!
+- flutter test --no-pub -> 80/80 PASS, 0 FAIL:
+  + test/map/group_realtime_test.dart: 6/6 PASS (Nhóm C, D, E: parsing, tombstone, buffer, fallback, reconnect, monotonic TTL, UI)
+  + test/map/group_map_test.dart: 11/11 PASS
+  + test/map/location_sharing_test.dart: 19/19 PASS
+  + test/map/personal_map_test.dart: 7/7 PASS
+  + Các test khác của nhóm (Thiên, Việt, UI preview): 37/37 PASS
+- Android Debug APK (.\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart): BUILD SUCCESSFUL in 1m 10s.
+
+R. KẾT QUẢ KIỂM THỬ PHP VÀ MYSQL (CÔ LẬP)
+- PHP Lint (11 tệp): 0 lỗi cú pháp.
+- backend/tests/gps_api_integration_test.php: 62/62 PASS, 0 FAIL.
+- backend/tests/gps_database_test.php: 37/37 PASS, 0 FAIL.
+
+S. KẾT QUẢ WEBSOCKET INTEGRATION TESTS
+- backend/tests/websocket_protocol_test.php: 12/12 PASS, 0 FAIL.
+- backend/tests/gps_websocket_integration_test.php (HTTP thật + MySQL 8.0.30 + PHP WebSocket server thật): 18/18 PASS, 0 FAIL (bao gồm test #18 xác nhận chat nhóm của Thiên hoạt động song song bình thường).
+
+T. KẾT QUẢ KIỂM THỬ ANDROID HAI THIẾT BỊ (NHÓM F #66–#75)
+- Trạng thái: NOT TESTED (chưa chạy tương tác thủ công trên 2 thiết bị/emulator Android thật trong lượt chạy tự động này; đã chuẩn bị hướng dẫn chi tiết trong docs/GPS_REALTIME_DOCUMENTATION.md).
+
+U. KẾT QUẢ ĐO ĐỘ TRỄ THỰC TẾ
+- Kịch bản đo: 5 lần gửi liên tiếp PUT /locations/me.php -> MySQL location_ws_outbox -> PHP WebSocket server (poll 250ms) -> TCP RFC6455 Client trên loopback (127.0.0.1).
+- 5 mẫu đo thực tế (ms): [165.9, 129.8, 127.6, 145.7, 145.7]
+- Trung bình (avg): 142.9 ms | Cao nhất (max): 165.9 ms (mục tiêu đề xuất 1000–2000 ms).
+- Lưu ý: đây là độ trễ truyền sự kiện server -> client sau khi máy chủ nhận GPS, tách biệt với chu kỳ lấy mẫu GPS trên thiết bị (15s / 10m).
+
+V. TỔNG SỐ PASS, FAIL, NOT TESTED, BLOCKED
+- Test tự động đã chạy thực tế: 209 PASS, 0 FAIL (80 Flutter + 62 PHP API + 37 PHP DB + 12 WS Protocol + 18 GPS WS Integration).
+- Theo 85 kịch bản yêu cầu (Nhóm A–G):
+  + Nhóm A (01–12): 12 PASS
+  + Nhóm B (13–25): 13 PASS
+  + Nhóm C (26–39): 14 PASS
+  + Nhóm D (40–53): 14 PASS
+  + Nhóm E (54–65): 12 PASS
+  + Nhóm F (66–75, kiểm thử tay 2 thiết bị Android thật): 10 NOT TESTED
+  + Nhóm G (76–85): 10 PASS
+  + Tổng theo 85 kịch bản: 75 PASS, 0 FAIL, 10 NOT TESTED, 0 BLOCKED.
+
+W. ẢNH HƯỞNG ĐẾN CÁC THÀNH VIÊN KHÁC
+- Thiên: Mở rộng tối thiểu backend/websocket/server.php (bổ sung wsPollLocations và leave_group); giữ nguyên hoàn toàn protocol chat/announcement và đã kiểm chứng chat hoạt động song song (test #18 PASS, websocket_protocol_test 12/12 PASS, test/thien PASS).
+- Tâm, Thuận, Việt: Không chỉnh sửa mã nguồn thuộc phân hệ của Tâm, Thuận, Việt.
+
+X. XÁC NHẬN DATABASE DÙNG CHUNG
+- XÁC NHẬN: KHÔNG chỉnh sửa, không chạy migration và không chạm vào database dùng chung cmp177_tour_manager. Toàn bộ kiểm thử MySQL chạy trên instance cô lập tạm (port 3307) và đã xóa sạch sau khi hoàn tất.
+
+Y. CÁC LỖI VÀ GIỚI HẠN CÒN TỒN TẠI
+- Kiểm thử tương tác thực tế bằng 2 thiết bị/emulator Android (Nhóm F #66–#75): NOT TESTED -> Trạng thái nghiệm thu: IMPLEMENTED — PENDING VERIFICATION.
+- Tích hợp LocationRepository::revokeSharingInsideTransaction() vào API rời đoàn/xóa thành viên của Thuận: PENDING INTEGRATION.
+- Lưu ý ổ C: trên máy kiểm thử dung lượng trống thấp (~1.3 GB), khi chạy flutter test/gradle trên Windows nên đặt TEMP/TMP sang ổ D: và dùng -Pkotlin.incremental=false khi build APK.
+
+Z. GIT DIFF --STAT, GIT STATUS VÀ ĐỀ XUẤT COMMIT MESSAGE
+ backend/core/LocationRepository.php                |  56 +-
+ backend/database/schema/00_cmp177_full_schema.sql  |  15 +
+ backend/tests/gps_api_integration_test.php         |   2 +-
+ backend/tests/gps_database_test.php                |   2 +-
+ backend/websocket/server.php                       | 143 ++++-
+ .../controllers/group_locations_controller.dart    | 633 +++++++++++++++++++--
+ lib/features/map/screens/personal_map_screen.dart  |  11 +
+ lib/features/map/widgets/group_map_widgets.dart    |  17 +
+ 8 files changed, 820 insertions(+), 59 deletions(-)
+
+Đề xuất commit message:
+feat(map): integrate realtime GPS tracking with shared WebSocket and REST fallback
+================================================================================

@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
 import '../../thien/contracts/thien_integrations.dart';
+import '../../thien/services/chat_websocket_client.dart';
 import '../models/group_member_location.dart';
+import '../models/location_realtime_event.dart';
 import '../models/location_sharing_models.dart';
 import '../services/location_api_service.dart';
 
-/// Trạng thái tải và đồng bộ danh sách vị trí đoàn (PROMPT 05 — REST API Polling).
+/// Trạng thái dữ liệu vị trí đoàn (giữ tương thích ngược với PROMPT 05).
 enum GroupLocationsPhase {
   idle,
   loading,
@@ -19,20 +22,37 @@ enum GroupLocationsPhase {
   error,
 }
 
-/// Điều phối tải, kiểm tra TTL, quyền riêng tư và REST API polling vị trí thành viên đoàn.
+/// Trạng thái kết nối realtime WebSocket và cơ chế dự phòng REST polling (PROMPT 06).
+enum GroupRealtimeMode {
+  idle,
+  connecting,
+  synchronizing,
+  realtime,
+  reconnecting,
+  pollingFallback,
+  offline,
+  sessionExpired,
+  noActiveGroup,
+  error,
+}
+
+/// Điều phối tải snapshot REST, đồng bộ WebSocket realtime, chống event cũ/trùng,
+/// tombstone thu hồi, TTL theo đồng hồ đơn điệu và REST polling dự phòng.
 ///
-/// Thiết kế tách biệt rõ các hook (`fetchSnapshot`, `validateLocations`, `applySnapshot`,
-/// `removeMarker`, `clearSession`, `expireLocations`) để sẵn sàng tích hợp WebSocket ở PROMPT 06.
-/// Không lưu lịch sử vị trí thành viên vào SQLite.
+/// Không lưu lịch sử vị trí hay buffer GPS vào SQLite.
 class GroupLocationsController extends ChangeNotifier {
   GroupLocationsController({
     required AuthSessionProvider authProvider,
     required LocationApiService apiService,
+    ChatRealtimeTransport? realtimeTransport,
     int? initialGroupId,
     this.pollingInterval = const Duration(seconds: 10),
+    this.reconciliationInterval = const Duration(seconds: 60),
     this.expirationCheckInterval = const Duration(seconds: 2),
     this.defaultTtlSeconds = 180,
     this.maxFutureSkewSeconds = 60,
+    this.maxSyncBufferSize = 100,
+    this.maxSeenEventIds = 500,
     this.retryBackoffDelays = const [
       Duration(seconds: 5),
       Duration(seconds: 10),
@@ -40,29 +60,54 @@ class GroupLocationsController extends ChangeNotifier {
       Duration(seconds: 40),
     ],
     DateTime Function()? clockUtc,
+    int Function()? monotonicMs,
     this.onSessionExpired,
   }) : _auth = authProvider,
        _api = apiService,
+       _realtime = realtimeTransport,
        _groupId = initialGroupId,
        _locationTtlSeconds = defaultTtlSeconds,
-       _clockUtc = clockUtc ?? (() => DateTime.now().toUtc());
+       _clockUtc = clockUtc ?? (() => DateTime.now().toUtc()),
+       _monotonicMs = _buildMonotonicSource(
+         clockUtc: clockUtc,
+         monotonicMs: monotonicMs,
+       );
+
+  static int Function() _buildMonotonicSource({
+    required DateTime Function()? clockUtc,
+    required int Function()? monotonicMs,
+  }) {
+    if (monotonicMs != null) return monotonicMs;
+    if (clockUtc != null) {
+      return () => clockUtc().toUtc().millisecondsSinceEpoch;
+    }
+    final sw = Stopwatch()..start();
+    return () => sw.elapsedMilliseconds;
+  }
 
   final AuthSessionProvider _auth;
   final LocationApiService _api;
+  final ChatRealtimeTransport? _realtime;
   final Duration pollingInterval;
+  final Duration reconciliationInterval;
   final Duration expirationCheckInterval;
   final int defaultTtlSeconds;
   final int maxFutureSkewSeconds;
+  final int maxSyncBufferSize;
+  final int maxSeenEventIds;
   final List<Duration> retryBackoffDelays;
   final DateTime Function() _clockUtc;
+  final int Function() _monotonicMs;
   final VoidCallback? onSessionExpired;
 
   int? _groupId;
   int? _boundUserId;
   GroupLocationsPhase _phase = GroupLocationsPhase.idle;
+  GroupRealtimeMode _realtimeMode = GroupRealtimeMode.idle;
   List<GroupMemberLocation> _locations = const <GroupMemberLocation>[];
   DateTime? _lastSyncedAtUtc;
-  Duration _serverClockOffset = Duration.zero;
+  DateTime? _anchorServerUtc;
+  int? _anchorMonotonicMs;
   int _locationTtlSeconds;
   String? _errorMessage;
   String? _errorCode;
@@ -73,13 +118,26 @@ class GroupLocationsController extends ChangeNotifier {
   int _backoffAttempt = 0;
   Duration? _lastScheduledDelay;
 
+  // Đồng bộ snapshot + WebSocket (buffer giới hạn & chống event cũ/trùng).
+  bool _isSynchronizingSnapshot = false;
+  bool _syncBufferOverflow = false;
+  final List<LocationRealtimeEvent> _syncBuffer = <LocationRealtimeEvent>[];
+  final LinkedHashSet<String> _seenEventIds = LinkedHashSet<String>();
+  final Map<int, int> _revokedConsentVersions = <int, int>{};
+
   Timer? _pollTimer;
   Timer? _expirationTimer;
   Future<void>? _inFlightFetch;
+  StreamSubscription<WsConnectionState>? _wsStateSub;
+  StreamSubscription<WsIncomingEvent>? _wsEventSub;
+  bool _wsJoinedCurrentGroup = false;
 
   int? get groupId => _groupId;
   int? get currentUserId => _auth.currentSession?.userId;
   GroupLocationsPhase get phase => _phase;
+  GroupRealtimeMode get realtimeMode => _realtimeMode;
+  bool get isRealtimeActive => _realtimeMode == GroupRealtimeMode.realtime;
+  bool get hasRealtimeTransport => _realtime != null;
   List<GroupMemberLocation> get locations => _locations;
   DateTime? get lastSyncedAtUtc => _lastSyncedAtUtc;
   int get locationTtlSeconds => _locationTtlSeconds;
@@ -91,7 +149,10 @@ class GroupLocationsController extends ChangeNotifier {
   bool get hasActivePollingTimer => _pollTimer != null;
   bool get hasActiveExpirationTimer => _expirationTimer != null;
   bool get hasInFlightRequest => _inFlightFetch != null;
+  bool get hasRealtimeSubscriptions =>
+      _wsStateSub != null || _wsEventSub != null;
   Duration? get lastScheduledDelay => _lastScheduledDelay;
+  int get syncBufferLength => _syncBuffer.length;
 
   int get validMemberCount => _locations.length;
 
@@ -119,43 +180,129 @@ class GroupLocationsController extends ChangeNotifier {
     return null;
   }
 
-  /// Thời điểm máy chủ ước lượng tại hiện tại dựa trên `server_time_utc` gần nhất.
-  DateTime get estimatedServerNowUtc =>
-      _clockUtc().toUtc().add(_serverClockOffset);
+  /// Thời điểm máy chủ ước lượng dựa trên `server_time_utc` gần nhất + đồng hồ đơn điệu.
+  /// Không bị kéo dài TTL khi người dùng chỉnh lùi đồng hồ hệ thống.
+  DateTime get estimatedServerNowUtc {
+    final anchorUtc = _anchorServerUtc;
+    final anchorMono = _anchorMonotonicMs;
+    if (anchorUtc == null || anchorMono == null) {
+      return _clockUtc().toUtc();
+    }
+    final elapsedMs = _monotonicMs() - anchorMono;
+    final safeElapsed = elapsedMs < 0 ? 0 : elapsedMs;
+    return anchorUtc.add(Duration(milliseconds: safeElapsed));
+  }
 
-  String get statusLabel => switch (_phase) {
-    GroupLocationsPhase.idle => 'Chưa đồng bộ vị trí đoàn',
-    GroupLocationsPhase.loading => 'Đang tải vị trí đoàn...',
-    GroupLocationsPhase.ready => 'Đang đồng bộ vị trí đoàn (định kỳ)',
-    GroupLocationsPhase.empty => 'Chưa có thành viên nào chia sẻ vị trí',
-    GroupLocationsPhase.noActiveGroup => 'Bạn chưa thuộc đoàn đang hoạt động',
-    GroupLocationsPhase.offline =>
-      'Mất kết nối – không thể cập nhật vị trí thành viên',
-    GroupLocationsPhase.sessionExpired => 'Phiên đăng nhập đã hết hạn',
-    GroupLocationsPhase.error =>
-      _errorMessage ?? 'Không thể tải danh sách vị trí đoàn',
+  /// Nhãn trạng thái kết nối rõ ràng theo PROMPT 06.
+  String get connectionStatusLabel => switch (_realtimeMode) {
+    GroupRealtimeMode.idle => 'Chưa kết nối',
+    GroupRealtimeMode.connecting => 'Đang kết nối',
+    GroupRealtimeMode.synchronizing => 'Đang đồng bộ',
+    GroupRealtimeMode.realtime => 'Trực tiếp',
+    GroupRealtimeMode.reconnecting => 'Đang kết nối lại',
+    GroupRealtimeMode.pollingFallback => 'Cập nhật định kỳ',
+    GroupRealtimeMode.offline => 'Mất kết nối',
+    GroupRealtimeMode.sessionExpired => 'Phiên đăng nhập hết hạn',
+    GroupRealtimeMode.noActiveGroup => 'Chưa thuộc đoàn',
+    GroupRealtimeMode.error => 'Lỗi kết nối',
   };
 
-  /// Kích hoạt polling khi màn hình bản đồ đang hiển thị ở foreground.
+  String get statusLabel {
+    if (_phase == GroupLocationsPhase.empty) {
+      return 'Chưa có thành viên nào chia sẻ vị trí';
+    }
+    if (_phase == GroupLocationsPhase.noActiveGroup) {
+      return 'Bạn chưa thuộc đoàn đang hoạt động';
+    }
+    if (_phase == GroupLocationsPhase.sessionExpired) {
+      return 'Phiên đăng nhập đã hết hạn';
+    }
+    if (_phase == GroupLocationsPhase.offline) {
+      return 'Mất kết nối – không thể cập nhật vị trí thành viên';
+    }
+    if (_phase == GroupLocationsPhase.error) {
+      return _errorMessage ?? 'Không thể tải danh sách vị trí đoàn';
+    }
+    if (_phase == GroupLocationsPhase.loading) {
+      return 'Đang tải vị trí đoàn...';
+    }
+    if (_realtimeMode == GroupRealtimeMode.realtime) {
+      return 'Trực tiếp qua WebSocket';
+    }
+    if (_realtimeMode == GroupRealtimeMode.synchronizing) {
+      return 'Đang đồng bộ vị trí đoàn...';
+    }
+    if (_realtimeMode == GroupRealtimeMode.reconnecting) {
+      return 'Đang kết nối lại – cập nhật định kỳ';
+    }
+    if (_phase == GroupLocationsPhase.ready) {
+      return 'Đang đồng bộ vị trí đoàn (định kỳ)';
+    }
+    return 'Chưa đồng bộ vị trí đoàn';
+  }
+
+  /// Kích hoạt đồng bộ vị trí đoàn (WebSocket realtime nếu có transport, ngược lại REST polling).
   Future<void> startPolling() {
     if (_disposed) return Future<void>.value();
-    if (_isActive && (_inFlightFetch != null || _pollTimer != null)) {
+    if (_isActive &&
+        (_inFlightFetch != null ||
+            _pollTimer != null ||
+            _realtimeMode == GroupRealtimeMode.realtime)) {
       return _inFlightFetch ?? Future<void>.value();
     }
     _isActive = true;
     _startExpirationTimer();
+
+    final session = _auth.currentSession;
+    final gid = _groupId;
+    if (session == null || session.accessToken.trim().isEmpty) {
+      clearSession(nextPhase: GroupLocationsPhase.sessionExpired);
+      return Future<void>.value();
+    }
+    if (gid == null || gid <= 0) {
+      _locations = const <GroupMemberLocation>[];
+      _lastSyncedAtUtc = null;
+      _cancelPollTimer();
+      _realtimeMode = GroupRealtimeMode.noActiveGroup;
+      _setPhase(GroupLocationsPhase.noActiveGroup);
+      return Future<void>.value();
+    }
+
+    if (_realtime != null) {
+      _attachRealtimeListeners();
+      _wsJoinedCurrentGroup = false;
+      _realtimeMode = GroupRealtimeMode.connecting;
+      _notifySafe();
+      unawaited(
+        _realtime.connect(accessToken: session.accessToken, groupId: gid),
+      );
+    } else {
+      _realtimeMode = GroupRealtimeMode.pollingFallback;
+    }
+
     return fetchSnapshot();
   }
 
-  /// Dừng polling khi rời màn hình bản đồ, chuyển tab hoặc xuống nền.
+  /// Dừng polling và hủy đăng ký sự kiện WebSocket khi rời màn hình / chuyển tab / xuống nền.
   void stopPolling() {
     if (_disposed) return;
     _isActive = false;
     _generation++;
+    _wsJoinedCurrentGroup = false;
+    _isSynchronizingSnapshot = false;
+    _syncBuffer.clear();
+    _syncBufferOverflow = false;
     _cancelPollTimer();
     _cancelExpirationTimer();
+    _detachRealtimeListeners(disconnectTransport: true);
     _inFlightFetch = null;
     _isRefreshing = false;
+    if (_realtimeMode == GroupRealtimeMode.realtime ||
+        _realtimeMode == GroupRealtimeMode.connecting ||
+        _realtimeMode == GroupRealtimeMode.synchronizing ||
+        _realtimeMode == GroupRealtimeMode.reconnecting) {
+      _realtimeMode = GroupRealtimeMode.idle;
+    }
   }
 
   void onAppPaused() {
@@ -179,7 +326,7 @@ class GroupLocationsController extends ChangeNotifier {
     return fetchSnapshot(manual: true);
   }
 
-  /// Chuyển đoàn: xóa ngay dữ liệu cũ, dừng polling phiên cũ, vô hiệu hóa request đang chờ.
+  /// Chuyển đoàn: xóa ngay dữ liệu cũ, tombstone cũ, buffer cũ và đăng ký đoàn mới.
   Future<void> switchGroup(int? newGroupId) {
     if (_disposed) return Future<void>.value();
     if (_groupId == newGroupId &&
@@ -189,11 +336,18 @@ class GroupLocationsController extends ChangeNotifier {
     _groupId = newGroupId;
     _boundUserId = _auth.currentSession?.userId;
     _generation++;
+    _wsJoinedCurrentGroup = false;
+    _isSynchronizingSnapshot = false;
+    _syncBuffer.clear();
+    _syncBufferOverflow = false;
+    _seenEventIds.clear();
+    _revokedConsentVersions.clear();
     _cancelPollTimer();
     _inFlightFetch = null;
     _locations = const <GroupMemberLocation>[];
     _lastSyncedAtUtc = null;
-    _serverClockOffset = Duration.zero;
+    _anchorServerUtc = null;
+    _anchorMonotonicMs = null;
     _locationTtlSeconds = defaultTtlSeconds;
     _errorMessage = null;
     _errorCode = null;
@@ -201,39 +355,72 @@ class GroupLocationsController extends ChangeNotifier {
     _isRefreshing = false;
 
     if (newGroupId == null || newGroupId <= 0) {
+      _detachRealtimeListeners(disconnectTransport: true);
+      _realtimeMode = GroupRealtimeMode.noActiveGroup;
       _setPhase(GroupLocationsPhase.noActiveGroup);
       return Future<void>.value();
     }
 
     if (_isActive) {
+      final session = _auth.currentSession;
+      if (_realtime != null &&
+          session != null &&
+          session.accessToken.trim().isNotEmpty) {
+        _attachRealtimeListeners();
+        _realtimeMode = GroupRealtimeMode.connecting;
+        unawaited(
+          _realtime.connect(
+            accessToken: session.accessToken,
+            groupId: newGroupId,
+          ),
+        );
+      } else {
+        _realtimeMode = GroupRealtimeMode.pollingFallback;
+      }
       return fetchSnapshot();
     }
+    _realtimeMode = GroupRealtimeMode.idle;
     _setPhase(GroupLocationsPhase.idle);
     return Future<void>.value();
   }
 
-  /// Gọi khi đăng xuất hoặc đổi tài khoản: xóa sạch marker từ xa và dừng mọi timer/request cũ.
+  /// Gọi khi đăng xuất hoặc đổi tài khoản: xóa sạch marker từ xa, dừng mọi timer và ngắt WS.
   void clearSession({
     GroupLocationsPhase nextPhase = GroupLocationsPhase.idle,
   }) {
     _generation++;
     _isActive = false;
+    _wsJoinedCurrentGroup = false;
+    _isSynchronizingSnapshot = false;
+    _syncBuffer.clear();
+    _syncBufferOverflow = false;
+    _seenEventIds.clear();
+    _revokedConsentVersions.clear();
     _cancelPollTimer();
     _cancelExpirationTimer();
+    _detachRealtimeListeners(disconnectTransport: true);
     _inFlightFetch = null;
     _isRefreshing = false;
     _locations = const <GroupMemberLocation>[];
     _lastSyncedAtUtc = null;
-    _serverClockOffset = Duration.zero;
+    _anchorServerUtc = null;
+    _anchorMonotonicMs = null;
     _locationTtlSeconds = defaultTtlSeconds;
     _errorMessage = null;
     _errorCode = null;
     _backoffAttempt = 0;
     _boundUserId = _auth.currentSession?.userId;
+    _realtimeMode = switch (nextPhase) {
+      GroupLocationsPhase.sessionExpired => GroupRealtimeMode.sessionExpired,
+      GroupLocationsPhase.noActiveGroup => GroupRealtimeMode.noActiveGroup,
+      GroupLocationsPhase.offline => GroupRealtimeMode.offline,
+      GroupLocationsPhase.error => GroupRealtimeMode.error,
+      _ => GroupRealtimeMode.idle,
+    };
     _setPhase(nextPhase);
   }
 
-  /// Tải snapshot vị trí đoàn từ PHP REST API (hook chính cho polling và refresh).
+  /// Tải snapshot vị trí đoàn từ PHP REST API.
   Future<void> fetchSnapshot({bool manual = false}) {
     if (_disposed) return Future<void>.value();
     if (_inFlightFetch != null) {
@@ -246,11 +433,13 @@ class GroupLocationsController extends ChangeNotifier {
       return Future<void>.value();
     }
 
-    // Nếu tài khoản đã đổi kể từ lần đồng bộ trước -> xóa sạch dữ liệu cũ ngay lập tức.
     if (_boundUserId != null && _boundUserId != session.userId) {
       _locations = const <GroupMemberLocation>[];
       _lastSyncedAtUtc = null;
-      _serverClockOffset = Duration.zero;
+      _anchorServerUtc = null;
+      _anchorMonotonicMs = null;
+      _seenEventIds.clear();
+      _revokedConsentVersions.clear();
       _backoffAttempt = 0;
     }
     _boundUserId = session.userId;
@@ -260,6 +449,7 @@ class GroupLocationsController extends ChangeNotifier {
       _locations = const <GroupMemberLocation>[];
       _lastSyncedAtUtc = null;
       _cancelPollTimer();
+      _realtimeMode = GroupRealtimeMode.noActiveGroup;
       _setPhase(GroupLocationsPhase.noActiveGroup);
       return Future<void>.value();
     }
@@ -288,6 +478,7 @@ class GroupLocationsController extends ChangeNotifier {
     required int groupId,
   }) async {
     Duration? nextDelay;
+    var needsResyncAfterOverflow = false;
     try {
       final snapshot = await _api.getGroupLocations(groupId: groupId);
       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
@@ -298,6 +489,7 @@ class GroupLocationsController extends ChangeNotifier {
         _errorCode = 'GROUP_MISMATCH';
         _errorMessage = 'Phản hồi vị trí không khớp đoàn đang xem.';
         _locations = const <GroupMemberLocation>[];
+        _realtimeMode = GroupRealtimeMode.error;
         _setPhase(GroupLocationsPhase.error);
         nextDelay = _nextBackoffDelay();
         return;
@@ -305,19 +497,55 @@ class GroupLocationsController extends ChangeNotifier {
 
       _backoffAttempt = 0;
       applySnapshot(snapshot);
-      nextDelay = pollingInterval;
+
+      if (_isSynchronizingSnapshot) {
+        if (_syncBufferOverflow) {
+          _syncBuffer.clear();
+          _syncBufferOverflow = false;
+          needsResyncAfterOverflow = true;
+        } else {
+          final buffered = List<LocationRealtimeEvent>.of(_syncBuffer);
+          _syncBuffer.clear();
+          _isSynchronizingSnapshot = false;
+          for (final evt in buffered) {
+            _applyRealtimeEventDirect(evt);
+          }
+          if (_wsJoinedCurrentGroup &&
+              _realtime?.currentState == WsConnectionState.connected) {
+            _realtimeMode = GroupRealtimeMode.realtime;
+            _notifySafe();
+          }
+        }
+      } else if (_wsJoinedCurrentGroup &&
+          _realtime?.currentState == WsConnectionState.connected) {
+        _realtimeMode = GroupRealtimeMode.realtime;
+        _notifySafe();
+      } else if (_realtime == null) {
+        _realtimeMode = GroupRealtimeMode.pollingFallback;
+      }
+
+      nextDelay = _realtimeMode == GroupRealtimeMode.realtime
+          ? reconciliationInterval
+          : pollingInterval;
     } on LocationApiException catch (e) {
       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
         return;
       }
+      _isSynchronizingSnapshot = false;
+      _syncBuffer.clear();
+      _syncBufferOverflow = false;
       nextDelay = _handleApiError(e);
     } catch (_) {
       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
         return;
       }
+      _isSynchronizingSnapshot = false;
+      _syncBuffer.clear();
+      _syncBufferOverflow = false;
       _errorCode = 'UNEXPECTED_ERROR';
       _errorMessage = 'Không thể tải danh sách vị trí đoàn.';
       expireLocations();
+      _realtimeMode = GroupRealtimeMode.error;
       _setPhase(GroupLocationsPhase.error);
       nextDelay = _nextBackoffDelay();
     } finally {
@@ -325,14 +553,16 @@ class GroupLocationsController extends ChangeNotifier {
         _isRefreshing = false;
         _inFlightFetch = null;
         _notifySafe();
-        if (_isActive && nextDelay != null) {
+        if (needsResyncAfterOverflow && _isActive) {
+          unawaited(fetchSnapshot(manual: true));
+        } else if (_isActive && nextDelay != null) {
           _scheduleNextPoll(delay: nextDelay, generation: gen);
         }
       }
     }
   }
 
-  /// Kiểm tra hợp lệ danh sách vị trí theo đoàn, TTL và chống trùng `userId` (sẵn sàng cho WS).
+  /// Kiểm tra hợp lệ danh sách vị trí theo đoàn, TTL và chống trùng `userId`.
   List<GroupMemberLocation> validateLocations(
     Iterable<GroupMemberLocation> raw, {
     required int groupId,
@@ -350,48 +580,195 @@ class GroupLocationsController extends ChangeNotifier {
         continue;
       }
       final existing = byUser[loc.userId];
-      if (existing == null ||
-          loc.capturedAtUtc.isAfter(existing.capturedAtUtc) ||
-          (loc.capturedAtUtc.isAtSameMomentAs(existing.capturedAtUtc) &&
-              loc.receivedAtUtc.isAfter(existing.receivedAtUtc))) {
+      if (existing == null || _isNewerLocation(loc, existing)) {
         byUser[loc.userId] = loc;
       }
     }
-
-    final sorted = byUser.values.toList()
-      ..sort((a, b) {
-        final roleCmp = a.role.sortPriority.compareTo(b.role.sortPriority);
-        if (roleCmp != 0) return roleCmp;
-        return b.receivedAtUtc.compareTo(a.receivedAtUtc);
-      });
-    return List<GroupMemberLocation>.unmodifiable(sorted);
+    return _sortUnmodifiable(byUser.values);
   }
 
-  /// Thay thế toàn bộ snapshot hiện tại (xóa marker không còn trong snapshot mới).
+  /// Áp dụng snapshot REST mới nhất: thay thế danh sách cũ, nhưng không để snapshot cũ
+  /// phục hồi marker đã bị thu hồi (tombstone) hoặc ghi đè sự kiện WebSocket mới hơn.
   void applySnapshot(GroupLocationsSnapshot snapshot) {
     if (_disposed || _groupId != snapshot.groupId) return;
 
-    final localNowUtc = _clockUtc().toUtc();
-    _serverClockOffset = snapshot.serverTimeUtc.toUtc().difference(localNowUtc);
+    _updateServerTimeAnchor(snapshot.serverTimeUtc);
     _locationTtlSeconds = snapshot.locationTtlSeconds;
     _lastSyncedAtUtc = snapshot.serverTimeUtc.toUtc();
     _errorMessage = null;
     _errorCode = null;
 
-    _locations = validateLocations(
+    final previousByUser = <int, GroupMemberLocation>{
+      for (final m in _locations) m.userId: m,
+    };
+
+    final validated = validateLocations(
       snapshot.locations,
       groupId: snapshot.groupId,
       referenceServerUtc: snapshot.serverTimeUtc.toUtc(),
       ttlSeconds: snapshot.locationTtlSeconds,
     );
 
+    final merged = <GroupMemberLocation>[];
+    for (final item in validated) {
+      // Không phục hồi marker có consent_version đã bị thu hồi qua WebSocket.
+      final revokedVer = _revokedConsentVersions[item.userId];
+      if (revokedVer != null &&
+          item.consentVersion != null &&
+          item.consentVersion! <= revokedVer) {
+        continue;
+      }
+      // Không để snapshot cũ ghi đè sự kiện WebSocket mới hơn đã áp dụng trước đó.
+      final prev = previousByUser[item.userId];
+      if (prev != null &&
+          _isSynchronizingSnapshot &&
+          _isNewerLocation(prev, item) &&
+          prev.isFreshAt(
+            snapshot.serverTimeUtc.toUtc(),
+            ttlSeconds: snapshot.locationTtlSeconds,
+            maxFutureSkewSeconds: maxFutureSkewSeconds,
+          )) {
+        merged.add(prev);
+      } else {
+        merged.add(item);
+      }
+    }
+
+    _locations = _sortUnmodifiable(merged);
     _phase = _locations.isEmpty
         ? GroupLocationsPhase.empty
         : GroupLocationsPhase.ready;
     _notifySafe();
   }
 
-  /// Xóa một marker cụ thể khỏi bản đồ (hook cho sự kiện thu hồi / rời đoàn ở PROMPT 06).
+  /// Xử lý sự kiện `location.updated` nhận từ WebSocket.
+  void applyLocationUpdate(LocationUpdatedEvent event) {
+    if (_disposed || !_isActive) return;
+    if (_groupId != event.groupId) return;
+    final session = _auth.currentSession;
+    if (session == null ||
+        (_boundUserId != null && _boundUserId != session.userId)) {
+      return;
+    }
+
+    if (_isSynchronizingSnapshot) {
+      _enqueueSyncBuffer(event);
+      return;
+    }
+    _applyRealtimeEventDirect(event);
+  }
+
+  /// Xử lý sự kiện `location.revoked` nhận từ WebSocket.
+  void applyLocationRevoke(LocationRevokedEvent event) {
+    if (_disposed || !_isActive) return;
+    if (_groupId != event.groupId) return;
+    final session = _auth.currentSession;
+    if (session == null ||
+        (_boundUserId != null && _boundUserId != session.userId)) {
+      return;
+    }
+
+    if (_isSynchronizingSnapshot) {
+      _enqueueSyncBuffer(event);
+      return;
+    }
+    _applyRealtimeEventDirect(event);
+  }
+
+  void _enqueueSyncBuffer(LocationRealtimeEvent event) {
+    if (_syncBuffer.length >= maxSyncBufferSize) {
+      _syncBufferOverflow = true;
+      return;
+    }
+    _syncBuffer.add(event);
+  }
+
+  void _applyRealtimeEventDirect(LocationRealtimeEvent event) {
+    if (_disposed || _groupId != event.groupId) return;
+
+    if (event is LocationSnapshotRequiredEvent) {
+      unawaited(fetchSnapshot(manual: true));
+      return;
+    }
+
+    if (event is LocationRevokedEvent) {
+      if (!_rememberEventId(event.eventId)) return;
+      _updateServerTimeAnchor(event.serverTimeUtc);
+
+      final existing = findByUserId(event.userId);
+      // Không để event thu hồi của phiên cũ xóa marker thuộc phiên chia sẻ mới hơn.
+      if (existing != null &&
+          existing.consentVersion != null &&
+          event.consentVersion < existing.consentVersion!) {
+        return;
+      }
+
+      final prevRevoked = _revokedConsentVersions[event.userId] ?? 0;
+      if (event.consentVersion > prevRevoked) {
+        _revokedConsentVersions[event.userId] = event.consentVersion;
+      }
+      removeMarker(event.userId);
+      return;
+    }
+
+    if (event is LocationUpdatedEvent) {
+      if (!_rememberEventId(event.eventId)) return;
+      _updateServerTimeAnchor(event.serverTimeUtc);
+
+      // Chặn event cập nhật cũ đến sau khi phiên này đã bị thu hồi (tombstone).
+      final revokedVer = _revokedConsentVersions[event.userId];
+      if (revokedVer != null && event.consentVersion <= revokedVer) {
+        return;
+      }
+
+      // Kiểm tra TTL theo mốc server_time_utc (không kéo dài TTL bằng thời điểm nhận).
+      if (!event.member.isFreshAt(
+        estimatedServerNowUtc,
+        ttlSeconds: _locationTtlSeconds,
+        maxFutureSkewSeconds: maxFutureSkewSeconds,
+      )) {
+        return;
+      }
+
+      final existing = findByUserId(event.userId);
+      if (existing != null && !_isNewerLocation(event.member, existing)) {
+        return;
+      }
+
+      final updatedList = <GroupMemberLocation>[
+        for (final loc in _locations)
+          if (loc.userId != event.userId) loc,
+        event.member,
+      ];
+      _locations = _sortUnmodifiable(updatedList);
+      _lastSyncedAtUtc = event.serverTimeUtc.toUtc();
+      _errorMessage = null;
+      _errorCode = null;
+      _phase = GroupLocationsPhase.ready;
+      _notifySafe();
+    }
+  }
+
+  bool _isNewerLocation(
+    GroupMemberLocation candidate,
+    GroupMemberLocation current,
+  ) {
+    final cVer = candidate.consentVersion;
+    final curVer = current.consentVersion;
+    if (cVer != null && curVer != null) {
+      if (cVer > curVer) return true;
+      if (cVer < curVer) return false;
+    }
+    if (candidate.capturedAtUtc.isAfter(current.capturedAtUtc)) {
+      return true;
+    }
+    if (candidate.capturedAtUtc.isBefore(current.capturedAtUtc)) {
+      return false;
+    }
+    return candidate.receivedAtUtc.isAfter(current.receivedAtUtc);
+  }
+
+  /// Xóa một marker cụ thể khỏi bản đồ (đồng thời kích hoạt tự đóng MemberLocationSheet).
   void removeMarker(int userId) {
     if (_disposed) return;
     final next = _locations.where((loc) => loc.userId != userId).toList();
@@ -403,7 +780,7 @@ class GroupLocationsController extends ChangeNotifier {
     _notifySafe();
   }
 
-  /// Loại bỏ các marker đã vượt quá TTL ngay cả khi chưa nhận được snapshot mới.
+  /// Loại bỏ các marker đã vượt quá TTL ngay cả khi không nhận thêm event hay snapshot.
   bool expireLocations() {
     if (_disposed || _locations.isEmpty) return false;
     final refServerNow = estimatedServerNowUtc;
@@ -426,6 +803,140 @@ class GroupLocationsController extends ChangeNotifier {
     return true;
   }
 
+  void _attachRealtimeListeners() {
+    final transport = _realtime;
+    if (transport == null) return;
+    _wsStateSub ??= transport.connectionStates.listen(_handleWsConnectionState);
+    _wsEventSub ??= transport.events.listen(_handleWsIncomingEvent);
+  }
+
+  void _detachRealtimeListeners({required bool disconnectTransport}) {
+    final stateSub = _wsStateSub;
+    final eventSub = _wsEventSub;
+    _wsStateSub = null;
+    _wsEventSub = null;
+    if (stateSub != null) unawaited(stateSub.cancel());
+    if (eventSub != null) unawaited(eventSub.cancel());
+    if (disconnectTransport && _realtime != null) {
+      unawaited(_realtime.disconnect());
+    }
+  }
+
+  void _handleWsConnectionState(WsConnectionState state) {
+    if (_disposed || !_isActive) return;
+    if (state == WsConnectionState.connecting) {
+      _wsJoinedCurrentGroup = false;
+      if (_realtimeMode != GroupRealtimeMode.synchronizing) {
+        _realtimeMode = GroupRealtimeMode.connecting;
+        _notifySafe();
+      }
+      return;
+    }
+
+    if (state == WsConnectionState.reconnecting ||
+        state == WsConnectionState.disconnected) {
+      final wasRealtime = _realtimeMode == GroupRealtimeMode.realtime;
+      _wsJoinedCurrentGroup = false;
+      _isSynchronizingSnapshot = false;
+      _syncBuffer.clear();
+      _syncBufferOverflow = false;
+
+      if (_phase == GroupLocationsPhase.sessionExpired ||
+          _phase == GroupLocationsPhase.noActiveGroup) {
+        return;
+      }
+
+      _realtimeMode = state == WsConnectionState.reconnecting
+          ? GroupRealtimeMode.reconnecting
+          : GroupRealtimeMode.pollingFallback;
+      _notifySafe();
+
+      // Tự động chuyển sang REST polling dự phòng khi WebSocket ngắt kết nối.
+      if (wasRealtime || _pollTimer == null) {
+        if (_inFlightFetch == null) {
+          unawaited(fetchSnapshot());
+        } else {
+          _scheduleNextPoll(delay: pollingInterval, generation: _generation);
+        }
+      }
+    }
+  }
+
+  void _handleWsIncomingEvent(WsIncomingEvent raw) {
+    if (_disposed || !_isActive) return;
+    final gid = _groupId;
+
+    if (raw.type == 'joined_group' && raw.payload['group_id'] == gid) {
+      _wsJoinedCurrentGroup = true;
+      _isSynchronizingSnapshot = true;
+      _syncBuffer.clear();
+      _syncBufferOverflow = false;
+      _realtimeMode = GroupRealtimeMode.synchronizing;
+      _notifySafe();
+      // Đồng bộ snapshot REST ngay sau khi subscription đoàn được xác nhận.
+      if (_inFlightFetch == null) {
+        unawaited(fetchSnapshot(manual: true));
+      }
+      return;
+    }
+
+    if (raw.type == 'error') {
+      final code = raw.payload['code'];
+      if (code == 'SESSION_EXPIRED') {
+        clearSession(nextPhase: GroupLocationsPhase.sessionExpired);
+        onSessionExpired?.call();
+        return;
+      }
+      if (code == 'FORBIDDEN_GROUP' && raw.payload['group_id'] == gid) {
+        clearSession(nextPhase: GroupLocationsPhase.noActiveGroup);
+        return;
+      }
+      return;
+    }
+
+    final parsed = LocationRealtimeEvent.tryParse(raw.payload);
+    if (parsed == null) return;
+    if (parsed is LocationUpdatedEvent) {
+      applyLocationUpdate(parsed);
+    } else if (parsed is LocationRevokedEvent) {
+      applyLocationRevoke(parsed);
+    } else if (parsed is LocationSnapshotRequiredEvent) {
+      if (parsed.groupId == gid) {
+        unawaited(fetchSnapshot(manual: true));
+      }
+    }
+  }
+
+  bool _rememberEventId(String eventId) {
+    if (_seenEventIds.contains(eventId)) return false;
+    _seenEventIds.add(eventId);
+    while (_seenEventIds.length > maxSeenEventIds) {
+      _seenEventIds.remove(_seenEventIds.first);
+    }
+    return true;
+  }
+
+  void _updateServerTimeAnchor(DateTime serverTimeUtc) {
+    final utc = serverTimeUtc.toUtc();
+    if (_anchorServerUtc != null && utc.isBefore(_anchorServerUtc!)) {
+      return;
+    }
+    _anchorServerUtc = utc;
+    _anchorMonotonicMs = _monotonicMs();
+  }
+
+  List<GroupMemberLocation> _sortUnmodifiable(
+    Iterable<GroupMemberLocation> items,
+  ) {
+    final sorted = items.toList()
+      ..sort((a, b) {
+        final roleCmp = a.role.sortPriority.compareTo(b.role.sortPriority);
+        if (roleCmp != 0) return roleCmp;
+        return b.receivedAtUtc.compareTo(a.receivedAtUtc);
+      });
+    return List<GroupMemberLocation>.unmodifiable(sorted);
+  }
+
   Duration? _handleApiError(LocationApiException e) {
     _errorCode = e.code;
     switch (e.kind) {
@@ -434,7 +945,10 @@ class GroupLocationsController extends ChangeNotifier {
         _lastSyncedAtUtc = null;
         _errorMessage = e.message;
         _isActive = false;
+        _wsJoinedCurrentGroup = false;
         _cancelExpirationTimer();
+        _detachRealtimeListeners(disconnectTransport: true);
+        _realtimeMode = GroupRealtimeMode.sessionExpired;
         _setPhase(GroupLocationsPhase.sessionExpired);
         onSessionExpired?.call();
         return null;
@@ -443,15 +957,18 @@ class GroupLocationsController extends ChangeNotifier {
         _lastSyncedAtUtc = null;
         _errorMessage = e.message;
         _isActive = false;
+        _wsJoinedCurrentGroup = false;
         _cancelExpirationTimer();
+        _detachRealtimeListeners(disconnectTransport: true);
+        _realtimeMode = GroupRealtimeMode.noActiveGroup;
         _setPhase(GroupLocationsPhase.noActiveGroup);
         return null;
       case LocationApiErrorKind.network:
       case LocationApiErrorKind.timeout:
-        // Ưu tiên quyền riêng tư: ẩn marker từ xa ngay khi mất kết nối.
         _locations = const <GroupMemberLocation>[];
         _errorMessage =
             'Mất kết nối mạng – không thể cập nhật vị trí thành viên.';
+        _realtimeMode = GroupRealtimeMode.offline;
         _setPhase(GroupLocationsPhase.offline);
         return _nextBackoffDelay();
       case LocationApiErrorKind.rateLimited:
@@ -459,6 +976,9 @@ class GroupLocationsController extends ChangeNotifier {
         _errorMessage =
             'Tải vị trí hơi nhanh, tự động thử lại sau ${waitSec}s.';
         expireLocations();
+        if (_realtimeMode != GroupRealtimeMode.realtime) {
+          _realtimeMode = GroupRealtimeMode.error;
+        }
         _setPhase(GroupLocationsPhase.error);
         return Duration(seconds: waitSec);
       case LocationApiErrorKind.validation:
@@ -467,6 +987,9 @@ class GroupLocationsController extends ChangeNotifier {
       case LocationApiErrorKind.server:
         _errorMessage = e.message;
         expireLocations();
+        if (_realtimeMode != GroupRealtimeMode.realtime) {
+          _realtimeMode = GroupRealtimeMode.error;
+        }
         _setPhase(GroupLocationsPhase.error);
         return _nextBackoffDelay();
     }
@@ -535,9 +1058,11 @@ class GroupLocationsController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _isActive = false;
+    _wsJoinedCurrentGroup = false;
     _generation++;
     _cancelPollTimer();
     _cancelExpirationTimer();
+    _detachRealtimeListeners(disconnectTransport: true);
     _inFlightFetch = null;
     super.dispose();
   }

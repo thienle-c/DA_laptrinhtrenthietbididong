@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../thien/contracts/thien_integrations.dart';
+import '../../thien/services/chat_websocket_client.dart';
 import '../../thien/services/thien_api_config.dart';
 import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
 import '../controllers/group_locations_controller.dart';
@@ -70,6 +71,7 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
   LocationSharingController? _sharingController;
   GroupLocationsController? _groupLocationsController;
   HttpLocationApiService? _ownedApiService;
+  ChatWebSocketClient? _ownedRealtimeTransport;
   SqlitePendingRevokeStore? _ownedRevokeStore;
   bool _ownsSharingController = false;
   bool _ownsGroupLocationsController = false;
@@ -113,9 +115,15 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
       _groupLocationsController = widget.groupLocationsController;
     } else if (widget.apiConfig != null && widget.authProvider != null) {
       final api = ensureOwnedApi()!;
+      if (widget.apiConfig!.wsUrl.trim().isNotEmpty) {
+        _ownedRealtimeTransport = ChatWebSocketClient(
+          wsUrl: widget.apiConfig!.wsUrl,
+        );
+      }
       _groupLocationsController = GroupLocationsController(
         authProvider: widget.authProvider!,
         apiService: api,
+        realtimeTransport: _ownedRealtimeTransport,
         initialGroupId: widget.groupId,
         onSessionExpired: widget.onSessionExpired,
       );
@@ -181,6 +189,9 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
     _groupLocationsController?.stopPolling();
     if (_ownsGroupLocationsController) {
       _groupLocationsController?.dispose();
+    }
+    if (_ownedRealtimeTransport != null) {
+      unawaited(_ownedRealtimeTransport!.dispose());
     }
     if (_ownsSharingController) {
       _sharingController?.dispose();

@@ -1,0 +1,3495 @@
+﻿commit b87eb55778bcef6be855f154dc9a14d1f250af7d
+Author: minhthien26102005 <minhthien26102005@gmail.com>
+Date:   Wed Dec 16 14:14:20 2026 +0700
+
+    feat: implement unified shell and map-based group location sharing features
+
+diff --git a/docs/GPS_GROUP_MAP_DOCUMENTATION.md b/docs/GPS_GROUP_MAP_DOCUMENTATION.md
+new file mode 100644
+index 0000000..7464dca
+--- /dev/null
++++ b/docs/GPS_GROUP_MAP_DOCUMENTATION.md
+@@ -0,0 +1,183 @@
++# T├ÇI LIß╗åU Kß╗╕ THUß║¼T: Bß║óN ─Éß╗Æ ─ÉO├ÇN V├Ç THEO D├òI Vß╗è TR├ì TH├ÇNH VI├èN (PROMPT 05)
++
++Dß╗▒ ├ín: **ß╗¿ng dß╗Ñng quß║ún l├╜ v├á hß╗ù trß╗ú ─æo├án du lß╗ïch** ΓÇö M├┤n CMP177 (HUTECH)  
++Ph├ón hß╗ç: **Bß║ún ─æß╗ô GPS & Chia sß║╗ vß╗ï tr├¡** (Thiß╗çn)  
++C├┤ng nghß╗ç: **Flutter/Dart (`flutter_map`, `latlong2`, `geolocator`), PHP REST API, MySQL, SQLite (kh├┤ng sß╗¡ dß╗Ñng Firebase)**.
++
++---
++
++## 1. Kiß║┐n tr├║c chß╗⌐c n─âng
++
++```text
++PersonalMapScreen (UI mß╗ƒ rß╗Öng tß╗½ bß║ún ─æß╗ô c├í nh├ón, kh├┤ng tß║ío m├án h├¼nh tr├╣ng lß║╖p)
++ Γö£ΓöÇΓöÇ PersonalMapController       -> ─Éß╗ïnh vß╗ï GPS c├í nh├ón tr├¬n thiß║┐t bß╗ï (Prompt 01)
++ Γö£ΓöÇΓöÇ LocationSharingController   -> Chia sß║╗ vß╗ï tr├¡ c├í nh├ón theo ─æo├án (Prompt 04 / 04.1 + FIX 01ΓÇô02)
++ Γöé    ΓööΓöÇΓöÇ SqlitePendingRevokeStore (chß╗ë l╞░u y├¬u cß║ºu thu hß╗ôi pending revoke, KH├öNG l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡)
++ ΓööΓöÇΓöÇ GroupLocationsController    -> Tß║úi & ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án bß║▒ng REST API polling (Prompt 05)
++      ΓööΓöÇΓöÇ LocationApiService (HttpLocationApiService)
++           ΓööΓöÇΓöÇ GET /locations/index.php?group_id={group_id}  (Bearer Token)
++                ΓööΓöÇΓöÇ PHP Backend (AuthMiddleware + LocationRepository::listGroupLocations)
++                     ΓööΓöÇΓöÇ MySQL 8.0 (location_shares, group_locations, group_members, tour_groups, users)
++```
++
++---
++
++## 2. Danh s├ích tß╗çp tß║ío mß╗¢i v├á chß╗ënh sß╗¡a
++
++### Tß╗çp tß║ío mß╗¢i
++- `lib/features/map/models/group_member_location.dart` ΓÇö Model `GroupMemberRole`, `GroupMemberLocation`, `GroupLocationsSnapshot` vß╗¢i parser an to├án.
++- `lib/features/map/controllers/group_locations_controller.dart` ΓÇö Controller quß║ún l├╜ polling REST API, TTL, quyß╗ün ri├¬ng t╞░, lifecycle v├á hook cho WebSocket Prompt 06.
++- `lib/features/map/widgets/group_map_widgets.dart` ΓÇö `GroupMemberMarkerWidget` (ph├ón biß╗çt m├áu + icon + nh├ún vai tr├▓) v├á `GroupMapStatusBar` (sß╗æ ng╞░ß╗¥i chia sß║╗, trß║íng th├íi ─æß╗ông bß╗Ö, ch├║ th├¡ch marker).
++- `lib/features/map/widgets/member_location_sheet.dart` ΓÇö Bottom sheet chi tiß║┐t marker, tß╗▒ ─æß╗Öng ─æ├│ng nß║┐u marker bß╗ï thu hß╗ôi hoß║╖c hß║┐t TTL trong l├║c ─æang mß╗ƒ.
++- `test/map/group_map_test.dart` ΓÇö Bß╗Ö kiß╗âm thß╗¡ Nh├│m A, B, C, D (model, API, marker, popup, polling, lifecycle, bß║úo mß║¡t & quyß╗ün ri├¬ng t╞░).
++- `docs/GPS_GROUP_MAP_DOCUMENTATION.md` ΓÇö T├ái liß╗çu b├án giao PROMPT 05.
++
++### Tß╗çp chß╗ënh sß╗¡a
++- `lib/features/map/controllers/location_sharing_controller.dart` ΓÇö Sß╗¡a 2 lß╗ùi hß╗ôi quy PROMPT 04.1 (FIX 01: pending revoke kh├┤ng bß╗ï mß║Ñt khi generation thay ─æß╗òi; FIX 02: ─æ─âng xuß║Ñt khi y├¬u cß║ºu bß║¡t chia sß║╗ ─æang chß╗¥ response).
++- `lib/features/map/services/location_api_service.dart` ΓÇö Bß╗ò sung `getGroupLocations({required int groupId})` gß╗ìi `GET /locations/index.php`.
++- `lib/features/map/screens/personal_map_screen.dart` ΓÇö Mß╗ƒ rß╗Öng th├ánh bß║ún ─æß╗ô ─æo├án: marker vai tr├▓, kh├┤ng tr├╣ng bß║ún th├ón, giß╗» nguy├¬n camera khi polling, n├║t T├¼m tr╞░ß╗ƒng ─æo├án, n├║t Hiß╗ân thß╗ï to├án bß╗Ö, n├║t L├ám mß╗¢i thß╗º c├┤ng, thanh trß║íng th├íi & ch├║ th├¡ch.
++- `lib/app/unified_shell.dart` ΓÇö Truyß╗ün `apiConfig`, `authProvider`, `onSessionExpired` v├áo `PersonalMapScreen` (tß╗æi thiß╗âu 4 d├▓ng, kh├┤ng thay ─æß╗òi 5 tab ─æiß╗üu h╞░ß╗¢ng cß╗ºa Viß╗çt).
++- `test/map/location_sharing_test.dart` ΓÇö Bß╗ò sung stub `getGroupLocations` cho fake v├á 3 b├ái test hß╗ôi quy Nh├│m E (FIX 01 & FIX 02).
++
++---
++
++## 3. API thß╗▒c tß║┐ ─æ╞░ß╗úc sß╗¡ dß╗Ñng
++
++- **Endpoint:** `GET /locations/index.php?group_id={group_id}`
++- **X├íc thß╗▒c:** Header `Authorization: Bearer <ACCESS_TOKEN>` (t├íi sß╗¡ dß╗Ñng `AuthSessionProvider` v├á `ThienApiConfig`, kh├┤ng truyß╗ün `user_id` cß╗ºa ng╞░ß╗¥i xem tß╗½ client).
++- **R├áng buß╗Öc Backend (`LocationRepository::listGroupLocations`):**
++  - Chß║íy trong snapshot transaction `REPEATABLE READ`.
++  - Kiß╗âm tra ─æß╗ông thß╗¥i trong c├╣ng truy vß║Ñn: ng╞░ß╗¥i xem ─æ─âng nhß║¡p hß╗úp lß╗ç, `viewer_u.status = 'active'`, `viewer_gm.status = 'active'`, `tg.status = 'active'`, th├ánh vi├¬n hiß╗ân thß╗ï `gm.status = 'active'`, `u.status = 'active'`, `ls.is_enabled = 1`, `gl.consent_version = ls.consent_version`, `captured_at_utc >= consent_updated_at_utc`, `received_at_utc >= consent_updated_at_utc`, TTL tr├¬n cß║ú `captured_at_utc` v├á `received_at_utc`, v├á `max_future_skew`.
++  - Sß║»p xß║┐p theo thß╗⌐ tß╗▒ `leader` ΓåÆ `guide` ΓåÆ `member`, sau ─æ├│ theo `received_at_utc DESC`.
++
++---
++
++## 4. Model v├á cß║Ñu tr├║c JSON
++
++Cß║Ñu tr├║c JSON thß╗▒c tß║┐ trß║ú vß╗ü tß╗½ `GET /locations/index.php`:
++
++```json
++{
++  "ok": true,
++  "data": {
++    "group_id": 10,
++    "server_time_utc": "2026-12-16T06:00:00.000Z",
++    "location_ttl_seconds": 180,
++    "locations": [
++      {
++        "user_id": 1,
++        "display_name": "T├¬n hiß╗ân thß╗ï",
++        "role": "leader",
++        "latitude": 10.8017,
++        "longitude": 106.7145,
++        "accuracy_m": 6.0,
++        "captured_at_utc": "2026-12-16T05:59:52.000Z",
++        "received_at_utc": "2026-12-16T05:59:56.000Z"
++      }
++    ]
++  }
++}
++```
++
++- **L╞░u ├╜ trung thß╗▒c vß╗ü `consent_version`:** API 04 hiß╗çn lß╗ìc `gl.consent_version = ls.consent_version` tr├¬n m├íy chß╗º v├á kh├┤ng trß║ú tr╞░ß╗¥ng `consent_version` trong tß╗½ng phß║ºn tß╗¡ `locations[]`. Model `GroupMemberLocation` giß╗» `consentVersion` l├á `int?` t├╣y chß╗ìn (parse nß║┐u API sau n├áy bß╗ò sung, kh├┤ng bß╗ïa gi├í trß╗ï mß║╖c ─æß╗ïnh).
++- **Quy tß║»c parse an to├án:** Chß║Ñp nhß║¡n `int`, `double` v├á chuß╗ùi sß╗æ hß╗úp lß╗ç; loß║íi bß╗Å `NaN`, `Infinity`, `latitude` ngo├ái `[-90, 90]`, `longitude` ngo├ái `[-180, 180]`, `accuracy_m < 0`, timestamp kh├┤ng hß╗úp lß╗ç hoß║╖c thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc. Kh├┤ng thay bß║▒ng `(0, 0)` v├á kh├┤ng l├ám crash ß╗⌐ng dß╗Ñng khi c├│ bß║ún ghi lß╗ùi.
++
++---
++
++## 5. Controller v├á luß╗ông Polling
++
++`GroupLocationsController` sß╗¡ dß╗Ñng c╞í chß║┐ **one-shot timer sau mß╗ùi lß║ºn fetch ho├án tß║Ñt**:
++1. Khi mß╗ƒ bß║ún ─æß╗ô (`startPolling()`), tß║úi ngay snapshot ─æß║ºu ti├¬n v├á bß║¡t timer kiß╗âm tra TTL cß╗Ñc bß╗Ö.
++2. Kh├┤ng tß║ío tr├╣ng timer v├á kh├┤ng gß╗¡i request chß╗ông ch├⌐o (`_inFlightFetch != null` th├¼ `startPolling()` / `refresh()` d├╣ng chung Future ─æang chß║íy).
++3. Sau khi fetch xong, l├¬n lß╗ïch `Timer` kß║┐ tiß║┐p:
++   - Th├ánh c├┤ng: `pollingInterval` (mß║╖c ─æß╗ïnh **10 gi├óy**, cß║Ñu h├¼nh ─æ╞░ß╗úc).
++   - HTTP 429: t├┤n trß╗ìng `Retry-After` (mß║╖c ─æß╗ïnh 15 gi├óy, giß╗¢i hß║ín 1ΓÇô300 gi├óy).
++   - Mß║Ñt mß║íng / timeout / HTTP 5xx: backoff giß╗¢i hß║ín `[5s, 10s, 20s, 40s]`.
++   - HTTP 401 / 403: dß╗½ng polling, x├│a sß║ích marker tß╗½ xa, k├¡ch hoß║ít `onSessionExpired` khi 401.
++
++---
++
++## 6. Cß║Ñu h├¼nh Polling v├á TTL
++
++- `pollingInterval`: `10s` (─æß╗ü xuß║Ñt cß║Ñu h├¼nh, ph├╣ hß╗úp giß╗¢i hß║ín API).
++- `expirationCheckInterval`: `2s` (qu├⌐t cß╗Ñc bß╗Ö loß║íi bß╗Å marker hß║┐t TTL).
++- `defaultTtlSeconds`: `180s` (tß╗▒ cß║¡p nhß║¡t theo `location_ttl_seconds` tß╗½ API).
++- `maxFutureSkewSeconds`: `60s`.
++- ─Éß╗Ö lß╗çch ─æß╗ông hß╗ô: t├¡nh `_serverClockOffset = server_time_utc - localNowUtc` ─æß╗â kiß╗âm tra TTL tr├¬n cß║ú `captured_at_utc` v├á `received_at_utc`, kh├┤ng d├╣ng thß╗¥i ─æiß╗âm Flutter nhß║¡n response ─æß╗â gia hß║ín tuß╗òi tß╗ìa ─æß╗Ö.
++
++---
++
++## 7. Quy tß║»c hiß╗ân thß╗ï Marker
++
++- **Bß║ún th├ón:** chß║Ñm tr├▓n m├áu `primary` viß╗ün trß║»ng + v├▓ng tr├▓n ─æß╗Ö ch├¡nh x├íc (`_PersonalLocationMarker`). ╞»u ti├¬n vß╗ï tr├¡ GPS c├í nh├ón v├á loß║íi trß╗½ `selfUserId` khß╗Åi danh s├ích marker tß╗½ xa ─æß╗â **tuyß╗çt ─æß╗æi kh├┤ng hiß╗ân thß╗ï 2 marker cho bß║ún th├ón**.
++- **Tr╞░ß╗ƒng ─æo├án (`leader`):** m├áu hß╗ò ph├ích (`#D97706`) + icon cß╗¥ (`Icons.flag_rounded`) + nh├ún `"Tr╞░ß╗ƒng ─æo├án"`.
++- **H╞░ß╗¢ng dß║½n vi├¬n (`guide`):** m├áu xanh ngß╗ìc (`#0F766E`) + icon la b├án (`Icons.explore_rounded`) + nh├ún `"HDV"`.
++- **Th├ánh vi├¬n (`member`):** m├áu xanh d╞░╞íng (`#2563EB`) + icon ─æß╗ïnh vß╗ï (`Icons.person_pin_circle_rounded`) + t├¬n r├║t gß╗ìn.
++- **Bß║úo to├án camera:** kh├┤ng khß╗ƒi tß║ío lß║íi `FlutterMap` khi polling, kh├┤ng tß╗▒ k├⌐o bß║ún ─æß╗ô vß╗ü tr╞░ß╗ƒng ─æo├án sau mß╗ùi chu kß╗│ polling.
++- **Popup chi tiß║┐t (`MemberLocationSheet`):** chß╗ë hiß╗ân thß╗ï t├¬n hiß╗ân thß╗ï, vai tr├▓, thß╗¥i ─æiß╗âm cß║¡p nhß║¡t gß║ºn nhß║Ñt, thß╗¥i ─æiß╗âm m├íy chß╗º ghi nhß║¡n, ─æß╗Ö ch├¡nh x├íc GPS v├á trß║íng th├íi c├▓n hiß╗çu lß╗▒c. Tß╗▒ ─æ├│ng ngay nß║┐u marker bß╗ï thu hß╗ôi/hß║┐t hß║ín trong l├║c ─æang mß╗ƒ.
++
++---
++
++## 8. Quy tß║»c quyß╗ün ri├¬ng t╞░
++
++- Chß╗ë hiß╗ân thß╗ï th├ánh vi├¬n do Backend trß║ú vß╗ü hß╗úp lß╗ç cho ─æ├║ng ─æo├án hiß╗çn tß║íi.
++- Mß╗ùi snapshot th├ánh c├┤ng **thay thß║┐ to├án bß╗Ö** danh s├ích tr╞░ß╗¢c ─æ├│ (loß║íi bß╗Å ngay marker cß╗ºa ng╞░ß╗¥i vß╗½a tß║»t chia sß║╗ hoß║╖c rß╗¥i ─æo├án).
++- **Khi mß║Ñt mß║íng / timeout / HTTP 401 / HTTP 403:** x├│a ngay to├án bß╗Ö marker tß╗½ xa (╞░u ti├¬n quyß╗ün ri├¬ng t╞░; marker GPS c├í nh├ón vß║½n hiß╗ân thß╗ï cß╗Ñc bß╗Ö).
++- **Kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ th├ánh vi├¬n v├áo SQLite.**
++- Tß║»t chia sß║╗ c├í nh├ón kh├┤ng l├ám mß║Ñt quyß╗ün xem th├ánh vi├¬n kh├íc trong c├╣ng ─æo├án nß║┐u t├ái khoß║ún vß║½n l├á th├ánh vi├¬n `active`.
++- Tr╞░ß╗ƒng ─æo├án c┼⌐ng phß║úi tß╗▒ bß║¡t ─æß╗ông ├╜ chia sß║╗ vß╗ï tr├¡.
++
++---
++
++## 9. Lifecycle v├á xß╗¡ l├╜ mß║Ñt mß║íng
++
++- Chuyß╗ân tab / rß╗¥i m├án h├¼nh (`dispose` hoß║╖c `isVisible = false`) hoß║╖c xuß╗æng nß╗ün (`paused`/`inactive`/`detached`): dß╗½ng ngay polling v├á timer hß║┐t hß║ín, v├┤ hiß╗çu h├│a response ─æß║┐n muß╗Ön.
++- Quay lß║íi foreground (`resumed`): qu├⌐t loß║íi bß╗Å marker hß║┐t TTL rß╗ôi gß╗ìi `fetchSnapshot()` tß║úi lß║íi snapshot mß╗¢i nhß║Ñt.
++- ─Éß╗òi ─æo├án (`switchGroup`): x├│a ngay danh s├ích vß╗ï tr├¡ c┼⌐, ─æß║╖t lß║íi `_serverClockOffset` v├á generation, tß║úi ─æo├án mß╗¢i.
++- ─Éß╗òi t├ái khoß║ún / ─æ─âng xuß║Ñt (`clearSession`): x├│a sß║ích marker tß╗½ xa v├á dß╗½ng to├án bß╗Ö timer.
++
++---
++
++## 10. C├ích kiß╗âm thß╗¡ bß║▒ng hai t├ái khoß║ún c├╣ng ─æo├án
++
++1. Khß╗ƒi chß║íy PHP Backend (`php -S 127.0.0.1:8089 -t backend/api`) kß║┐t nß╗æi tß╗¢i MySQL kiß╗âm thß╗¡ c├┤ lß║¡p ─æ├ú ├íp dß╗Ñng Schema/Migration 004 & 005.
++2. ─É─âng nhß║¡p **T├ái khoß║ún 1 (Tr╞░ß╗ƒng ─æo├án)** v├á **T├ái khoß║ún 2 (Th├ánh vi├¬n)** c├╣ng thuß╗Öc mß╗Öt `group_id` `active`, v├á **T├ái khoß║ún 3 (Ngo├ái ─æo├án)**.
++3. T├ái khoß║ún 1 bß║¡t chia sß║╗ (`PUT /locations/sharing.php`) v├á gß╗¡i GPS (`PUT /locations/me.php`).
++4. T├ái khoß║ún 2 mß╗ƒ **─Éo├án cß╗ºa t├┤i ΓåÆ Bß║ún ─æß╗ô v├á chia sß║╗ vß╗ï tr├¡**: x├íc nhß║¡n thß║Ñy marker Tr╞░ß╗ƒng ─æo├án, nhß║Ñn marker xem bottom sheet, bß║Ñm **T├¼m tr╞░ß╗ƒng ─æo├án** v├á **Hiß╗ân thß╗ï to├án bß╗Ö**.
++5. T├ái khoß║ún 1 tß║»t chia sß║╗ ΓåÆ sau tß╗æi ─æa 1 chu kß╗│ polling (hoß║╖c bß║Ñm l├ám mß╗¢i), marker Tr╞░ß╗ƒng ─æo├án biß║┐n mß║Ñt v├á popup (nß║┐u ─æang mß╗ƒ) tß╗▒ ─æ├│ng; n├║t **T├¼m tr╞░ß╗ƒng ─æo├án** bß╗ï v├┤ hiß╗çu h├│a.
++6. T├ái khoß║ún 3 gß╗ìi `GET /locations/index.php?group_id=...` ΓåÆ nhß║¡n HTTP `403 GROUP_ACCESS_DENIED`.
++
++---
++
++## 11. Kß║┐t quß║ú sß╗¡a hß╗ôi quy PROMPT 04.1
++
++- **FIX 01 (Pending revoke & generation):** `LocationSharingController.disableSharing()` chß╗Ñp ─æß╗ông bß╗Ö `(userId, accessToken, groupId)` v├á gß╗ìi `_safeMarkPendingRevoke()` ngay lß║¡p tß╗⌐c tr╞░ß╗¢c khi ─æ╞░a v├áo `_stateQueue`. Nß║┐u ng╞░ß╗¥i d├╣ng lß║¡p tß╗⌐c chuyß╗ân ─æo├án hoß║╖c ─æß╗òi t├ái khoß║ún l├ám t─âng `_generation`, pending revoke vß║½n ─æ╞░ß╗úc l╞░u ─æ├║ng `(userId, groupId)` ban ─æß║ºu, kh├┤ng d├╣ng token t├ái khoß║ún mß╗¢i v├á kh├┤ng ghi ─æ├¿ UI phi├¬n mß╗¢i.
++- **FIX 02 (Logout khi ─æang bß║¡t chia sß║╗):** Bß╗ò sung cß╗¥ `_isLoggingOut` v├á tß║¡p `_possiblyEnabledTargets`. `revokeBeforeLogout()` chß║╖n mß╗ìi thao t├íc bß║¡t mß╗¢i, tuß║ºn tß╗▒ h├│a lß╗çnh tß║»t sau y├¬u cß║ºu bß║¡t ─æang chß╗¥ bß║▒ng ─æ├║ng token sß║»p ─æ─âng xuß║Ñt (timeout 4 gi├óy) v├á giß╗» pending revoke nß║┐u mß║Ñt mß║íng/ch╞░a ─æ╞░ß╗úc x├íc nhß║¡n.
++
++---
++
++## 12. Giß╗¢i hß║ín cß╗ºa REST Polling
++
++- REST API polling cß║¡p nhß║¡t ─æß╗ïnh kß╗│ (mß║╖c ─æß╗ïnh 10 gi├óy/lß║ºn), c├│ ─æß╗Ö trß╗à tß╗æi ─æa ~10 gi├óy so vß╗¢i thß╗¥i ─æiß╗âm th├ánh vi├¬n di chuyß╗ân hoß║╖c tß║»t chia sß║╗.
++- **Kh├┤ng** phß║úi c╞í chß║┐ ─æß║⌐y thß╗¥i gian thß╗▒c (WebSocket realtime).
++- Kh├┤ng chß║íy ─æß╗ïnh vß╗ï hay polling ß╗ƒ chß║┐ ─æß╗Ö nß╗ün (background/foreground service).
++
++---
++
++## 13. H╞░ß╗¢ng t├¡ch hß╗úp WebSocket ß╗ƒ PROMPT 06
++
++`GroupLocationsController` ─æ├ú t├ích sß║╡n c├íc ph╞░╞íng thß╗⌐c nguy├¬n tß╗¡ ─æß╗â PROMPT 06 chß╗ë cß║ºn ─æ─âng k├╜ listener WebSocket m├á kh├┤ng phß║úi viß║┐t lß║íi giao diß╗çn hay model:
++- `fetchSnapshot()` ΓÇö ─æß╗ông bß╗Ö to├án bß╗Ö snapshot khi kß║┐t nß╗æi lß║íi WebSocket (resync).
++- `validateLocations(...)` ΓÇö kiß╗âm tra hß╗úp lß╗ç tß╗ìa ─æß╗Ö v├á TTL cho sß╗▒ kiß╗çn nhß║¡n ─æ╞░ß╗úc.
++- `applySnapshot(...)` ΓÇö thay thß║┐ to├án bß╗Ö danh s├ích tß╗½ snapshot ─æß╗ông bß╗Ö.
++- `removeMarker(int userId)` ΓÇö x├│a ngay marker khi nhß║¡n sß╗▒ kiß╗çn tß║»t chia sß║╗ / rß╗¥i ─æo├án qua WebSocket.
++- `clearSession()` ΓÇö dß╗ìn dß║╣p khi ─æ─âng xuß║Ñt / mß║Ñt phi├¬n.
++- `expireLocations()` ΓÇö tiß║┐p tß╗Ñc bß║úo vß╗ç TTL cß╗Ñc bß╗Ö nß║┐u WebSocket im lß║╖ng.
++
++---
++
++## 14. C├íc vß║Ñn ─æß╗ü ch╞░a ho├án th├ánh / Chß╗¥ phß╗æi hß╗úp
++
++- Kiß╗âm thß╗¡ end-to-end trß╗▒c tiß║┐p bß║▒ng 2 thiß║┐t bß╗ï Android/Emulator thß║¡t tr├¬n c├╣ng mß║íng cß╗Ñc bß╗Ö: ch╞░a thß╗▒c hiß╗çn trong l╞░ß╗út kiß╗âm thß╗¡ tß╗▒ ─æß╗Öng n├áy (─æ╞░ß╗úc ghi r├╡ `NOT TESTED` trong b├ío c├ío).
++- T├¡ch hß╗úp `LocationRepository::revokeSharingInsideTransaction()` v├áo luß╗ông rß╗¥i ─æo├án / x├│a th├ánh vi├¬n cß╗ºa **Thuß║¡n**: vß║½n giß╗» trß║íng th├íi `PENDING INTEGRATION` (kh├┤ng tß╗▒ ├╜ sß╗¡a module cß╗ºa Thuß║¡n).
++- T├¡ch hß╗úp WebSocket GPS thß╗¥i gian thß╗▒c: thuß╗Öc phß║ím vi **PROMPT 06**.
+diff --git a/lib/app/unified_shell.dart b/lib/app/unified_shell.dart
+index 09118ea..74f8303 100644
+--- a/lib/app/unified_shell.dart
++++ b/lib/app/unified_shell.dart
+@@ -426,6 +426,10 @@ class _UnifiedShellState extends State<UnifiedShell>
+                                 groupId: group?.groupId,
+                                 groupName: group?.groupName,
+                                 sharingController: _locationSharing,
++                                apiConfig: widget.http.config,
++                                authProvider: widget.auth,
++                                onSessionExpired: () =>
++                                    unawaited(widget.onSessionExpired()),
+                               ),
+                             ),
+                           );
+diff --git a/lib/features/map/controllers/group_locations_controller.dart b/lib/features/map/controllers/group_locations_controller.dart
+new file mode 100644
+index 0000000..79a9f26
+--- /dev/null
++++ b/lib/features/map/controllers/group_locations_controller.dart
+@@ -0,0 +1,544 @@
++import 'dart:async';
++
++import 'package:flutter/foundation.dart';
++
++import '../../thien/contracts/thien_integrations.dart';
++import '../models/group_member_location.dart';
++import '../models/location_sharing_models.dart';
++import '../services/location_api_service.dart';
++
++/// Trß║íng th├íi tß║úi v├á ─æß╗ông bß╗Ö danh s├ích vß╗ï tr├¡ ─æo├án (PROMPT 05 ΓÇö REST API Polling).
++enum GroupLocationsPhase {
++  idle,
++  loading,
++  ready,
++  empty,
++  noActiveGroup,
++  offline,
++  sessionExpired,
++  error,
++}
++
++/// ─Éiß╗üu phß╗æi tß║úi, kiß╗âm tra TTL, quyß╗ün ri├¬ng t╞░ v├á REST API polling vß╗ï tr├¡ th├ánh vi├¬n ─æo├án.
++///
++/// Thiß║┐t kß║┐ t├ích biß╗çt r├╡ c├íc hook (`fetchSnapshot`, `validateLocations`, `applySnapshot`,
++/// `removeMarker`, `clearSession`, `expireLocations`) ─æß╗â sß║╡n s├áng t├¡ch hß╗úp WebSocket ß╗ƒ PROMPT 06.
++/// Kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ th├ánh vi├¬n v├áo SQLite.
++class GroupLocationsController extends ChangeNotifier {
++  GroupLocationsController({
++    required AuthSessionProvider authProvider,
++    required LocationApiService apiService,
++    int? initialGroupId,
++    this.pollingInterval = const Duration(seconds: 10),
++    this.expirationCheckInterval = const Duration(seconds: 2),
++    this.defaultTtlSeconds = 180,
++    this.maxFutureSkewSeconds = 60,
++    this.retryBackoffDelays = const [
++      Duration(seconds: 5),
++      Duration(seconds: 10),
++      Duration(seconds: 20),
++      Duration(seconds: 40),
++    ],
++    DateTime Function()? clockUtc,
++    this.onSessionExpired,
++  }) : _auth = authProvider,
++       _api = apiService,
++       _groupId = initialGroupId,
++       _locationTtlSeconds = defaultTtlSeconds,
++       _clockUtc = clockUtc ?? (() => DateTime.now().toUtc());
++
++  final AuthSessionProvider _auth;
++  final LocationApiService _api;
++  final Duration pollingInterval;
++  final Duration expirationCheckInterval;
++  final int defaultTtlSeconds;
++  final int maxFutureSkewSeconds;
++  final List<Duration> retryBackoffDelays;
++  final DateTime Function() _clockUtc;
++  final VoidCallback? onSessionExpired;
++
++  int? _groupId;
++  int? _boundUserId;
++  GroupLocationsPhase _phase = GroupLocationsPhase.idle;
++  List<GroupMemberLocation> _locations = const <GroupMemberLocation>[];
++  DateTime? _lastSyncedAtUtc;
++  Duration _serverClockOffset = Duration.zero;
++  int _locationTtlSeconds;
++  String? _errorMessage;
++  String? _errorCode;
++  bool _isRefreshing = false;
++  bool _isActive = false;
++  bool _disposed = false;
++  int _generation = 0;
++  int _backoffAttempt = 0;
++  Duration? _lastScheduledDelay;
++
++  Timer? _pollTimer;
++  Timer? _expirationTimer;
++  Future<void>? _inFlightFetch;
++
++  int? get groupId => _groupId;
++  int? get currentUserId => _auth.currentSession?.userId;
++  GroupLocationsPhase get phase => _phase;
++  List<GroupMemberLocation> get locations => _locations;
++  DateTime? get lastSyncedAtUtc => _lastSyncedAtUtc;
++  int get locationTtlSeconds => _locationTtlSeconds;
++  String? get errorMessage => _errorMessage;
++  String? get errorCode => _errorCode;
++  bool get isLoading => _phase == GroupLocationsPhase.loading;
++  bool get isRefreshing => _isRefreshing;
++  bool get isActive => _isActive;
++  bool get hasActivePollingTimer => _pollTimer != null;
++  bool get hasActiveExpirationTimer => _expirationTimer != null;
++  bool get hasInFlightRequest => _inFlightFetch != null;
++  Duration? get lastScheduledDelay => _lastScheduledDelay;
++
++  int get validMemberCount => _locations.length;
++
++  /// Danh s├ích marker tß╗½ xa ─æ├ú loß║íi trß╗½ bß║ún th├ón ─æß╗â tr├ính hiß╗ân thß╗ï tr├╣ng vß╗¢i marker GPS c├í nh├ón.
++  List<GroupMemberLocation> remoteLocationsExcluding(int? selfUserId) {
++    if (selfUserId == null) return _locations;
++    return _locations.where((loc) => loc.userId != selfUserId).toList();
++  }
++
++  /// Vß╗ï tr├¡ tr╞░ß╗ƒng ─æo├án hß╗úp lß╗ç gß║ºn nhß║Ñt (nß║┐u tr╞░ß╗ƒng ─æo├án ─æang bß║¡t chia sß║╗ v├á ch╞░a hß║┐t TTL).
++  GroupMemberLocation? get leaderLocation {
++    for (final loc in _locations) {
++      if (loc.role == GroupMemberRole.leader) {
++        return loc;
++      }
++    }
++    return null;
++  }
++
++  /// T├¼m vß╗ï tr├¡ th├ánh vi├¬n theo `userId` trong snapshot hiß╗çn tß║íi.
++  GroupMemberLocation? findByUserId(int userId) {
++    for (final loc in _locations) {
++      if (loc.userId == userId) return loc;
++    }
++    return null;
++  }
++
++  /// Thß╗¥i ─æiß╗âm m├íy chß╗º ╞░ß╗¢c l╞░ß╗úng tß║íi hiß╗çn tß║íi dß╗▒a tr├¬n `server_time_utc` gß║ºn nhß║Ñt.
++  DateTime get estimatedServerNowUtc =>
++      _clockUtc().toUtc().add(_serverClockOffset);
++
++  String get statusLabel => switch (_phase) {
++    GroupLocationsPhase.idle => 'Ch╞░a ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án',
++    GroupLocationsPhase.loading => '─Éang tß║úi vß╗ï tr├¡ ─æo├án...',
++    GroupLocationsPhase.ready => '─Éang ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án (─æß╗ïnh kß╗│)',
++    GroupLocationsPhase.empty => 'Ch╞░a c├│ th├ánh vi├¬n n├áo chia sß║╗ vß╗ï tr├¡',
++    GroupLocationsPhase.noActiveGroup => 'Bß║ín ch╞░a thuß╗Öc ─æo├án ─æang hoß║ít ─æß╗Öng',
++    GroupLocationsPhase.offline =>
++      'Mß║Ñt kß║┐t nß╗æi ΓÇô kh├┤ng thß╗â cß║¡p nhß║¡t vß╗ï tr├¡ th├ánh vi├¬n',
++    GroupLocationsPhase.sessionExpired => 'Phi├¬n ─æ─âng nhß║¡p ─æ├ú hß║┐t hß║ín',
++    GroupLocationsPhase.error =>
++      _errorMessage ?? 'Kh├┤ng thß╗â tß║úi danh s├ích vß╗ï tr├¡ ─æo├án',
++  };
++
++  /// K├¡ch hoß║ít polling khi m├án h├¼nh bß║ún ─æß╗ô ─æang hiß╗ân thß╗ï ß╗ƒ foreground.
++  Future<void> startPolling() {
++    if (_disposed) return Future<void>.value();
++    if (_isActive && (_inFlightFetch != null || _pollTimer != null)) {
++      return _inFlightFetch ?? Future<void>.value();
++    }
++    _isActive = true;
++    _startExpirationTimer();
++    return fetchSnapshot();
++  }
++
++  /// Dß╗½ng polling khi rß╗¥i m├án h├¼nh bß║ún ─æß╗ô, chuyß╗ân tab hoß║╖c xuß╗æng nß╗ün.
++  void stopPolling() {
++    if (_disposed) return;
++    _isActive = false;
++    _generation++;
++    _cancelPollTimer();
++    _cancelExpirationTimer();
++    _inFlightFetch = null;
++    _isRefreshing = false;
++  }
++
++  void onAppPaused() {
++    stopPolling();
++  }
++
++  Future<void> onAppResumed() {
++    if (_disposed) return Future<void>.value();
++    expireLocations();
++    return startPolling();
++  }
++
++  /// L├ám mß╗¢i thß╗º c├┤ng: phß╗æi hß╗úp an to├án vß╗¢i request ─æang chß║íy (kh├┤ng gß╗¡i chß╗ông ch├⌐o).
++  Future<void> refresh() {
++    if (_disposed) return Future<void>.value();
++    if (_inFlightFetch != null) {
++      return _inFlightFetch!;
++    }
++    _cancelPollTimer();
++    _backoffAttempt = 0;
++    return fetchSnapshot(manual: true);
++  }
++
++  /// Chuyß╗ân ─æo├án: x├│a ngay dß╗» liß╗çu c┼⌐, dß╗½ng polling phi├¬n c┼⌐, v├┤ hiß╗çu h├│a request ─æang chß╗¥.
++  Future<void> switchGroup(int? newGroupId) {
++    if (_disposed) return Future<void>.value();
++    if (_groupId == newGroupId &&
++        _boundUserId == _auth.currentSession?.userId) {
++      return Future<void>.value();
++    }
++    _groupId = newGroupId;
++    _boundUserId = _auth.currentSession?.userId;
++    _generation++;
++    _cancelPollTimer();
++    _inFlightFetch = null;
++    _locations = const <GroupMemberLocation>[];
++    _lastSyncedAtUtc = null;
++    _serverClockOffset = Duration.zero;
++    _locationTtlSeconds = defaultTtlSeconds;
++    _errorMessage = null;
++    _errorCode = null;
++    _backoffAttempt = 0;
++    _isRefreshing = false;
++
++    if (newGroupId == null || newGroupId <= 0) {
++      _setPhase(GroupLocationsPhase.noActiveGroup);
++      return Future<void>.value();
++    }
++
++    if (_isActive) {
++      return fetchSnapshot();
++    }
++    _setPhase(GroupLocationsPhase.idle);
++    return Future<void>.value();
++  }
++
++  /// Gß╗ìi khi ─æ─âng xuß║Ñt hoß║╖c ─æß╗òi t├ái khoß║ún: x├│a sß║ích marker tß╗½ xa v├á dß╗½ng mß╗ìi timer/request c┼⌐.
++  void clearSession({
++    GroupLocationsPhase nextPhase = GroupLocationsPhase.idle,
++  }) {
++    _generation++;
++    _isActive = false;
++    _cancelPollTimer();
++    _cancelExpirationTimer();
++    _inFlightFetch = null;
++    _isRefreshing = false;
++    _locations = const <GroupMemberLocation>[];
++    _lastSyncedAtUtc = null;
++    _serverClockOffset = Duration.zero;
++    _locationTtlSeconds = defaultTtlSeconds;
++    _errorMessage = null;
++    _errorCode = null;
++    _backoffAttempt = 0;
++    _boundUserId = _auth.currentSession?.userId;
++    _setPhase(nextPhase);
++  }
++
++  /// Tß║úi snapshot vß╗ï tr├¡ ─æo├án tß╗½ PHP REST API (hook ch├¡nh cho polling v├á refresh).
++  Future<void> fetchSnapshot({bool manual = false}) {
++    if (_disposed) return Future<void>.value();
++    if (_inFlightFetch != null) {
++      return _inFlightFetch!;
++    }
++
++    final session = _auth.currentSession;
++    if (session == null || session.accessToken.trim().isEmpty) {
++      clearSession(nextPhase: GroupLocationsPhase.sessionExpired);
++      return Future<void>.value();
++    }
++
++    // Nß║┐u t├ái khoß║ún ─æ├ú ─æß╗òi kß╗â tß╗½ lß║ºn ─æß╗ông bß╗Ö tr╞░ß╗¢c -> x├│a sß║ích dß╗» liß╗çu c┼⌐ ngay lß║¡p tß╗⌐c.
++    if (_boundUserId != null && _boundUserId != session.userId) {
++      _locations = const <GroupMemberLocation>[];
++      _lastSyncedAtUtc = null;
++      _serverClockOffset = Duration.zero;
++      _backoffAttempt = 0;
++    }
++    _boundUserId = session.userId;
++
++    final gid = _groupId;
++    if (gid == null || gid <= 0) {
++      _locations = const <GroupMemberLocation>[];
++      _lastSyncedAtUtc = null;
++      _cancelPollTimer();
++      _setPhase(GroupLocationsPhase.noActiveGroup);
++      return Future<void>.value();
++    }
++
++    final gen = _generation;
++    _cancelPollTimer();
++
++    if (_lastSyncedAtUtc == null && _locations.isEmpty && !manual) {
++      _phase = GroupLocationsPhase.loading;
++    }
++    _isRefreshing = true;
++    _notifySafe();
++
++    final future = _executeFetch(
++      gen: gen,
++      userId: session.userId,
++      groupId: gid,
++    );
++    _inFlightFetch = future;
++    return future;
++  }
++
++  Future<void> _executeFetch({
++    required int gen,
++    required int userId,
++    required int groupId,
++  }) async {
++    Duration? nextDelay;
++    try {
++      final snapshot = await _api.getGroupLocations(groupId: groupId);
++      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
++        return;
++      }
++
++      if (snapshot.groupId != groupId) {
++        _errorCode = 'GROUP_MISMATCH';
++        _errorMessage = 'Phß║ún hß╗ôi vß╗ï tr├¡ kh├┤ng khß╗¢p ─æo├án ─æang xem.';
++        _locations = const <GroupMemberLocation>[];
++        _setPhase(GroupLocationsPhase.error);
++        nextDelay = _nextBackoffDelay();
++        return;
++      }
++
++      _backoffAttempt = 0;
++      applySnapshot(snapshot);
++      nextDelay = pollingInterval;
++    } on LocationApiException catch (e) {
++      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
++        return;
++      }
++      nextDelay = _handleApiError(e);
++    } catch (_) {
++      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
++        return;
++      }
++      _errorCode = 'UNEXPECTED_ERROR';
++      _errorMessage = 'Kh├┤ng thß╗â tß║úi danh s├ích vß╗ï tr├¡ ─æo├án.';
++      expireLocations();
++      _setPhase(GroupLocationsPhase.error);
++      nextDelay = _nextBackoffDelay();
++    } finally {
++      if (!_disposed && gen == _generation) {
++        _isRefreshing = false;
++        _inFlightFetch = null;
++        _notifySafe();
++        if (_isActive && nextDelay != null) {
++          _scheduleNextPoll(delay: nextDelay, generation: gen);
++        }
++      }
++    }
++  }
++
++  /// Kiß╗âm tra hß╗úp lß╗ç danh s├ích vß╗ï tr├¡ theo ─æo├án, TTL v├á chß╗æng tr├╣ng `userId` (sß║╡n s├áng cho WS).
++  List<GroupMemberLocation> validateLocations(
++    Iterable<GroupMemberLocation> raw, {
++    required int groupId,
++    required DateTime referenceServerUtc,
++    required int ttlSeconds,
++  }) {
++    final byUser = <int, GroupMemberLocation>{};
++    for (final loc in raw) {
++      if (loc.groupId != groupId) continue;
++      if (!loc.isFreshAt(
++        referenceServerUtc,
++        ttlSeconds: ttlSeconds,
++        maxFutureSkewSeconds: maxFutureSkewSeconds,
++      )) {
++        continue;
++      }
++      final existing = byUser[loc.userId];
++      if (existing == null ||
++          loc.capturedAtUtc.isAfter(existing.capturedAtUtc) ||
++          (loc.capturedAtUtc.isAtSameMomentAs(existing.capturedAtUtc) &&
++              loc.receivedAtUtc.isAfter(existing.receivedAtUtc))) {
++        byUser[loc.userId] = loc;
++      }
++    }
++
++    final sorted = byUser.values.toList()
++      ..sort((a, b) {
++        final roleCmp = a.role.sortPriority.compareTo(b.role.sortPriority);
++        if (roleCmp != 0) return roleCmp;
++        return b.receivedAtUtc.compareTo(a.receivedAtUtc);
++      });
++    return List<GroupMemberLocation>.unmodifiable(sorted);
++  }
++
++  /// Thay thß║┐ to├án bß╗Ö snapshot hiß╗çn tß║íi (x├│a marker kh├┤ng c├▓n trong snapshot mß╗¢i).
++  void applySnapshot(GroupLocationsSnapshot snapshot) {
++    if (_disposed || _groupId != snapshot.groupId) return;
++
++    final localNowUtc = _clockUtc().toUtc();
++    _serverClockOffset = snapshot.serverTimeUtc.toUtc().difference(localNowUtc);
++    _locationTtlSeconds = snapshot.locationTtlSeconds;
++    _lastSyncedAtUtc = snapshot.serverTimeUtc.toUtc();
++    _errorMessage = null;
++    _errorCode = null;
++
++    _locations = validateLocations(
++      snapshot.locations,
++      groupId: snapshot.groupId,
++      referenceServerUtc: snapshot.serverTimeUtc.toUtc(),
++      ttlSeconds: snapshot.locationTtlSeconds,
++    );
++
++    _phase = _locations.isEmpty
++        ? GroupLocationsPhase.empty
++        : GroupLocationsPhase.ready;
++    _notifySafe();
++  }
++
++  /// X├│a mß╗Öt marker cß╗Ñ thß╗â khß╗Åi bß║ún ─æß╗ô (hook cho sß╗▒ kiß╗çn thu hß╗ôi / rß╗¥i ─æo├án ß╗ƒ PROMPT 06).
++  void removeMarker(int userId) {
++    if (_disposed) return;
++    final next = _locations.where((loc) => loc.userId != userId).toList();
++    if (next.length == _locations.length) return;
++    _locations = List<GroupMemberLocation>.unmodifiable(next);
++    if (_phase == GroupLocationsPhase.ready && _locations.isEmpty) {
++      _phase = GroupLocationsPhase.empty;
++    }
++    _notifySafe();
++  }
++
++  /// Loß║íi bß╗Å c├íc marker ─æ├ú v╞░ß╗út qu├í TTL ngay cß║ú khi ch╞░a nhß║¡n ─æ╞░ß╗úc snapshot mß╗¢i.
++  bool expireLocations() {
++    if (_disposed || _locations.isEmpty) return false;
++    final refServerNow = estimatedServerNowUtc;
++    final fresh = _locations
++        .where(
++          (loc) => loc.isFreshAt(
++            refServerNow,
++            ttlSeconds: _locationTtlSeconds,
++            maxFutureSkewSeconds: maxFutureSkewSeconds,
++          ),
++        )
++        .toList();
++    if (fresh.length == _locations.length) return false;
++
++    _locations = List<GroupMemberLocation>.unmodifiable(fresh);
++    if (_phase == GroupLocationsPhase.ready && _locations.isEmpty) {
++      _phase = GroupLocationsPhase.empty;
++    }
++    _notifySafe();
++    return true;
++  }
++
++  Duration? _handleApiError(LocationApiException e) {
++    _errorCode = e.code;
++    switch (e.kind) {
++      case LocationApiErrorKind.unauthorized:
++        _locations = const <GroupMemberLocation>[];
++        _lastSyncedAtUtc = null;
++        _errorMessage = e.message;
++        _isActive = false;
++        _cancelExpirationTimer();
++        _setPhase(GroupLocationsPhase.sessionExpired);
++        onSessionExpired?.call();
++        return null;
++      case LocationApiErrorKind.forbidden:
++        _locations = const <GroupMemberLocation>[];
++        _lastSyncedAtUtc = null;
++        _errorMessage = e.message;
++        _isActive = false;
++        _cancelExpirationTimer();
++        _setPhase(GroupLocationsPhase.noActiveGroup);
++        return null;
++      case LocationApiErrorKind.network:
++      case LocationApiErrorKind.timeout:
++        // ╞»u ti├¬n quyß╗ün ri├¬ng t╞░: ß║⌐n marker tß╗½ xa ngay khi mß║Ñt kß║┐t nß╗æi.
++        _locations = const <GroupMemberLocation>[];
++        _errorMessage =
++            'Mß║Ñt kß║┐t nß╗æi mß║íng ΓÇô kh├┤ng thß╗â cß║¡p nhß║¡t vß╗ï tr├¡ th├ánh vi├¬n.';
++        _setPhase(GroupLocationsPhase.offline);
++        return _nextBackoffDelay();
++      case LocationApiErrorKind.rateLimited:
++        final waitSec = (e.retryAfterSeconds ?? 15).clamp(1, 300);
++        _errorMessage =
++            'Tß║úi vß╗ï tr├¡ h╞íi nhanh, tß╗▒ ─æß╗Öng thß╗¡ lß║íi sau ${waitSec}s.';
++        expireLocations();
++        _setPhase(GroupLocationsPhase.error);
++        return Duration(seconds: waitSec);
++      case LocationApiErrorKind.validation:
++      case LocationApiErrorKind.sharingDisabled:
++      case LocationApiErrorKind.consentVersionMismatch:
++      case LocationApiErrorKind.server:
++        _errorMessage = e.message;
++        expireLocations();
++        _setPhase(GroupLocationsPhase.error);
++        return _nextBackoffDelay();
++    }
++  }
++
++  Duration _nextBackoffDelay() {
++    if (retryBackoffDelays.isEmpty) return pollingInterval;
++    final idx = _backoffAttempt.clamp(0, retryBackoffDelays.length - 1);
++    _backoffAttempt++;
++    return retryBackoffDelays[idx];
++  }
++
++  void _scheduleNextPoll({required Duration delay, required int generation}) {
++    _cancelPollTimer();
++    if (_disposed || !_isActive || generation != _generation) return;
++    _lastScheduledDelay = delay;
++    _pollTimer = Timer(delay, () {
++      _pollTimer = null;
++      if (_disposed || !_isActive || generation != _generation) return;
++      unawaited(fetchSnapshot());
++    });
++  }
++
++  void _startExpirationTimer() {
++    if (_expirationTimer != null || _disposed) return;
++    _expirationTimer = Timer.periodic(expirationCheckInterval, (_) {
++      if (_disposed) return;
++      expireLocations();
++    });
++  }
++
++  void _cancelPollTimer() {
++    _pollTimer?.cancel();
++    _pollTimer = null;
++  }
++
++  void _cancelExpirationTimer() {
++    _expirationTimer?.cancel();
++    _expirationTimer = null;
++  }
++
++  bool _isValidContext({
++    required int generation,
++    required int userId,
++    required int groupId,
++  }) {
++    if (_disposed || generation != _generation || _groupId != groupId) {
++      return false;
++    }
++    final current = _auth.currentSession;
++    return current != null && current.userId == userId;
++  }
++
++  void _setPhase(GroupLocationsPhase next) {
++    _phase = next;
++    _notifySafe();
++  }
++
++  void _notifySafe() {
++    if (!_disposed) {
++      notifyListeners();
++    }
++  }
++
++  @override
++  void dispose() {
++    _disposed = true;
++    _isActive = false;
++    _generation++;
++    _cancelPollTimer();
++    _cancelExpirationTimer();
++    _inFlightFetch = null;
++    super.dispose();
++  }
++}
+diff --git a/lib/features/map/controllers/location_sharing_controller.dart b/lib/features/map/controllers/location_sharing_controller.dart
+index 6e69827..b4e5383 100644
+--- a/lib/features/map/controllers/location_sharing_controller.dart
++++ b/lib/features/map/controllers/location_sharing_controller.dart
+@@ -82,15 +82,19 @@ class LocationSharingController extends ChangeNotifier {
+   int _generation = 0;
+   int _sendToken = 0;
+   bool _disposed = false;
++  bool _isLoggingOut = false;
+   bool _isSendingLocation = false;
+   bool _isPollingSample = false;
+   bool _isPausedInBackground = false;
+   int _pendingRevokeRetryAttempt = 0;
++  final Set<String> _possiblyEnabledTargets = <String>{};
+   Future<void> _stateQueue = Future<void>.value();
+   StreamSubscription<PersonalLocation>? _gpsSubscription;
+   Timer? _heartbeatTimer;
+   Timer? _pendingRevokeRetryTimer;
+ 
++  static String _targetKey(int userId, int groupId) => '$userId:$groupId';
++
+   int? get groupId => _groupId;
+   LocationSharingPhase get phase => _phase;
+   LocationSharingState? get serverState => _serverState;
+@@ -221,13 +225,13 @@ class LocationSharingController extends ChangeNotifier {
+ 
+   /// Bß║¡t chia sß║╗ vß╗ï tr├¡ theo luß╗ông tuß║ºn tß╗▒ an to├án.
+   Future<void> enableSharing() {
+-    if (_disposed) return Future<void>.value();
++    if (_disposed || _isLoggingOut) return Future<void>.value();
+     final gen = ++_generation;
+     return _enqueueStateOp(() => _enableSharingInternal(gen));
+   }
+ 
+   Future<void> _enableSharingInternal(int gen) async {
+-    if (_disposed || gen != _generation) return;
++    if (_disposed || _isLoggingOut || gen != _generation) return;
+ 
+     final session = _auth.currentSession;
+     if (session == null || session.accessToken.trim().isEmpty) {
+@@ -298,8 +302,14 @@ class LocationSharingController extends ChangeNotifier {
+       return;
+     }
+ 
++    if (_isLoggingOut) return;
++    final targetKey = _targetKey(session.userId, gid);
++    _possiblyEnabledTargets.add(targetKey);
+     try {
+       final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
++      if (!state.isEnabled) {
++        _possiblyEnabledTargets.remove(targetKey);
++      }
+       if (!_isValidContext(
+         generation: gen,
+         userId: session.userId,
+@@ -320,6 +330,7 @@ class LocationSharingController extends ChangeNotifier {
+       _rateLimitUntilUtc = null;
+ 
+       if (!state.isEnabled || state.consentVersion < 1) {
++        _possiblyEnabledTargets.remove(targetKey);
+         _setState(LocationSharingPhase.disabled);
+         return;
+       }
+@@ -367,6 +378,11 @@ class LocationSharingController extends ChangeNotifier {
+         );
+       }
+     } on LocationApiException catch (e) {
++      if (e.kind == LocationApiErrorKind.unauthorized ||
++          e.kind == LocationApiErrorKind.forbidden ||
++          e.kind == LocationApiErrorKind.validation) {
++        _possiblyEnabledTargets.remove(targetKey);
++      }
+       if (!_isValidContext(
+         generation: gen,
+         userId: session.userId,
+@@ -387,13 +403,17 @@ class LocationSharingController extends ChangeNotifier {
+     }
+   }
+ 
+-  /// Tß║»t chia sß║╗ an to├án (FIX 01):
++  /// Tß║»t chia sß║╗ an to├án (FIX 01 PROMPT 04.1 & FIX 01 PROMPT 05):
+   /// 1) Dß╗½ng GPS & hß╗ºy generation c┼⌐ ngay lß║¡p tß╗⌐c.
+-  /// 2) L╞░u pending revoke xuß╗æng SQLite TR╞»ß╗ÜC khi gß╗ìi API tß║»t.
++  /// 2) Chß╗Ñp (userId, groupId, accessToken) ─æß╗ông bß╗Ö v├á l╞░u pending revoke NGAY Lß║¼P Tß╗¿C,
++  ///    kh├┤ng bß╗ï mß║Ñt d├╣ ng╞░ß╗¥i d├╣ng lß║¡p tß╗⌐c ─æß╗òi ─æo├án, ─æß╗òi t├ái khoß║ún hoß║╖c ─æ├│ng m├án h├¼nh.
+   /// 3) Chß╗ë x├│a pending revoke khi m├íy chß╗º x├íc nhß║¡n `is_enabled == false`.
+   Future<void> disableSharing() {
+     if (_disposed) return Future<void>.value();
+     final gen = ++_generation;
++    final targetSession = _auth.currentSession;
++    final targetGroupId = _groupId;
++
+     _stopGpsTracking();
+     _cancelPendingRevokeRetry();
+     _lastConfirmedServerAtUtc = null;
+@@ -403,35 +423,90 @@ class LocationSharingController extends ChangeNotifier {
+     _gpsErrorType = null;
+     _pendingRevokeRetryAttempt = 0;
+ 
+-    return _enqueueStateOp(() => _disableSharingInternal(gen));
++    final hasValidTarget =
++        targetSession != null &&
++        targetSession.accessToken.trim().isNotEmpty &&
++        targetGroupId != null &&
++        targetGroupId > 0;
++    final Future<bool> persistFuture = hasValidTarget
++        ? _safeMarkPendingRevoke(
++            userId: targetSession.userId,
++            groupId: targetGroupId,
++          )
++        : Future<bool>.value(false);
++
++    return _enqueueStateOp(
++      () => _disableSharingInternal(
++        gen: gen,
++        targetUserId: targetSession?.userId,
++        targetAccessToken: targetSession?.accessToken,
++        targetGroupId: targetGroupId,
++        persistFuture: persistFuture,
++      ),
++    );
+   }
+ 
+-  Future<void> _disableSharingInternal(int gen) async {
+-    if (_disposed || gen != _generation) return;
++  Future<void> _disableSharingInternal({
++    required int gen,
++    required int? targetUserId,
++    required String? targetAccessToken,
++    required int? targetGroupId,
++    required Future<bool> persistFuture,
++  }) async {
++    final persisted = await persistFuture;
+ 
+-    final session = _auth.currentSession;
+-    final gid = _groupId;
+-    if (session == null || session.accessToken.trim().isEmpty) {
+-      _serverState = null;
+-      _setState(LocationSharingPhase.sessionExpired);
++    if (targetUserId == null ||
++        targetAccessToken == null ||
++        targetAccessToken.trim().isEmpty) {
++      if (!_disposed && gen == _generation) {
++        _serverState = null;
++        _setState(LocationSharingPhase.sessionExpired);
++      }
+       return;
+     }
+-    if (gid == null || gid <= 0) {
+-      _serverState = null;
+-      _setState(LocationSharingPhase.noActiveGroup);
++    if (targetGroupId == null || targetGroupId <= 0) {
++      if (!_disposed && gen == _generation) {
++        _serverState = null;
++        _setState(LocationSharingPhase.noActiveGroup);
++      }
+       return;
+     }
+ 
+-    // L╞░u pending revoke TR╞»ß╗ÜC khi gß╗ìi API ─æß╗â bß║úo vß╗ç cß║ú khi app bß╗ï ─æ├│ng ─æß╗Öt ngß╗Öt.
+-    final persisted = await _safeMarkPendingRevoke(
+-      userId: session.userId,
+-      groupId: gid,
+-    );
+-    if (!_isValidContext(
++    final sameContext = _isValidContext(
+       generation: gen,
+-      userId: session.userId,
+-      groupId: gid,
+-    )) {
++      userId: targetUserId,
++      groupId: targetGroupId,
++    );
++
++    // Nß║┐u ng╞░ß╗¥i d├╣ng ─æ├ú ─æß╗òi t├ái khoß║ún, tuyß╗çt ─æß╗æi kh├┤ng d├╣ng token cß╗ºa t├ái khoß║ún mß╗¢i.
++    // Pending revoke ─æ├ú ─æ╞░ß╗úc l╞░u bß╗ün vß╗»ng cho ─æ├║ng (targetUserId, targetGroupId).
++    final currentSession = _auth.currentSession;
++    if (currentSession == null || currentSession.userId != targetUserId) {
++      return;
++    }
++
++    // Nß║┐u ng╞░ß╗¥i d├╣ng ─æ├ú chuyß╗ân ─æo├án hoß║╖c ─æ├│ng m├án h├¼nh tr╞░ß╗¢c khi h├áng ─æß╗úi chß║íy tß╗¢i:
++    // thß╗¡ thu hß╗ôi ├óm thß║ºm bß║▒ng token ─æ├║ng phi├¬n ban ─æß║ºu (timeout ngß║»n), KH├öNG ghi ─æ├¿ UI phi├¬n mß╗¢i.
++    if (!sameContext) {
++      try {
++        final state = await _api.setSharingEnabled(
++          groupId: targetGroupId,
++          isEnabled: false,
++          overrideAccessToken: targetAccessToken,
++          timeout: const Duration(seconds: 4),
++        );
++        if (state.groupId == targetGroupId && !state.isEnabled) {
++          _possiblyEnabledTargets.remove(
++            _targetKey(targetUserId, targetGroupId),
++          );
++          await _safeClearPendingRevoke(
++            userId: targetUserId,
++            groupId: targetGroupId,
++          );
++        }
++      } catch (_) {
++        // Giß╗» nguy├¬n pending revoke cho (targetUserId, targetGroupId).
++      }
+       return;
+     }
+ 
+@@ -441,10 +516,11 @@ class LocationSharingController extends ChangeNotifier {
+     _setState(LocationSharingPhase.disabling);
+ 
+     await _sendDisableAndConfirm(
+-      userId: session.userId,
+-      groupId: gid,
++      userId: targetUserId,
++      groupId: targetGroupId,
+       generation: gen,
+       storagePersisted: persisted,
++      overrideAccessToken: targetAccessToken,
+     );
+   }
+ 
+@@ -469,20 +545,53 @@ class LocationSharingController extends ChangeNotifier {
+     await initialize();
+   }
+ 
+-  /// Thu hß╗ôi chia sß║╗ tr╞░ß╗¢c khi ─æ─âng xuß║Ñt (FIX 03):
++  /// Thu hß╗ôi chia sß║╗ tr╞░ß╗¢c khi ─æ─âng xuß║Ñt (FIX 03 PROMPT 04.1 & FIX 02 PROMPT 05):
++  /// - Chß║╖n mß╗ìi thao t├íc bß║¡t chia sß║╗ mß╗¢i sau khi bß║»t ─æß║ºu logout (`_isLoggingOut = true`).
+   /// - Dß╗½ng GPS ngay tr╞░ß╗¢c khi x├│a token.
+-  /// - L╞░u pending revoke tr╞░ß╗¢c khi gß╗ìi API tß║»t bß║▒ng token hiß╗çn tß║íi (timeout 4s).
+-  /// - Kh├┤ng chß║╖n ─æ─âng xuß║Ñt khi mß║Ñt mß║íng; kh├┤ng d├╣ng token t├ái khoß║ún mß╗¢i cho t├ái khoß║ún c┼⌐.
++  /// - Kß╗â cß║ú khi `enableSharing()` ─æang chß╗¥ response tß╗½ m├íy chß╗º, tuß║ºn tß╗▒ h├│a lß╗çnh tß║»t sau n├│
++  ///   v├á d├╣ng ─æ├║ng token phi├¬n sß║»p ─æ─âng xuß║Ñt (timeout 4s).
++  /// - Nß║┐u kh├┤ng x├íc nhß║¡n ─æ╞░ß╗úc thu hß╗ôi, l╞░u pending revoke cho ─æ├║ng (userId, groupId).
+   Future<bool> revokeBeforeLogout() {
+     if (_disposed) return Future<bool>.value(true);
++    _isLoggingOut = true;
+     _generation++;
+     _stopGpsTracking();
+     _cancelPendingRevokeRetry();
+ 
++    final logoutSession = _auth.currentSession;
++    final logoutGroupId = _groupId;
++    final wasEnablingOrActive =
++        isServerSharingEnabled ||
++        _phase == LocationSharingPhase.enabling ||
++        _phase == LocationSharingPhase.pendingServerDisable ||
++        (logoutSession != null &&
++            logoutGroupId != null &&
++            _possiblyEnabledTargets.contains(
++              _targetKey(logoutSession.userId, logoutGroupId),
++            ));
++
++    Future<bool> prePersist = Future<bool>.value(false);
++    if (wasEnablingOrActive &&
++        logoutSession != null &&
++        logoutSession.accessToken.trim().isNotEmpty &&
++        logoutGroupId != null &&
++        logoutGroupId > 0) {
++      prePersist = _safeMarkPendingRevoke(
++        userId: logoutSession.userId,
++        groupId: logoutGroupId,
++      );
++    }
++
+     final completer = Completer<bool>();
+     unawaited(
+       _enqueueStateOp(() async {
+-        final ok = await _revokeBeforeLogoutInternal();
++        await prePersist;
++        final ok = await _revokeBeforeLogoutInternal(
++          logoutUserId: logoutSession?.userId,
++          logoutAccessToken: logoutSession?.accessToken,
++          logoutGroupId: logoutGroupId,
++          wasEnablingOrActive: wasEnablingOrActive,
++        );
+         if (!completer.isCompleted) {
+           completer.complete(ok);
+         }
+@@ -491,39 +600,51 @@ class LocationSharingController extends ChangeNotifier {
+     return completer.future;
+   }
+ 
+-  Future<bool> _revokeBeforeLogoutInternal() async {
+-    final session = _auth.currentSession;
+-    final gid = _groupId;
+-    if (session == null ||
+-        session.accessToken.trim().isEmpty ||
++  Future<bool> _revokeBeforeLogoutInternal({
++    required int? logoutUserId,
++    required String? logoutAccessToken,
++    required int? logoutGroupId,
++    required bool wasEnablingOrActive,
++  }) async {
++    final userId = logoutUserId ?? _auth.currentSession?.userId;
++    final accessToken = logoutAccessToken ?? _auth.currentSession?.accessToken;
++    final gid = logoutGroupId ?? _groupId;
++    if (userId == null ||
++        accessToken == null ||
++        accessToken.trim().isEmpty ||
+         gid == null ||
+         gid <= 0) {
+       return true;
+     }
+ 
++    final targetKey = _targetKey(userId, gid);
+     final hasPending = await _safeHasPendingRevoke(
+-      userId: session.userId,
++      userId: userId,
+       groupId: gid,
+     );
+     final needsRevoke =
++        wasEnablingOrActive ||
+         isServerSharingEnabled ||
++        _phase == LocationSharingPhase.enabling ||
+         _phase == LocationSharingPhase.pendingServerDisable ||
++        _possiblyEnabledTargets.contains(targetKey) ||
+         hasPending;
+     if (!needsRevoke) {
+       return true;
+     }
+ 
+-    await _safeMarkPendingRevoke(userId: session.userId, groupId: gid);
++    await _safeMarkPendingRevoke(userId: userId, groupId: gid);
+ 
+     try {
+       final state = await _api.setSharingEnabled(
+         groupId: gid,
+         isEnabled: false,
+-        overrideAccessToken: session.accessToken,
++        overrideAccessToken: accessToken,
+         timeout: const Duration(seconds: 4),
+       );
+       if (state.groupId == gid && !state.isEnabled) {
+-        await _safeClearPendingRevoke(userId: session.userId, groupId: gid);
++        _possiblyEnabledTargets.remove(targetKey);
++        await _safeClearPendingRevoke(userId: userId, groupId: gid);
+         _serverState = null;
+         if (!_disposed) {
+           _setState(LocationSharingPhase.disabled);
+@@ -560,17 +681,23 @@ class LocationSharingController extends ChangeNotifier {
+     required int groupId,
+     required int generation,
+     required bool storagePersisted,
++    String? overrideAccessToken,
+   }) async {
+     try {
+       final state = await _api.setSharingEnabled(
+         groupId: groupId,
+         isEnabled: false,
++        overrideAccessToken: overrideAccessToken,
+       );
+       if (!_isValidContext(
+         generation: generation,
+         userId: userId,
+         groupId: groupId,
+       )) {
++        if (state.groupId == groupId && !state.isEnabled) {
++          _possiblyEnabledTargets.remove(_targetKey(userId, groupId));
++          await _safeClearPendingRevoke(userId: userId, groupId: groupId);
++        }
+         return;
+       }
+       if (state.groupId != groupId || state.isEnabled) {
+@@ -582,6 +709,7 @@ class LocationSharingController extends ChangeNotifier {
+         return;
+       }
+ 
++      _possiblyEnabledTargets.remove(_targetKey(userId, groupId));
+       await _safeClearPendingRevoke(userId: userId, groupId: groupId);
+       if (!_isValidContext(
+         generation: generation,
+@@ -1093,7 +1221,10 @@ class LocationSharingController extends ChangeNotifier {
+     required int userId,
+     required int groupId,
+   }) {
+-    if (_disposed || generation != _generation || _groupId != groupId) {
++    if (_disposed ||
++        _isLoggingOut ||
++        generation != _generation ||
++        _groupId != groupId) {
+       return false;
+     }
+     final currentUser = _auth.currentSession;
+diff --git a/lib/features/map/models/group_member_location.dart b/lib/features/map/models/group_member_location.dart
+new file mode 100644
+index 0000000..6cf5f20
+--- /dev/null
++++ b/lib/features/map/models/group_member_location.dart
+@@ -0,0 +1,262 @@
++import 'package:latlong2/latlong.dart';
++
++/// Vai tr├▓ cß╗ºa th├ánh vi├¬n trong ─æo├án (khß╗¢p ENUM `group_members.role` ph├¡a MySQL).
++enum GroupMemberRole {
++  leader,
++  guide,
++  member;
++
++  String get displayLabel => switch (this) {
++    GroupMemberRole.leader => 'Tr╞░ß╗ƒng ─æo├án',
++    GroupMemberRole.guide => 'H╞░ß╗¢ng dß║½n vi├¬n',
++    GroupMemberRole.member => 'Th├ánh vi├¬n',
++  };
++
++  int get sortPriority => switch (this) {
++    GroupMemberRole.leader => 0,
++    GroupMemberRole.guide => 1,
++    GroupMemberRole.member => 2,
++  };
++
++  static GroupMemberRole? tryParse(Object? raw) {
++    if (raw is! String) return null;
++    switch (raw.trim().toLowerCase()) {
++      case 'leader':
++        return GroupMemberRole.leader;
++      case 'guide':
++        return GroupMemberRole.guide;
++      case 'member':
++        return GroupMemberRole.member;
++      default:
++        return null;
++    }
++  }
++}
++
++/// Vß╗ï tr├¡ GPS hß╗úp lß╗ç cß╗ºa mß╗Öt th├ánh vi├¬n trong ─æo├án (├ính xß║í tß╗½ API 04 `GET /locations/index.php`).
++class GroupMemberLocation {
++  const GroupMemberLocation({
++    required this.groupId,
++    required this.userId,
++    required this.displayName,
++    required this.role,
++    required this.latitude,
++    required this.longitude,
++    required this.accuracyM,
++    required this.capturedAtUtc,
++    required this.receivedAtUtc,
++    this.consentVersion,
++  });
++
++  final int groupId;
++  final int userId;
++  final String displayName;
++  final GroupMemberRole role;
++  final double latitude;
++  final double longitude;
++  final double? accuracyM;
++  final DateTime capturedAtUtc;
++  final DateTime receivedAtUtc;
++  final int? consentVersion;
++
++  LatLng get latLng => LatLng(latitude, longitude);
++
++  /// Kiß╗âm tra vß╗ï tr├¡ c├▓n trong thß╗¥i hß║ín TTL v├á kh├┤ng nß║▒m qu├í xa ß╗ƒ t╞░╞íng lai
++  /// theo mß╗æc thß╗¥i gian m├íy chß╗º [referenceServerUtc].
++  bool isFreshAt(
++    DateTime referenceServerUtc, {
++    required int ttlSeconds,
++    int maxFutureSkewSeconds = 60,
++  }) {
++    final ref = referenceServerUtc.toUtc();
++    final ttlMs = ttlSeconds * 1000;
++    final skewMs = maxFutureSkewSeconds * 1000;
++
++    final receivedAgeMs = ref.difference(receivedAtUtc.toUtc()).inMilliseconds;
++    final capturedAgeMs = ref.difference(capturedAtUtc.toUtc()).inMilliseconds;
++
++    if (receivedAgeMs > ttlMs || capturedAgeMs > ttlMs) {
++      return false;
++    }
++    if (-capturedAgeMs > skewMs) {
++      return false;
++    }
++    return true;
++  }
++
++  /// Parse an to├án mß╗Öt bß║ún ghi vß╗ï tr├¡ th├ánh vi├¬n.
++  /// Trß║ú vß╗ü `null` nß║┐u thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc, tß╗ìa ─æß╗Ö ngo├ái phß║ím vi, `NaN`/`Infinity`,
++  /// `accuracy_m` ├óm hoß║╖c timestamp UTC kh├┤ng hß╗úp lß╗ç (kh├┤ng thay bß║▒ng 0,0 v├á kh├┤ng crash).
++  static GroupMemberLocation? tryParse(Object? raw, {required int groupId}) {
++    if (raw is! Map) return null;
++
++    final itemGroupId = raw.containsKey('group_id')
++        ? _parsePositiveInt(raw['group_id'])
++        : groupId;
++    if (itemGroupId == null || itemGroupId != groupId) {
++      return null;
++    }
++
++    final userId = _parsePositiveInt(raw['user_id']);
++    if (userId == null) return null;
++
++    final rawName = raw['display_name'];
++    if (rawName is! String || rawName.trim().isEmpty) return null;
++
++    final role = GroupMemberRole.tryParse(raw['role']);
++    if (role == null) return null;
++
++    final lat = _parseFiniteDouble(raw['latitude']);
++    final lng = _parseFiniteDouble(raw['longitude']);
++    if (lat == null ||
++        lng == null ||
++        lat < -90.0 ||
++        lat > 90.0 ||
++        lng < -180.0 ||
++        lng > 180.0) {
++      return null;
++    }
++
++    double? accuracyM;
++    if (raw['accuracy_m'] != null) {
++      final parsedAcc = _parseFiniteDouble(raw['accuracy_m']);
++      if (parsedAcc == null || parsedAcc < 0.0 || parsedAcc > 999999.99) {
++        return null;
++      }
++      accuracyM = parsedAcc;
++    }
++
++    final capturedAt = _parseUtcDateTime(raw['captured_at_utc']);
++    final receivedAt = _parseUtcDateTime(raw['received_at_utc']);
++    if (capturedAt == null || receivedAt == null) {
++      return null;
++    }
++
++    int? consentVersion;
++    if (raw['consent_version'] != null) {
++      final parsedVer = _parsePositiveInt(raw['consent_version']);
++      if (parsedVer == null) return null;
++      consentVersion = parsedVer;
++    }
++
++    return GroupMemberLocation(
++      groupId: groupId,
++      userId: userId,
++      displayName: rawName.trim(),
++      role: role,
++      latitude: lat,
++      longitude: lng,
++      accuracyM: accuracyM,
++      capturedAtUtc: capturedAt,
++      receivedAtUtc: receivedAt,
++      consentVersion: consentVersion,
++    );
++  }
++}
++
++/// Snapshot to├án bß╗Ö vß╗ï tr├¡ hß╗úp lß╗ç trong mß╗Öt ─æo├án trß║ú vß╗ü tß╗½ API 04 (`GET /locations/index.php`).
++class GroupLocationsSnapshot {
++  const GroupLocationsSnapshot({
++    required this.groupId,
++    required this.serverTimeUtc,
++    required this.locationTtlSeconds,
++    required this.locations,
++    this.invalidRecordCount = 0,
++  });
++
++  final int groupId;
++  final DateTime serverTimeUtc;
++  final int locationTtlSeconds;
++  final List<GroupMemberLocation> locations;
++  final int invalidRecordCount;
++
++  factory GroupLocationsSnapshot.fromJson(Map<String, dynamic> json) {
++    final groupId = _parsePositiveInt(json['group_id']);
++    final serverTime = _parseUtcDateTime(json['server_time_utc']);
++    final ttl = _parsePositiveInt(json['location_ttl_seconds']);
++    final rawLocations = json['locations'];
++
++    if (groupId == null ||
++        serverTime == null ||
++        ttl == null ||
++        rawLocations is! List) {
++      throw const FormatException('Dß╗» liß╗çu snapshot vß╗ï tr├¡ ─æo├án kh├┤ng hß╗úp lß╗ç.');
++    }
++
++    final byUserId = <int, GroupMemberLocation>{};
++    var invalidCount = 0;
++
++    for (final item in rawLocations) {
++      final parsed = GroupMemberLocation.tryParse(item, groupId: groupId);
++      if (parsed == null) {
++        invalidCount++;
++        continue;
++      }
++      final existing = byUserId[parsed.userId];
++      if (existing == null ||
++          parsed.capturedAtUtc.isAfter(existing.capturedAtUtc) ||
++          (parsed.capturedAtUtc.isAtSameMomentAs(existing.capturedAtUtc) &&
++              parsed.receivedAtUtc.isAfter(existing.receivedAtUtc))) {
++        byUserId[parsed.userId] = parsed;
++      }
++    }
++
++    final sorted = byUserId.values.toList()
++      ..sort((a, b) {
++        final roleCmp = a.role.sortPriority.compareTo(b.role.sortPriority);
++        if (roleCmp != 0) return roleCmp;
++        return b.receivedAtUtc.compareTo(a.receivedAtUtc);
++      });
++
++    return GroupLocationsSnapshot(
++      groupId: groupId,
++      serverTimeUtc: serverTime,
++      locationTtlSeconds: ttl,
++      locations: List<GroupMemberLocation>.unmodifiable(sorted),
++      invalidRecordCount: invalidCount,
++    );
++  }
++}
++
++int? _parsePositiveInt(Object? raw) {
++  if (raw is int) {
++    return raw >= 1 ? raw : null;
++  }
++  if (raw is num) {
++    if (raw.isNaN || raw.isInfinite) return null;
++    final intVal = raw.toInt();
++    if (intVal != raw || intVal < 1) return null;
++    return intVal;
++  }
++  if (raw is String) {
++    final trimmed = raw.trim();
++    if (trimmed.isEmpty) return null;
++    final parsed = int.tryParse(trimmed);
++    return (parsed != null && parsed >= 1) ? parsed : null;
++  }
++  return null;
++}
++
++double? _parseFiniteDouble(Object? raw) {
++  double? val;
++  if (raw is num) {
++    val = raw.toDouble();
++  } else if (raw is String) {
++    final trimmed = raw.trim();
++    if (trimmed.isEmpty) return null;
++    val = double.tryParse(trimmed);
++  }
++  if (val == null || val.isNaN || val.isInfinite) {
++    return null;
++  }
++  return val;
++}
++
++DateTime? _parseUtcDateTime(Object? raw) {
++  if (raw is! String) return null;
++  final trimmed = raw.trim();
++  if (trimmed.isEmpty) return null;
++  final parsed = DateTime.tryParse(trimmed);
++  if (parsed == null) return null;
++  return parsed.toUtc();
++}
+diff --git a/lib/features/map/screens/personal_map_screen.dart b/lib/features/map/screens/personal_map_screen.dart
+index 3eea7c9..da8db9a 100644
+--- a/lib/features/map/screens/personal_map_screen.dart
++++ b/lib/features/map/screens/personal_map_screen.dart
+@@ -8,15 +8,19 @@ import 'package:material_ui/material_ui.dart';
+ import '../../thien/contracts/thien_integrations.dart';
+ import '../../thien/services/thien_api_config.dart';
+ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
++import '../controllers/group_locations_controller.dart';
+ import '../controllers/location_sharing_controller.dart';
+ import '../controllers/personal_map_controller.dart';
++import '../models/group_member_location.dart';
+ import '../models/personal_location.dart';
+ import '../services/location_api_service.dart';
+ import '../services/pending_revoke_store.dart';
+ import '../services/personal_gps_service.dart';
++import '../widgets/group_map_widgets.dart';
+ import '../widgets/location_sharing_panel.dart';
++import '../widgets/member_location_sheet.dart';
+ 
+-/// M├án h├¼nh bß║ún ─æß╗ô OpenStreetMap, ─æß╗ïnh vß╗ï GPS c├í nh├ón v├á chia sß║╗ vß╗ï tr├¡ theo ─æo├án (Giai ─æoß║ín 1 & 4).
++/// M├án h├¼nh bß║ún ─æß╗ô OpenStreetMap: ─æß╗ïnh vß╗ï GPS c├í nh├ón, chia sß║╗ vß╗ï tr├¡ v├á theo d├╡i ─æo├án (Giai ─æoß║ín 1, 4 & 5).
+ class PersonalMapScreen extends StatefulWidget {
+   const PersonalMapScreen({
+     super.key,
+@@ -25,7 +29,9 @@ class PersonalMapScreen extends StatefulWidget {
+     this.gpsService,
+     this.tileProvider,
+     this.autoLocateOnStart = true,
++    this.isVisible = true,
+     this.sharingController,
++    this.groupLocationsController,
+     this.apiConfig,
+     this.authProvider,
+     this.onSessionExpired,
+@@ -45,7 +51,9 @@ class PersonalMapScreen extends StatefulWidget {
+   final PersonalGpsService? gpsService;
+   final TileProvider? tileProvider;
+   final bool autoLocateOnStart;
++  final bool isVisible;
+   final LocationSharingController? sharingController;
++  final GroupLocationsController? groupLocationsController;
+   final ThienApiConfig? apiConfig;
+   final AuthSessionProvider? authProvider;
+   final VoidCallback? onSessionExpired;
+@@ -60,9 +68,11 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+   late final PersonalMapController _controller;
+   late final MapController _mapController;
+   LocationSharingController? _sharingController;
++  GroupLocationsController? _groupLocationsController;
+   HttpLocationApiService? _ownedApiService;
+   SqlitePendingRevokeStore? _ownedRevokeStore;
+   bool _ownsSharingController = false;
++  bool _ownsGroupLocationsController = false;
+   int _tileReloadVersion = 0;
+ 
+   @override
+@@ -73,17 +83,24 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+     _controller = PersonalMapController(gpsService: _gpsService);
+     _mapController = MapController();
+ 
+-    if (widget.sharingController != null) {
+-      _sharingController = widget.sharingController;
+-    } else if (widget.apiConfig != null && widget.authProvider != null) {
++    HttpLocationApiService? ensureOwnedApi() {
++      if (_ownedApiService != null) return _ownedApiService;
++      if (widget.apiConfig == null || widget.authProvider == null) return null;
+       _ownedApiService = HttpLocationApiService(
+         config: widget.apiConfig!,
+         authProvider: widget.authProvider!,
+       );
++      return _ownedApiService;
++    }
++
++    if (widget.sharingController != null) {
++      _sharingController = widget.sharingController;
++    } else if (widget.apiConfig != null && widget.authProvider != null) {
++      final api = ensureOwnedApi()!;
+       _ownedRevokeStore = SqlitePendingRevokeStore();
+       _sharingController = LocationSharingController(
+         authProvider: widget.authProvider!,
+-        apiService: _ownedApiService!,
++        apiService: api,
+         gpsService: _gpsService,
+         pendingRevokeStore: _ownedRevokeStore,
+         initialGroupId: widget.groupId,
+@@ -92,6 +109,19 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+       _ownsSharingController = true;
+     }
+ 
++    if (widget.groupLocationsController != null) {
++      _groupLocationsController = widget.groupLocationsController;
++    } else if (widget.apiConfig != null && widget.authProvider != null) {
++      final api = ensureOwnedApi()!;
++      _groupLocationsController = GroupLocationsController(
++        authProvider: widget.authProvider!,
++        apiService: api,
++        initialGroupId: widget.groupId,
++        onSessionExpired: widget.onSessionExpired,
++      );
++      _ownsGroupLocationsController = true;
++    }
++
+     WidgetsBinding.instance.addPostFrameCallback((_) {
+       if (!mounted) return;
+       if (widget.autoLocateOnStart) {
+@@ -100,25 +130,58 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+       if (_ownsSharingController && _sharingController != null) {
+         unawaited(_sharingController!.initialize());
+       }
++      if (_groupLocationsController != null && widget.isVisible) {
++        unawaited(_groupLocationsController!.startPolling());
++      }
+     });
+   }
+ 
++  @override
++  void didUpdateWidget(covariant PersonalMapScreen oldWidget) {
++    super.didUpdateWidget(oldWidget);
++    final groupCtrl = _groupLocationsController;
++    if (groupCtrl != null) {
++      if (oldWidget.groupId != widget.groupId) {
++        unawaited(groupCtrl.switchGroup(widget.groupId));
++      }
++      if (oldWidget.isVisible != widget.isVisible) {
++        if (widget.isVisible) {
++          unawaited(groupCtrl.onAppResumed());
++        } else {
++          groupCtrl.stopPolling();
++        }
++      }
++    }
++  }
++
+   @override
+   void didChangeAppLifecycleState(AppLifecycleState state) {
+     final sharing = _sharingController;
+-    if (sharing == null || !_ownsSharingController) return;
++    final groupCtrl = _groupLocationsController;
+     if (state == AppLifecycleState.paused ||
+         state == AppLifecycleState.inactive ||
+         state == AppLifecycleState.detached) {
+-      sharing.onAppPaused();
++      if (sharing != null && _ownsSharingController) {
++        sharing.onAppPaused();
++      }
++      groupCtrl?.onAppPaused();
+     } else if (state == AppLifecycleState.resumed) {
+-      unawaited(sharing.onAppResumed());
++      if (sharing != null && _ownsSharingController) {
++        unawaited(sharing.onAppResumed());
++      }
++      if (groupCtrl != null && widget.isVisible) {
++        unawaited(groupCtrl.onAppResumed());
++      }
+     }
+   }
+ 
+   @override
+   void dispose() {
+     WidgetsBinding.instance.removeObserver(this);
++    _groupLocationsController?.stopPolling();
++    if (_ownsGroupLocationsController) {
++      _groupLocationsController?.dispose();
++    }
+     if (_ownsSharingController) {
+       _sharingController?.dispose();
+     }
+@@ -193,15 +256,83 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+     );
+   }
+ 
++  Future<void> _handleManualRefresh() async {
++    final futures = <Future<void>>[
++      _locateAndCenter(),
++      if (_groupLocationsController != null)
++        _groupLocationsController!.refresh(),
++    ];
++    await Future.wait(futures);
++  }
++
++  void _focusOnLeader(GroupMemberLocation leader) {
++    _moveMap(leader.latLng, PersonalMapScreen.focusedZoom);
++  }
++
++  void _fitAllValidLocations(
++    PersonalLocation? personalLocation,
++    List<GroupMemberLocation> remoteMembers,
++  ) {
++    final points = <LatLng>[
++      if (personalLocation != null) personalLocation.latLng,
++      for (final m in remoteMembers) m.latLng,
++    ];
++    if (points.isEmpty) {
++      ScaffoldMessenger.of(context).showSnackBar(
++        const SnackBar(
++          content: Text('Ch╞░a c├│ vß╗ï tr├¡ hß╗úp lß╗ç n├áo ─æß╗â hiß╗ân thß╗ï tr├¬n bß║ún ─æß╗ô.'),
++        ),
++      );
++      return;
++    }
++    if (points.length == 1) {
++      _moveMap(points.first, PersonalMapScreen.focusedZoom);
++      return;
++    }
++    try {
++      final bounds = LatLngBounds.fromPoints(points);
++      _mapController.fitCamera(
++        CameraFit.bounds(
++          bounds: bounds,
++          padding: const EdgeInsets.all(56),
++          maxZoom: PersonalMapScreen.focusedZoom,
++        ),
++      );
++    } catch (_) {
++      _moveMap(points.first, PersonalMapScreen.defaultZoom);
++    }
++  }
++
++  void _openMemberSheet(GroupMemberLocation member) {
++    final groupCtrl = _groupLocationsController;
++    if (groupCtrl == null) return;
++    showModalBottomSheet<void>(
++      context: context,
++      builder: (_) => MemberLocationSheet(
++        controller: groupCtrl,
++        userId: member.userId,
++        initialMember: member,
++      ),
++    );
++  }
++
+   @override
+   Widget build(BuildContext context) {
+     final colorScheme = Theme.of(context).colorScheme;
++    final groupCtrl = _groupLocationsController;
++    final isGroupMode = widget.groupId != null || groupCtrl != null;
++    final listenables = <Listenable>[
++      _controller,
++      ?groupCtrl,
++      ?_sharingController,
++    ];
++
+     return Scaffold(
+       appBar: AppBar(
+         title: Column(
+           crossAxisAlignment: CrossAxisAlignment.start,
+           children: [
+-            const Text('Bß║ún ─æß╗ô GPS c├í nh├ón'),
++            Text(isGroupMode ? 'Bß║ún ─æß╗ô ─æo├án' : 'Bß║ún ─æß╗ô GPS c├í nh├ón'),
+             if (widget.groupName != null && widget.groupName!.trim().isNotEmpty)
+               Text(
+                 widget.groupName!,
+@@ -214,20 +345,41 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+         ),
+         actions: [
+           IconButton(
+-            tooltip: 'Cß║¡p nhß║¡t vß╗ï tr├¡ GPS',
+-            onPressed: _controller.isLoading ? null : _locateAndCenter,
++            tooltip: isGroupMode
++                ? 'L├ám mß╗¢i vß╗ï tr├¡ ─æo├án & GPS'
++                : 'Cß║¡p nhß║¡t vß╗ï tr├¡ GPS',
++            onPressed:
++                _controller.isLoading && (groupCtrl?.isRefreshing ?? false)
++                ? null
++                : _handleManualRefresh,
+             icon: const Icon(Icons.refresh),
+           ),
+         ],
+       ),
+       body: SafeArea(
+         child: ListenableBuilder(
+-          listenable: _controller,
++          listenable: Listenable.merge(listenables),
+           builder: (context, _) {
+             final location = _controller.currentLocation;
++            final selfUserId = groupCtrl?.currentUserId;
++            // ╞»u ti├¬n marker GPS c├í nh├ón cho bß║ún th├ón, tuyß╗çt ─æß╗æi kh├┤ng hiß╗ân thß╗ï tr├╣ng 2 marker bß║ún th├ón.
++            final remoteMembers = groupCtrl == null
++                ? const <GroupMemberLocation>[]
++                : (location != null
++                      ? groupCtrl.remoteLocationsExcluding(selfUserId)
++                      : groupCtrl.locations);
++            final leader = groupCtrl?.leaderLocation;
++            final showTopProgress =
++                _controller.isLoading || (groupCtrl?.isLoading ?? false);
++
+             return Column(
+               children: [
+-                if (_controller.isLoading) const LinearProgressIndicator(),
++                if (showTopProgress) const LinearProgressIndicator(),
++                if (groupCtrl != null)
++                  GroupMapStatusBar(
++                    controller: groupCtrl,
++                    onManualRefresh: () => unawaited(groupCtrl.refresh()),
++                  ),
+                 if (_controller.hasTileError) _buildTileErrorBanner(context),
+                 if (_controller.hasLocationError)
+                   _buildLocationErrorBanner(context),
+@@ -274,10 +426,25 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+                                 ),
+                               ],
+                             ),
+-                          if (location != null)
+-                            MarkerLayer(
+-                              markers: [
++                          MarkerLayer(
++                            markers: [
++                              for (final member in remoteMembers)
++                                Marker(
++                                  key: ValueKey(
++                                    'member_marker_${member.userId}',
++                                  ),
++                                  point: member.latLng,
++                                  width: 112,
++                                  height: 58,
++                                  alignment: Alignment.topCenter,
++                                  child: GroupMemberMarkerWidget(
++                                    member: member,
++                                    onTap: () => _openMemberSheet(member),
++                                  ),
++                                ),
++                              if (location != null)
+                                 Marker(
++                                  key: const ValueKey('personal_self_marker'),
+                                   point: location.latLng,
+                                   width: 48,
+                                   height: 48,
+@@ -285,8 +452,8 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+                                     color: colorScheme.primary,
+                                   ),
+                                 ),
+-                              ],
+-                            ),
++                            ],
++                          ),
+                         ],
+                       ),
+                       Positioned(
+@@ -325,13 +492,37 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+                               icon: Icons.add,
+                               onPressed: () => _zoomBy(1),
+                             ),
+-                            const SizedBox(height: 8),
++                            const SizedBox(height: 6),
+                             _MapControlButton(
+                               tooltip: 'Thu nhß╗Å bß║ún ─æß╗ô',
+                               icon: Icons.remove,
+                               onPressed: () => _zoomBy(-1),
+                             ),
+-                            const SizedBox(height: 12),
++                            if (groupCtrl != null) ...[
++                              const SizedBox(height: 8),
++                              _MapControlButton(
++                                tooltip: 'Hiß╗ân thß╗ï to├án bß╗Ö vß╗ï tr├¡ hß╗úp lß╗ç',
++                                icon: Icons.fit_screen_rounded,
++                                onPressed: () => _fitAllValidLocations(
++                                  location,
++                                  remoteMembers,
++                                ),
++                              ),
++                              const SizedBox(height: 6),
++                              _MapControlButton(
++                                tooltip: leader != null
++                                    ? 'T├¼m tr╞░ß╗ƒng ─æo├án (${leader.displayName})'
++                                    : 'Tr╞░ß╗ƒng ─æo├án ch╞░a chia sß║╗ vß╗ï tr├¡',
++                                icon: Icons.flag_rounded,
++                                iconColor: leader != null
++                                    ? const Color(0xFFD97706)
++                                    : null,
++                                onPressed: leader != null
++                                    ? () => _focusOnLeader(leader)
++                                    : null,
++                              ),
++                            ],
++                            const SizedBox(height: 10),
+                             FloatingActionButton.small(
+                               heroTag: 'personal_map_my_location',
+                               tooltip: 'Vß╗ü vß╗ï tr├¡ hiß╗çn tß║íi',
+@@ -492,7 +683,9 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+               else
+                 StatusPill('Ch╞░a c├│ vß╗ï tr├¡', color: colorScheme.error),
+               Text(
+-                'Chß╗ë hiß╗ân thß╗ï cß╗Ñc bß╗Ö tr├¬n thiß║┐t bß╗ï',
++                _sharingController?.isServerSharingEnabled == true
++                    ? '─Éang chia sß║╗ vß╗ï tr├¡ vß╗¢i ─æo├án'
++                    : 'Chß╗ë hiß╗ân thß╗ï cß╗Ñc bß╗Ö tr├¬n thiß║┐t bß╗ï',
+                 style: Theme.of(context).textTheme.bodySmall
+                     ?.copyWith(color: colorScheme.onSurfaceVariant),
+               ),
+@@ -573,18 +766,23 @@ class _MapControlButton extends StatelessWidget {
+     required this.tooltip,
+     required this.icon,
+     required this.onPressed,
++    this.iconColor,
+   });
+ 
+   final String tooltip;
+   final IconData icon;
+-  final VoidCallback onPressed;
++  final VoidCallback? onPressed;
++  final Color? iconColor;
+ 
+   @override
+   Widget build(BuildContext context) {
+     final colorScheme = Theme.of(context).colorScheme;
++    final enabled = onPressed != null;
+     return Material(
+-      color: colorScheme.surface,
+-      elevation: 2,
++      color: enabled
++          ? colorScheme.surface
++          : colorScheme.surfaceContainerHighest.withValues(alpha: 0.75),
++      elevation: enabled ? 2 : 0,
+       shape: RoundedRectangleBorder(
+         borderRadius: BorderRadius.circular(12),
+         side: BorderSide(
+@@ -594,7 +792,12 @@ class _MapControlButton extends StatelessWidget {
+       child: IconButton(
+         tooltip: tooltip,
+         onPressed: onPressed,
+-        icon: Icon(icon, color: colorScheme.onSurface),
++        icon: Icon(
++          icon,
++          color: enabled
++              ? (iconColor ?? colorScheme.onSurface)
++              : colorScheme.onSurface.withValues(alpha: 0.35),
++        ),
+       ),
+     );
+   }
+diff --git a/lib/features/map/services/location_api_service.dart b/lib/features/map/services/location_api_service.dart
+index 636aa98..28de8af 100644
+--- a/lib/features/map/services/location_api_service.dart
++++ b/lib/features/map/services/location_api_service.dart
+@@ -6,9 +6,10 @@ import 'package:http/http.dart' as http;
+ 
+ import '../../thien/contracts/thien_integrations.dart';
+ import '../../thien/services/thien_api_config.dart';
++import '../models/group_member_location.dart';
+ import '../models/location_sharing_models.dart';
+ 
+-/// Giao diß╗çn gß╗ìi PHP REST API cho t├¡nh n─âng chia sß║╗ vß╗ï tr├¡ (Prompt 04).
++/// Giao diß╗çn gß╗ìi PHP REST API cho t├¡nh n─âng chia sß║╗ & theo d├╡i vß╗ï tr├¡ ─æo├án (Prompt 04 & 05).
+ abstract class LocationApiService {
+   Future<LocationSharingState> getSharingState({required int groupId});
+ 
+@@ -20,6 +21,8 @@ abstract class LocationApiService {
+   });
+ 
+   Future<LocationUpdateResult> updateMyLocation(LocationUpdateRequest request);
++
++  Future<GroupLocationsSnapshot> getGroupLocations({required int groupId});
+ }
+ 
+ /// Triß╗ân khai HTTP thß╗▒c tß║┐ t├íi sß╗¡ dß╗Ñng `ThienApiConfig` v├á `AuthSessionProvider`.
+@@ -86,6 +89,18 @@ class HttpLocationApiService implements LocationApiService {
+     return _parseOrThrow(() => LocationUpdateResult.fromJson(data));
+   }
+ 
++  @override
++  Future<GroupLocationsSnapshot> getGroupLocations({
++    required int groupId,
++  }) async {
++    final data = await _send(
++      method: 'GET',
++      path: '/locations/index.php',
++      queryParameters: {'group_id': groupId.toString()},
++    );
++    return _parseOrThrow(() => GroupLocationsSnapshot.fromJson(data));
++  }
++
+   T _parseOrThrow<T>(T Function() parser) {
+     try {
+       return parser();
+diff --git a/lib/features/map/widgets/group_map_widgets.dart b/lib/features/map/widgets/group_map_widgets.dart
+new file mode 100644
+index 0000000..73e932e
+--- /dev/null
++++ b/lib/features/map/widgets/group_map_widgets.dart
+@@ -0,0 +1,255 @@
++import 'package:intl/intl.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
++import '../controllers/group_locations_controller.dart';
++import '../models/group_member_location.dart';
++
++class RoleVisualStyle {
++  const RoleVisualStyle({
++    required this.color,
++    required this.icon,
++    required this.shortLabel,
++  });
++
++  final Color color;
++  final IconData icon;
++  final String shortLabel;
++}
++
++RoleVisualStyle roleVisualFor(GroupMemberRole role) => switch (role) {
++  GroupMemberRole.leader => const RoleVisualStyle(
++    color: Color(0xFFD97706),
++    icon: Icons.flag_rounded,
++    shortLabel: 'Tr╞░ß╗ƒng ─æo├án',
++  ),
++  GroupMemberRole.guide => const RoleVisualStyle(
++    color: Color(0xFF0F766E),
++    icon: Icons.explore_rounded,
++    shortLabel: 'HDV',
++  ),
++  GroupMemberRole.member => const RoleVisualStyle(
++    color: Color(0xFF2563EB),
++    icon: Icons.person_pin_circle_rounded,
++    shortLabel: 'Th├ánh vi├¬n',
++  ),
++};
++
++/// Marker th├ánh vi├¬n tr├¬n FlutterMap: ph├ón biß╗çt bß║▒ng cß║ú m├áu sß║»c, biß╗âu t╞░ß╗úng v├á nh├ún vai tr├▓.
++class GroupMemberMarkerWidget extends StatelessWidget {
++  const GroupMemberMarkerWidget({
++    super.key,
++    required this.member,
++    required this.onTap,
++  });
++
++  final GroupMemberLocation member;
++  final VoidCallback onTap;
++
++  @override
++  Widget build(BuildContext context) {
++    final style = roleVisualFor(member.role);
++    final label = member.role == GroupMemberRole.leader
++        ? 'Tr╞░ß╗ƒng ─æo├án'
++        : member.role == GroupMemberRole.guide
++        ? 'HDV'
++        : _compactName(member.displayName);
++
++    return GestureDetector(
++      onTap: onTap,
++      child: Tooltip(
++        message: '${member.displayName} (${member.role.displayLabel})',
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            Container(
++              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
++              decoration: BoxDecoration(
++                color: style.color,
++                borderRadius: BorderRadius.circular(10),
++                border: Border.all(color: Colors.white, width: 1.5),
++                boxShadow: const [
++                  BoxShadow(
++                    color: Color(0x44000000),
++                    blurRadius: 4,
++                    offset: Offset(0, 1),
++                  ),
++                ],
++              ),
++              child: Text(
++                label,
++                maxLines: 1,
++                overflow: TextOverflow.ellipsis,
++                style: const TextStyle(
++                  color: Colors.white,
++                  fontSize: 10,
++                  fontWeight: FontWeight.w700,
++                ),
++              ),
++            ),
++            const SizedBox(height: 2),
++            Container(
++              width: 30,
++              height: 30,
++              decoration: BoxDecoration(
++                color: style.color,
++                shape: BoxShape.circle,
++                border: Border.all(color: Colors.white, width: 2.5),
++                boxShadow: const [
++                  BoxShadow(
++                    color: Color(0x55000000),
++                    blurRadius: 6,
++                    offset: Offset(0, 2),
++                  ),
++                ],
++              ),
++              child: Icon(style.icon, color: Colors.white, size: 17),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++
++  String _compactName(String name) {
++    final parts = name.trim().split(RegExp(r'\s+'));
++    if (parts.isEmpty) return 'TV';
++    final last = parts.last;
++    return last.length <= 10 ? last : '${last.substring(0, 9)}ΓÇª';
++  }
++}
++
++/// Thanh trß║íng th├íi ─æß╗ông bß╗Ö ─æo├án, sß╗æ ng╞░ß╗¥i ─æang chia sß║╗ v├á ch├║ th├¡ch marker.
++class GroupMapStatusBar extends StatelessWidget {
++  const GroupMapStatusBar({
++    super.key,
++    required this.controller,
++    required this.onManualRefresh,
++  });
++
++  final GroupLocationsController controller;
++  final VoidCallback onManualRefresh;
++
++  @override
++  Widget build(BuildContext context) {
++    final colorScheme = Theme.of(context).colorScheme;
++    final phase = controller.phase;
++    final count = controller.validMemberCount;
++    final lastSynced = controller.lastSyncedAtUtc;
++    final timeFormat = DateFormat('HH:mm:ss');
++
++    final Color pillColor = switch (phase) {
++      GroupLocationsPhase.ready => const Color(0xFF16A34A),
++      GroupLocationsPhase.empty => colorScheme.secondary,
++      GroupLocationsPhase.loading => colorScheme.primary,
++      GroupLocationsPhase.offline ||
++      GroupLocationsPhase.error ||
++      GroupLocationsPhase.sessionExpired ||
++      GroupLocationsPhase.noActiveGroup => colorScheme.error,
++      GroupLocationsPhase.idle => colorScheme.outline,
++    };
++
++    return Container(
++      width: double.infinity,
++      decoration: BoxDecoration(
++        color: colorScheme.surfaceContainerLowest,
++        border: Border(
++          bottom: BorderSide(
++            color: colorScheme.outlineVariant.withValues(alpha: 0.6),
++          ),
++        ),
++      ),
++      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Row(
++            children: [
++              Expanded(
++                child: Wrap(
++                  spacing: 8,
++                  runSpacing: 6,
++                  crossAxisAlignment: WrapCrossAlignment.center,
++                  children: [
++                    StatusPill('$count ng╞░ß╗¥i ─æang chia sß║╗', color: pillColor),
++                    Text(
++                      controller.statusLabel,
++                      style: Theme.of(context).textTheme.bodySmall
++                          ?.copyWith(color: colorScheme.onSurfaceVariant),
++                    ),
++                    if (lastSynced != null &&
++                        (phase == GroupLocationsPhase.ready ||
++                            phase == GroupLocationsPhase.empty))
++                      Text(
++                        '─Éß╗ông bß╗Ö: ${timeFormat.format(lastSynced.toLocal())}',
++                        style: Theme.of(context).textTheme.labelSmall
++                            ?.copyWith(color: colorScheme.onSurfaceVariant),
++                      ),
++                  ],
++                ),
++              ),
++              if (phase == GroupLocationsPhase.offline ||
++                  phase == GroupLocationsPhase.error)
++                TextButton(
++                  onPressed: controller.isRefreshing ? null : onManualRefresh,
++                  child: const Text('Thß╗¡ lß║íi'),
++                ),
++            ],
++          ),
++          const SizedBox(height: 6),
++          Wrap(
++            spacing: 12,
++            runSpacing: 4,
++            children: [
++              _LegendItem(
++                color: colorScheme.primary,
++                icon: Icons.my_location,
++                label: 'Bß║ún th├ón',
++              ),
++              const _LegendItem(
++                color: Color(0xFFD97706),
++                icon: Icons.flag_rounded,
++                label: 'Tr╞░ß╗ƒng ─æo├án',
++              ),
++              const _LegendItem(
++                color: Color(0xFF0F766E),
++                icon: Icons.explore_rounded,
++                label: 'HDV',
++              ),
++              const _LegendItem(
++                color: Color(0xFF2563EB),
++                icon: Icons.person_pin_circle_rounded,
++                label: 'Th├ánh vi├¬n',
++              ),
++            ],
++          ),
++        ],
++      ),
++    );
++  }
++}
++
++class _LegendItem extends StatelessWidget {
++  const _LegendItem({
++    required this.color,
++    required this.icon,
++    required this.label,
++  });
++
++  final Color color;
++  final IconData icon;
++  final String label;
++
++  @override
++  Widget build(BuildContext context) {
++    return Row(
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        Icon(icon, size: 14, color: color),
++        const SizedBox(width: 4),
++        Text(label, style: Theme.of(context).textTheme.labelSmall),
++      ],
++    );
++  }
++}
+diff --git a/lib/features/map/widgets/member_location_sheet.dart b/lib/features/map/widgets/member_location_sheet.dart
+new file mode 100644
+index 0000000..d996d09
+--- /dev/null
++++ b/lib/features/map/widgets/member_location_sheet.dart
+@@ -0,0 +1,213 @@
++import 'package:intl/intl.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
++import '../controllers/group_locations_controller.dart';
++import '../models/group_member_location.dart';
++import 'group_map_widgets.dart';
++
++/// Bottom sheet hiß╗ân thß╗ï th├┤ng tin c╞í bß║ún khi ng╞░ß╗¥i d├╣ng nhß║Ñn marker th├ánh vi├¬n.
++///
++/// Chß╗ë hiß╗ân thß╗ï: t├¬n hiß╗ân thß╗ï, vai tr├▓, thß╗¥i ─æiß╗âm cß║¡p nhß║¡t gß║ºn nhß║Ñt, ─æß╗Ö ch├¡nh x├íc GPS
++/// v├á trß║íng th├íi vß╗ï tr├¡ c├▓n hiß╗çu lß╗▒c. Kh├┤ng hiß╗ân thß╗ï email, S─ÉT, token hay lß╗ïch sß╗¡ di chuyß╗ân.
++/// Tß╗▒ ─æß╗Öng ─æ├│ng nß║┐u marker bß╗ï thu hß╗ôi, tß║»t chia sß║╗, mß║Ñt mß║íng hoß║╖c hß║┐t TTL trong l├║c ─æang mß╗ƒ.
++class MemberLocationSheet extends StatefulWidget {
++  const MemberLocationSheet({
++    super.key,
++    required this.controller,
++    required this.userId,
++    required this.initialMember,
++  });
++
++  final GroupLocationsController controller;
++  final int userId;
++  final GroupMemberLocation initialMember;
++
++  @override
++  State<MemberLocationSheet> createState() => _MemberLocationSheetState();
++}
++
++class _MemberLocationSheetState extends State<MemberLocationSheet> {
++  bool _popScheduled = false;
++
++  void _scheduleAutoClose() {
++    if (_popScheduled) return;
++    _popScheduled = true;
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (!mounted) return;
++      Navigator.of(context).maybePop();
++    });
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final colorScheme = Theme.of(context).colorScheme;
++    final timeFormat = DateFormat('HH:mm:ss dd/MM/yyyy');
++
++    return ListenableBuilder(
++      listenable: widget.controller,
++      builder: (context, _) {
++        final member = widget.controller.findByUserId(widget.userId);
++        final isStillValid =
++            member != null &&
++            member.isFreshAt(
++              widget.controller.estimatedServerNowUtc,
++              ttlSeconds: widget.controller.locationTtlSeconds,
++              maxFutureSkewSeconds: widget.controller.maxFutureSkewSeconds,
++            );
++
++        if (!isStillValid) {
++          _scheduleAutoClose();
++          return SafeArea(
++            child: Padding(
++              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
++              child: Column(
++                mainAxisSize: MainAxisSize.min,
++                crossAxisAlignment: CrossAxisAlignment.start,
++                children: [
++                  Row(
++                    children: [
++                      Icon(
++                        Icons.location_off_outlined,
++                        color: colorScheme.error,
++                      ),
++                      const SizedBox(width: 8),
++                      Expanded(
++                        child: Text(
++                          'Vß╗ï tr├¡ kh├┤ng c├▓n khß║ú dß╗Ñng',
++                          style: Theme.of(context).textTheme.titleMedium,
++                        ),
++                      ),
++                    ],
++                  ),
++                  const SizedBox(height: 8),
++                  Text(
++                    'Th├ánh vi├¬n ─æ├ú tß║»t chia sß║╗ vß╗ï tr├¡, rß╗¥i ─æo├án hoß║╖c tß╗ìa ─æß╗Ö ─æ├ú hß║┐t hiß╗çu lß╗▒c.',
++                    style: Theme.of(context).textTheme.bodyMedium
++                        ?.copyWith(color: colorScheme.onSurfaceVariant),
++                  ),
++                ],
++              ),
++            ),
++          );
++        }
++
++        final roleStyle = roleVisualFor(member.role);
++        final updatedLocal = timeFormat.format(member.capturedAtUtc.toLocal());
++        final receivedLocal = timeFormat.format(member.receivedAtUtc.toLocal());
++        final accuracyText = member.accuracyM == null
++            ? 'Kh├┤ng c├│ th├┤ng tin'
++            : '┬▒${member.accuracyM!.toStringAsFixed(1)} m';
++
++        return SafeArea(
++          child: Padding(
++            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
++            child: Column(
++              mainAxisSize: MainAxisSize.min,
++              crossAxisAlignment: CrossAxisAlignment.start,
++              children: [
++                Row(
++                  children: [
++                    CircleAvatar(
++                      backgroundColor: roleStyle.color.withValues(alpha: 0.16),
++                      foregroundColor: roleStyle.color,
++                      child: Icon(roleStyle.icon),
++                    ),
++                    const SizedBox(width: 12),
++                    Expanded(
++                      child: Column(
++                        crossAxisAlignment: CrossAxisAlignment.start,
++                        children: [
++                          Text(
++                            member.displayName,
++                            style: Theme.of(context).textTheme.titleMedium
++                                ?.copyWith(fontWeight: FontWeight.w600),
++                            maxLines: 1,
++                            overflow: TextOverflow.ellipsis,
++                          ),
++                          const SizedBox(height: 2),
++                          Wrap(
++                            spacing: 8,
++                            runSpacing: 4,
++                            children: [
++                              StatusPill(
++                                member.role.displayLabel,
++                                color: roleStyle.color,
++                              ),
++                              const StatusPill(
++                                'Vß╗ï tr├¡ c├▓n hiß╗çu lß╗▒c',
++                                color: Color(0xFF16A34A),
++                              ),
++                            ],
++                          ),
++                        ],
++                      ),
++                    ),
++                    IconButton(
++                      tooltip: '─É├│ng',
++                      onPressed: () => Navigator.of(context).maybePop(),
++                      icon: const Icon(Icons.close),
++                    ),
++                  ],
++                ),
++                const SizedBox(height: 16),
++                _DetailRow(
++                  icon: Icons.access_time_outlined,
++                  label: 'Cß║¡p nhß║¡t gß║ºn nhß║Ñt',
++                  value: updatedLocal,
++                ),
++                const SizedBox(height: 8),
++                _DetailRow(
++                  icon: Icons.cloud_done_outlined,
++                  label: 'M├íy chß╗º ghi nhß║¡n',
++                  value: receivedLocal,
++                ),
++                const SizedBox(height: 8),
++                _DetailRow(
++                  icon: Icons.gps_fixed_outlined,
++                  label: '─Éß╗Ö ch├¡nh x├íc GPS',
++                  value: accuracyText,
++                ),
++              ],
++            ),
++          ),
++        );
++      },
++    );
++  }
++}
++
++class _DetailRow extends StatelessWidget {
++  const _DetailRow({
++    required this.icon,
++    required this.label,
++    required this.value,
++  });
++
++  final IconData icon;
++  final String label;
++  final String value;
++
++  @override
++  Widget build(BuildContext context) {
++    final colorScheme = Theme.of(context).colorScheme;
++    return Row(
++      children: [
++        Icon(icon, size: 18, color: colorScheme.onSurfaceVariant),
++        const SizedBox(width: 8),
++        Text(
++          '$label: ',
++          style: Theme.of(context).textTheme.bodySmall
++              ?.copyWith(color: colorScheme.onSurfaceVariant),
++        ),
++        Expanded(
++          child: Text(
++            value,
++            style: Theme.of(context).textTheme.bodyMedium,
++            overflow: TextOverflow.ellipsis,
++          ),
++        ),
++      ],
++    );
++  }
++}
+diff --git a/test/map/group_map_test.dart b/test/map/group_map_test.dart
+new file mode 100644
+index 0000000..f6792ef
+--- /dev/null
++++ b/test/map/group_map_test.dart
+@@ -0,0 +1,847 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:typed_data';
++
++import 'package:android_project1/features/map/controllers/group_locations_controller.dart';
++import 'package:android_project1/features/map/models/group_member_location.dart';
++import 'package:android_project1/features/map/models/location_sharing_models.dart';
++import 'package:android_project1/features/map/models/personal_location.dart';
++import 'package:android_project1/features/map/screens/personal_map_screen.dart';
++import 'package:android_project1/features/map/services/location_api_service.dart';
++import 'package:android_project1/features/map/services/personal_gps_service.dart';
++import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
++import 'package:android_project1/features/thien/models/auth_session.dart';
++import 'package:android_project1/features/thien/services/thien_api_config.dart';
++import 'package:android_project1/ui_preview/theme/preview_theme.dart';
++import 'package:flutter_map/flutter_map.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:http/http.dart' as http;
++import 'package:http/testing.dart';
++import 'package:material_ui/material_ui.dart';
++
++final Uint8List _transparentPng = base64Decode(
++  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
++);
++
++class _MemoryTileProvider extends TileProvider {
++  @override
++  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
++    return MemoryImage(_transparentPng);
++  }
++}
++
++class _FakeGps implements PersonalGpsService {
++  _FakeGps({this.location});
++
++  PersonalLocation? location;
++
++  @override
++  Future<bool> isLocationServiceEnabled() async => true;
++
++  @override
++  Future<LocationResult> getCurrentLocation({
++    Duration timeout = const Duration(seconds: 15),
++  }) async {
++    if (location == null) {
++      return const LocationResult.failure(
++        LocationErrorType.serviceDisabled,
++        'Kh├┤ng c├│ GPS',
++      );
++    }
++    return LocationResult.success(location!);
++  }
++
++  @override
++  Stream<PersonalLocation> watchPosition({int distanceFilterMeters = 5}) =>
++      const Stream.empty();
++
++  @override
++  Future<bool> openLocationSettings() async => true;
++
++  @override
++  Future<bool> openAppSettings() async => true;
++}
++
++class _FakeGroupLocationApi implements LocationApiService {
++  Future<GroupLocationsSnapshot> Function(int groupId)? onGetGroupLocations;
++  int getGroupCalls = 0;
++  final List<int> requestedGroupIds = <int>[];
++
++  @override
++  Future<GroupLocationsSnapshot> getGroupLocations({
++    required int groupId,
++  }) async {
++    getGroupCalls++;
++    requestedGroupIds.add(groupId);
++    if (onGetGroupLocations != null) {
++      return onGetGroupLocations!(groupId);
++    }
++    return GroupLocationsSnapshot(
++      groupId: groupId,
++      serverTimeUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++      locationTtlSeconds: 180,
++      locations: const <GroupMemberLocation>[],
++    );
++  }
++
++  @override
++  Future<LocationSharingState> getSharingState({required int groupId}) async =>
++      LocationSharingState(
++        groupId: groupId,
++        isEnabled: false,
++        consentVersion: 0,
++        consentUpdatedAtUtc: null,
++      );
++
++  @override
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    String? overrideAccessToken,
++    Duration? timeout,
++  }) async => LocationSharingState(
++    groupId: groupId,
++    isEnabled: isEnabled,
++    consentVersion: isEnabled ? 1 : 0,
++    consentUpdatedAtUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++  );
++
++  @override
++  Future<LocationUpdateResult> updateMyLocation(
++    LocationUpdateRequest request,
++  ) async => throw UnimplementedError();
++}
++
++void main() {
++  const sessionA = AuthSession(
++    userId: 10,
++    fullName: 'Th├ánh vi├¬n A',
++    role: 'user',
++    accessToken: 'tok_account_a',
++  );
++  const sessionB = AuthSession(
++    userId: 20,
++    fullName: 'Th├ánh vi├¬n B',
++    role: 'user',
++    accessToken: 'tok_account_b',
++  );
++  const testConfig = ThienApiConfig(
++    apiBaseUrl: 'http://127.0.0.1:8080',
++    wsUrl: 'ws://127.0.0.1:8081',
++  );
++
++  final baseNow = DateTime.utc(2026, 12, 16, 6, 0, 0);
++
++  GroupMemberLocation makeMember({
++    int groupId = 10,
++    required int userId,
++    required String name,
++    required GroupMemberRole role,
++    double lat = 10.8017,
++    double lng = 106.7145,
++    double? accuracyM = 8.5,
++    DateTime? capturedAt,
++    DateTime? receivedAt,
++  }) => GroupMemberLocation(
++    groupId: groupId,
++    userId: userId,
++    displayName: name,
++    role: role,
++    latitude: lat,
++    longitude: lng,
++    accuracyM: accuracyM,
++    capturedAtUtc: capturedAt ?? baseNow.subtract(const Duration(seconds: 10)),
++    receivedAtUtc: receivedAt ?? baseNow.subtract(const Duration(seconds: 5)),
++  );
++
++  group('Nh├│m A ΓÇö Model v├á API danh s├ích vß╗ï tr├¡ ─æo├án (1ΓÇô10)', () {
++    test('[A1, A9, A10] Parse danh s├ích vß╗ï tr├¡ hß╗úp lß╗ç, gß╗¡i ─æ├║ng Bearer token v├á group_id', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final mockHttp = MockClient((request) async {
++        expect(request.method, 'GET');
++        expect(request.url.path, '/locations/index.php');
++        expect(request.url.queryParameters['group_id'], '10');
++        expect(request.headers['Authorization'], 'Bearer tok_account_a');
++        return http.Response(
++          jsonEncode({
++            'ok': true,
++            'data': {
++              'group_id': 10,
++              'server_time_utc': '2026-12-16T06:00:00.000Z',
++              'location_ttl_seconds': 180,
++              'locations': [
++                {
++                  'user_id': 12,
++                  'display_name': 'Nguyß╗àn Th├ánh vi├¬n',
++                  'role': 'member',
++                  'latitude': '10.8020000',
++                  'longitude': '106.7150000',
++                  'accuracy_m': '12.5',
++                  'captured_at_utc': '2026-12-16T05:59:50.000Z',
++                  'received_at_utc': '2026-12-16T05:59:55.000Z',
++                },
++                {
++                  'user_id': 1,
++                  'display_name': 'Trß║ºn Tr╞░ß╗ƒng ─æo├án',
++                  'role': 'leader',
++                  'latitude': 10.8017,
++                  'longitude': 106.7145,
++                  'accuracy_m': 6.0,
++                  'captured_at_utc': '2026-12-16T05:59:52.000Z',
++                  'received_at_utc': '2026-12-16T05:59:56.000Z',
++                },
++              ],
++            },
++          }),
++          200,
++          headers: {'content-type': 'application/json; charset=utf-8'},
++        );
++      });
++
++      final api = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: mockHttp,
++      );
++      final snapshot = await api.getGroupLocations(groupId: 10);
++      expect(snapshot.groupId, 10);
++      expect(snapshot.locationTtlSeconds, 180);
++      expect(snapshot.locations.length, 2);
++      // Tr╞░ß╗ƒng ─æo├án lu├┤n ─æ╞░ß╗úc sß║»p xß║┐p tr╞░ß╗¢c.
++      expect(snapshot.locations.first.role, GroupMemberRole.leader);
++      expect(snapshot.locations.first.userId, 1);
++      expect(snapshot.locations.last.latitude, closeTo(10.802, 0.0001));
++    });
++
++    test('[A2] Danh s├ích rß╗ùng ─æ╞░ß╗úc parse hß╗úp lß╗ç', () {
++      final snap = GroupLocationsSnapshot.fromJson({
++        'group_id': 10,
++        'server_time_utc': '2026-12-16T06:00:00.000Z',
++        'location_ttl_seconds': 180,
++        'locations': <dynamic>[],
++      });
++      expect(snap.locations, isEmpty);
++      expect(snap.invalidRecordCount, 0);
++    });
++
++    test('[A3ΓÇôA7] Bß╗Å qua bß║ún ghi latitude/longitude/accuracy/timestamp/thiß║┐u tr╞░ß╗¥ng sai m├á kh├┤ng crash', () {
++      final snap = GroupLocationsSnapshot.fromJson({
++        'group_id': 10,
++        'server_time_utc': '2026-12-16T06:00:00.000Z',
++        'location_ttl_seconds': 180,
++        'locations': [
++          // A3: lat > 90
++          {
++            'user_id': 2,
++            'display_name': 'Bad Lat',
++            'role': 'member',
++            'latitude': 95.0,
++            'longitude': 106.7,
++            'accuracy_m': 5.0,
++            'captured_at_utc': '2026-12-16T05:59:50.000Z',
++            'received_at_utc': '2026-12-16T05:59:55.000Z',
++          },
++          // A4: lng < -180 & NaN
++          {
++            'user_id': 3,
++            'display_name': 'Bad Lng',
++            'role': 'member',
++            'latitude': 10.8,
++            'longitude': -181.0,
++            'accuracy_m': 5.0,
++            'captured_at_utc': '2026-12-16T05:59:50.000Z',
++            'received_at_utc': '2026-12-16T05:59:55.000Z',
++          },
++          // A5: accuracy ├óm
++          {
++            'user_id': 4,
++            'display_name': 'Neg Acc',
++            'role': 'member',
++            'latitude': 10.8,
++            'longitude': 106.7,
++            'accuracy_m': -2.0,
++            'captured_at_utc': '2026-12-16T05:59:50.000Z',
++            'received_at_utc': '2026-12-16T05:59:55.000Z',
++          },
++          // A6: timestamp sai
++          {
++            'user_id': 5,
++            'display_name': 'Bad Time',
++            'role': 'member',
++            'latitude': 10.8,
++            'longitude': 106.7,
++            'accuracy_m': 5.0,
++            'captured_at_utc': 'not-a-date',
++            'received_at_utc': '2026-12-16T05:59:55.000Z',
++          },
++          // A7: thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc (thiß║┐u display_name)
++          {
++            'user_id': 6,
++            'role': 'member',
++            'latitude': 10.8,
++            'longitude': 106.7,
++            'captured_at_utc': '2026-12-16T05:59:50.000Z',
++            'received_at_utc': '2026-12-16T05:59:55.000Z',
++          },
++          // Bß║ún ghi hß╗úp lß╗ç duy nhß║Ñt
++          {
++            'user_id': 7,
++            'display_name': 'Hß╗úp lß╗ç',
++            'role': 'guide',
++            'latitude': 10.801,
++            'longitude': 106.714,
++            'accuracy_m': 4.5,
++            'captured_at_utc': '2026-12-16T05:59:50.000Z',
++            'received_at_utc': '2026-12-16T05:59:55.000Z',
++          },
++        ],
++      });
++      expect(snap.locations.length, 1);
++      expect(snap.locations.first.userId, 7);
++      expect(snap.invalidRecordCount, 5);
++    });
++
++    test(
++      '[A8] Response JSON lß╗ùi bß╗ï n├⌐m LocationApiException an to├án',
++      () async {
++        final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++        final mockHttp = MockClient(
++          (_) async => http.Response('<html>502 Bad Gateway</html>', 502),
++        );
++        final api = HttpLocationApiService(
++          config: testConfig,
++          authProvider: auth,
++          httpClient: mockHttp,
++        );
++        expect(
++          () => api.getGroupLocations(groupId: 10),
++          throwsA(
++            isA<LocationApiException>().having(
++              (e) => e.code,
++              'code',
++              'INVALID_JSON_RESPONSE',
++            ),
++          ),
++        );
++      },
++    );
++  });
++
++  group('Nh├│m C ΓÇö Polling v├á Lifecycle (24ΓÇô36)', () {
++    test('[C24ΓÇôC28] Tß║úi khi mß╗ƒ bß║ún ─æß╗ô, polling ─æ├║ng chu kß╗│, kh├┤ng tr├╣ng timer, kh├┤ng chß╗ông ch├⌐o request & refresh an to├án', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final firstCompleter = Completer<GroupLocationsSnapshot>();
++      var callCount = 0;
++      final api = _FakeGroupLocationApi()
++        ..onGetGroupLocations = (gid) {
++          callCount++;
++          if (callCount == 1) return firstCompleter.future;
++          return Future.value(
++            GroupLocationsSnapshot(
++              groupId: gid,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: [
++                makeMember(
++                  userId: 1,
++                  name: 'Tr╞░ß╗ƒng ─æo├án',
++                  role: GroupMemberRole.leader,
++                ),
++              ],
++            ),
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        initialGroupId: 10,
++        pollingInterval: const Duration(milliseconds: 80),
++        expirationCheckInterval: const Duration(seconds: 5),
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      // Gß╗ìi startPolling hai lß║ºn li├¬n tiß║┐p + manual refresh khi request ─æß║ºu ─æang chß║íy -> KH├öNG chß╗ông ch├⌐o.
++      final f1 = controller.startPolling();
++      final f2 = controller.startPolling();
++      final f3 = controller.refresh();
++      expect(callCount, 1);
++
++      firstCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: const [],
++        ),
++      );
++      await Future.wait([f1, f2, f3]);
++      expect(controller.hasActivePollingTimer, isTrue);
++
++      // Chß╗¥ chu kß╗│ polling (80ms) -> tß╗▒ gß╗ìi lß║ºn 2.
++      await Future<void>.delayed(const Duration(milliseconds: 110));
++      expect(callCount, greaterThanOrEqualTo(2));
++      expect(controller.validMemberCount, 1);
++    });
++
++    test('[C29ΓÇôC32] Dß╗½ng polling khi ß║⌐n/xuß╗æng nß╗ün, kh├┤i phß╗Ñc khi quay lß║íi, dispose khi ─æang request', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final inFlight = Completer<GroupLocationsSnapshot>();
++      var calls = 0;
++      final api = _FakeGroupLocationApi()
++        ..onGetGroupLocations = (gid) {
++          calls++;
++          if (calls == 2) return inFlight.future;
++          return Future.value(
++            GroupLocationsSnapshot(
++              groupId: gid,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: const [],
++            ),
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        initialGroupId: 10,
++        pollingInterval: const Duration(milliseconds: 200),
++        clockUtc: () => baseNow,
++      );
++
++      await controller.startPolling();
++      expect(controller.hasActivePollingTimer, isTrue);
++
++      // C29 / C30: Dß╗½ng polling khi chuyß╗ân tab / xuß╗æng nß╗ün.
++      controller.onAppPaused();
++      expect(controller.hasActivePollingTimer, isFalse);
++      expect(controller.hasActiveExpirationTimer, isFalse);
++
++      // C31: Kh├┤i phß╗Ñc khi quay lß║íi -> gß╗¡i request thß╗⌐ 2 (─æang chß╗¥).
++      final resumeFut = controller.onAppResumed();
++      expect(calls, 2);
++
++      // C32: Dispose trong khi request ─æang chß║íy -> kh├┤ng n├⌐m lß╗ùi khi response vß╗ü muß╗Ön.
++      controller.dispose();
++      inFlight.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [
++            makeMember(userId: 1, name: 'Late', role: GroupMemberRole.leader),
++          ],
++        ),
++      );
++      await resumeFut;
++      expect(controller.hasActivePollingTimer, isFalse);
++    });
++
++    test('[C33ΓÇôC36] HTTP 429 t├┤n trß╗ìng Retry-After, HTTP 500 backoff, Timeout/Offline x├│a marker tß╗½ xa', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      var mode = 'ok';
++      final api = _FakeGroupLocationApi()
++        ..onGetGroupLocations = (gid) async {
++          if (mode == '429') {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.rateLimited,
++              code: 'RATE_LIMIT_EXCEEDED',
++              message: 'Too many requests',
++              statusCode: 429,
++              retryAfterSeconds: 25,
++            );
++          }
++          if (mode == '500') {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.server,
++              code: 'INTERNAL_SERVER_ERROR',
++              message: 'Server error',
++              statusCode: 500,
++            );
++          }
++          if (mode == 'offline') {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.network,
++              code: 'NETWORK_ERROR',
++              message: 'Offline',
++            );
++          }
++          return GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: [
++              makeMember(
++                userId: 1,
++                name: 'Tr╞░ß╗ƒng ─æo├án',
++                role: GroupMemberRole.leader,
++              ),
++            ],
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        initialGroupId: 10,
++        pollingInterval: const Duration(seconds: 10),
++        retryBackoffDelays: const [Duration(seconds: 5), Duration(seconds: 12)],
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      expect(controller.locations.length, 1);
++
++      // C34: HTTP 429 -> t├┤n trß╗ìng Retry-After = 25s.
++      mode = '429';
++      await controller.refresh();
++      expect(controller.lastScheduledDelay, const Duration(seconds: 25));
++
++      // C35: HTTP 500 -> backoff theo cß║Ñu h├¼nh.
++      mode = '500';
++      await controller.refresh();
++      expect(controller.lastScheduledDelay, const Duration(seconds: 5));
++
++      // C36: Mß║Ñt mß║íng -> ß║⌐n to├án bß╗Ö marker tß╗½ xa (╞░u ti├¬n quyß╗ün ri├¬ng t╞░).
++      mode = 'offline';
++      await controller.refresh();
++      expect(controller.phase, GroupLocationsPhase.offline);
++      expect(controller.locations, isEmpty);
++    });
++  });
++
++  group('Nh├│m D ΓÇö Bß║úo mß║¡t, quyß╗ün ri├¬ng t╞░ v├á TTL (37ΓÇô49)', () {
++    test('[D37, D42, D49] Chuyß╗ân ─æo├án khi request ─æang chß║íy kh├┤ng trß╗Ön dß╗» liß╗çu ─æo├án c┼⌐ sang ─æo├án mß╗¢i', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final oldGroupCompleter = Completer<GroupLocationsSnapshot>();
++      final api = _FakeGroupLocationApi()
++        ..onGetGroupLocations = (gid) {
++          if (gid == 10) return oldGroupCompleter.future;
++          return Future.value(
++            GroupLocationsSnapshot(
++              groupId: 20,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: [
++                makeMember(
++                  groupId: 20,
++                  userId: 99,
++                  name: 'Th├ánh vi├¬n ─æo├án 20',
++                  role: GroupMemberRole.member,
++                ),
++              ],
++            ),
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      final fOld = controller.startPolling();
++      final fNew = controller.switchGroup(20);
++
++      oldGroupCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [
++            makeMember(
++              groupId: 10,
++              userId: 1,
++              name: 'Tr╞░ß╗ƒng ─æo├án 10',
++              role: GroupMemberRole.leader,
++            ),
++          ],
++        ),
++      );
++      await Future.wait([fOld, fNew]);
++
++      expect(controller.groupId, 20);
++      expect(controller.locations.map((e) => e.userId).toList(), [99]);
++    });
++
++    test('[D38, D39, D40, D41] ─Éß╗òi t├ái khoß║ún, ─æ─âng xuß║Ñt, HTTP 401 v├á HTTP 403 ─æß╗üu x├│a sß║ích marker tß╗½ xa', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      var expiredCalled = false;
++      LocationApiException? nextError;
++      final api = _FakeGroupLocationApi()
++        ..onGetGroupLocations = (gid) async {
++          final err = nextError;
++          if (err != null) throw err;
++          return GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: [
++              makeMember(
++                userId: 1,
++                name: 'Tr╞░ß╗ƒng ─æo├án',
++                role: GroupMemberRole.leader,
++              ),
++            ],
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++        onSessionExpired: () => expiredCalled = true,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      expect(controller.locations.length, 1);
++
++      // D40: HTTP 401 -> x├│a marker & gß╗ìi onSessionExpired.
++      nextError = const LocationApiException(
++        kind: LocationApiErrorKind.unauthorized,
++        code: 'UNAUTHENTICATED',
++        message: 'Hß║┐t phi├¬n',
++        statusCode: 401,
++      );
++      await controller.refresh();
++      expect(controller.locations, isEmpty);
++      expect(controller.phase, GroupLocationsPhase.sessionExpired);
++      expect(expiredCalled, isTrue);
++
++      // D41: HTTP 403 -> x├│a marker & kh├┤ng c├▓n quyß╗ün truy cß║¡p ─æo├án.
++      nextError = null;
++      await controller.startPolling();
++      expect(controller.locations.length, 1);
++      nextError = const LocationApiException(
++        kind: LocationApiErrorKind.forbidden,
++        code: 'GROUP_ACCESS_DENIED',
++        message: 'Bß╗ï loß║íi khß╗Åi ─æo├án',
++        statusCode: 403,
++      );
++      await controller.refresh();
++      expect(controller.locations, isEmpty);
++      expect(controller.phase, GroupLocationsPhase.noActiveGroup);
++
++      // D38 & D39: ─Éß╗òi t├ái khoß║ún / ─æ─âng xuß║Ñt khi request ─æang chß║íy -> x├│a sß║ích dß╗» liß╗çu c┼⌐.
++      final slowOld = Completer<GroupLocationsSnapshot>();
++      api.onGetGroupLocations = (_) => slowOld.future;
++      final f = controller.startPolling();
++      auth.updateMockSession(sessionB);
++      controller.clearSession();
++      slowOld.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [
++            makeMember(userId: 1, name: 'Old', role: GroupMemberRole.leader),
++          ],
++        ),
++      );
++      await f;
++      expect(controller.locations, isEmpty);
++    });
++
++    test('[D43ΓÇôD46] Loß║íi bß╗Å marker hß║┐t TTL khi polling lß╗ùi & thay thß║┐ snapshot khi th├ánh vi├¬n/tr╞░ß╗ƒng ─æo├án tß║»t chia sß║╗', () async {
++      var fakeClock = baseNow;
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      var failNext = false;
++      var members = <GroupMemberLocation>[
++        makeMember(
++          userId: 1,
++          name: 'Tr╞░ß╗ƒng ─æo├án',
++          role: GroupMemberRole.leader,
++          capturedAt: baseNow.subtract(const Duration(seconds: 10)),
++          receivedAt: baseNow.subtract(const Duration(seconds: 5)),
++        ),
++        makeMember(
++          userId: 2,
++          name: 'Th├ánh vi├¬n B',
++          role: GroupMemberRole.member,
++          capturedAt: baseNow.subtract(const Duration(seconds: 10)),
++          receivedAt: baseNow.subtract(const Duration(seconds: 5)),
++        ),
++      ];
++
++      final api = _FakeGroupLocationApi()
++        ..onGetGroupLocations = (gid) async {
++          if (failNext) {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.server,
++              code: 'INTERNAL_SERVER_ERROR',
++              message: '500',
++              statusCode: 500,
++            );
++          }
++          return GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: fakeClock,
++            locationTtlSeconds: 180,
++            locations: members,
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        initialGroupId: 10,
++        clockUtc: () => fakeClock,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      expect(controller.locations.length, 2);
++
++      // D44: Th├ánh vi├¬n B tß║»t chia sß║╗ -> snapshot mß╗¢i chß╗ë c├▓n tr╞░ß╗ƒng ─æo├án.
++      members = [members.first];
++      await controller.refresh();
++      expect(controller.locations.map((e) => e.userId).toList(), [1]);
++
++      // D43: ─Éß╗ông hß╗ô tiß║┐n qu├í 180s + polling lß╗ùi 500 -> marker hß║┐t TTL phß║úi tß╗▒ ─æß╗Öng bß╗ï loß║íi bß╗Å.
++      fakeClock = baseNow.add(const Duration(seconds: 200));
++      failNext = true;
++      await controller.refresh();
++      expect(controller.locations, isEmpty);
++      expect(controller.leaderLocation, isNull);
++    });
++  });
++
++  group('Nh├│m B ΓÇö Marker, giao diß╗çn, popup, T├¼m tr╞░ß╗ƒng ─æo├án, Fit All (11ΓÇô23)', () {
++    testWidgets(
++      '[B11ΓÇôB23] Hiß╗ân thß╗ï vai tr├▓, kh├┤ng tr├╣ng bß║ún th├ón, popup tß╗▒ ─æ├│ng khi thu hß╗ôi, n├║t T├¼m tr╞░ß╗ƒng ─æo├án & Fit All',
++      (tester) async {
++        final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++        final gps = _FakeGps(
++          location: PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 6.5,
++            capturedAt: baseNow,
++          ),
++        );
++        var currentMembers = <GroupMemberLocation>[
++          // Bß║ún th├ón (userId=10) c├│ trong snapshot -> phß║úi bß╗ï loß║íi trß╗½ khß╗Åi remote markers ─æß╗â kh├┤ng tr├╣ng.
++          makeMember(
++            userId: 10,
++            name: 'Th├ánh vi├¬n A',
++            role: GroupMemberRole.member,
++            lat: 10.8017,
++            lng: 106.7145,
++          ),
++          makeMember(
++            userId: 1,
++            name: 'Nguyß╗àn Tr╞░ß╗ƒng ─Éo├án',
++            role: GroupMemberRole.leader,
++            lat: 10.8025,
++            lng: 106.7155,
++            accuracyM: 5.0,
++          ),
++          makeMember(
++            userId: 2,
++            name: 'L├¬ H╞░ß╗¢ng Dß║½n',
++            role: GroupMemberRole.guide,
++            lat: 10.8010,
++            lng: 106.7135,
++            accuracyM: 9.0,
++          ),
++          makeMember(
++            userId: 3,
++            name: 'Phß║ím Th├ánh Vi├¬n',
++            role: GroupMemberRole.member,
++            lat: 10.8030,
++            lng: 106.7160,
++            accuracyM: 11.0,
++          ),
++        ];
++
++        final api = _FakeGroupLocationApi()
++          ..onGetGroupLocations = (gid) async => GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: currentMembers,
++          );
++
++        final groupController = GroupLocationsController(
++          authProvider: auth,
++          apiService: api,
++          initialGroupId: 10,
++          pollingInterval: const Duration(seconds: 30),
++          clockUtc: () => baseNow,
++        );
++        addTearDown(groupController.dispose);
++
++        await tester.pumpWidget(
++          MaterialApp(
++            theme: previewTheme(Brightness.light),
++            home: PersonalMapScreen(
++              groupId: 10,
++              groupName: '─Éo├án ─É├á Lß║ít 01',
++              gpsService: gps,
++              tileProvider: _MemoryTileProvider(),
++              groupLocationsController: groupController,
++            ),
++          ),
++        );
++        await tester.pumpAndSettle();
++
++        // B11, B12, B13: Hiß╗ân thß╗ï tr╞░ß╗ƒng ─æo├án, HDV, th├ánh vi├¬n v├á thanh trß║íng th├íi ─æo├án.
++        expect(find.text('─Éo├án ─É├á Lß║ít 01'), findsOneWidget);
++        expect(find.text('4 ng╞░ß╗¥i ─æang chia sß║╗'), findsOneWidget);
++        expect(find.byKey(const ValueKey('member_marker_1')), findsOneWidget);
++        expect(find.byKey(const ValueKey('member_marker_2')), findsOneWidget);
++        expect(find.byKey(const ValueKey('member_marker_3')), findsOneWidget);
++
++        // B14: Kh├┤ng tß║ío marker tr├╣ng cho bß║ún th├ón (chß╗ë c├│ personal_self_marker, kh├┤ng c├│ member_marker_10).
++        expect(
++          find.byKey(const ValueKey('personal_self_marker')),
++          findsOneWidget,
++        );
++        expect(find.byKey(const ValueKey('member_marker_10')), findsNothing);
++
++        // B19 & B21: N├║t T├¼m tr╞░ß╗ƒng ─æo├án v├á Hiß╗ân thß╗ï to├án bß╗Ö hoß║ít ─æß╗Öng khi c├│ vß╗ï tr├¡.
++        final findLeaderBtn = find.byIcon(Icons.flag_rounded).last;
++        await tester.tap(findLeaderBtn);
++        await tester.pumpAndSettle();
++        await tester.tap(find.byIcon(Icons.fit_screen_rounded));
++        await tester.pumpAndSettle();
++
++        // B17: Nhß║Ñn marker tr╞░ß╗ƒng ─æo├án -> hiß╗ân thß╗ï bottom sheet ─æ├║ng th├┤ng tin.
++        await tester.tap(find.byKey(const ValueKey('member_marker_1')));
++        await tester.pumpAndSettle();
++        expect(find.text('Nguyß╗àn Tr╞░ß╗ƒng ─Éo├án'), findsOneWidget);
++        expect(find.text('Vß╗ï tr├¡ c├▓n hiß╗çu lß╗▒c'), findsOneWidget);
++        expect(find.text('┬▒5.0 m'), findsOneWidget);
++
++        // B15 & B18: Tr╞░ß╗ƒng ─æo├án tß║»t chia sß║╗ -> snapshot mß╗¢i kh├┤ng c├▓n userId=1 -> popup tß╗▒ ─æ├│ng & marker biß║┐n mß║Ñt!
++        currentMembers = const [];
++        await groupController.refresh();
++        await tester.pumpAndSettle();
++
++        expect(find.text('Nguyß╗àn Tr╞░ß╗ƒng ─Éo├án'), findsNothing);
++        expect(find.byKey(const ValueKey('member_marker_1')), findsNothing);
++
++        // B20 & B23: Khi kh├┤ng c├│ ai chia sß║╗ -> hiß╗ân thß╗ï trß║íng th├íi rß╗ùng & n├║t T├¼m tr╞░ß╗ƒng ─æo├án bß╗ï v├┤ hiß╗çu h├│a.
++        expect(find.text('0 ng╞░ß╗¥i ─æang chia sß║╗'), findsOneWidget);
++        expect(
++          find.text('Ch╞░a c├│ th├ánh vi├¬n n├áo chia sß║╗ vß╗ï tr├¡'),
++          findsOneWidget,
++        );
++        final disabledLeaderButton = tester.widget<IconButton>(
++          find.ancestor(
++            of: find.byIcon(Icons.flag_rounded).last,
++            matching: find.byType(IconButton),
++          ),
++        );
++        expect(disabledLeaderButton.onPressed, isNull);
++      },
++    );
++  });
++}
+diff --git a/test/map/location_sharing_test.dart b/test/map/location_sharing_test.dart
+index 4cbcd16..707eeb2 100644
+--- a/test/map/location_sharing_test.dart
++++ b/test/map/location_sharing_test.dart
+@@ -2,6 +2,7 @@ import 'dart:async';
+ import 'dart:convert';
+ 
+ import 'package:android_project1/features/map/controllers/location_sharing_controller.dart';
++import 'package:android_project1/features/map/models/group_member_location.dart';
+ import 'package:android_project1/features/map/models/location_sharing_models.dart';
+ import 'package:android_project1/features/map/models/personal_location.dart';
+ import 'package:android_project1/features/map/services/location_api_service.dart';
+@@ -77,6 +78,8 @@ class _FakeLocationApiService implements LocationApiService {
+ 
+   final List<LocationUpdateRequest> sentUpdates = <LocationUpdateRequest>[];
+   final List<bool> toggleCalls = <bool>[];
++  final List<String?> toggleTokens = <String?>[];
++  final List<int> toggleGroupIds = <int>[];
+ 
+   @override
+   Future<LocationSharingState> getSharingState({required int groupId}) async {
+@@ -99,6 +102,8 @@ class _FakeLocationApiService implements LocationApiService {
+     Duration? timeout,
+   }) async {
+     toggleCalls.add(isEnabled);
++    toggleTokens.add(overrideAccessToken);
++    toggleGroupIds.add(groupId);
+     if (onSetSharingEnabled != null) {
+       return onSetSharingEnabled!(groupId, isEnabled);
+     }
+@@ -130,6 +135,18 @@ class _FakeLocationApiService implements LocationApiService {
+       receivedAtUtc: DateTime.now().toUtc(),
+     );
+   }
++
++  @override
++  Future<GroupLocationsSnapshot> getGroupLocations({
++    required int groupId,
++  }) async {
++    return GroupLocationsSnapshot(
++      groupId: groupId,
++      serverTimeUtc: DateTime.now().toUtc(),
++      locationTtlSeconds: 180,
++      locations: const <GroupMemberLocation>[],
++    );
++  }
+ }
+ 
+ void main() {
+@@ -1045,5 +1062,226 @@ void main() {
+         expect(gps.activeListeners, 1);
+       }
+     });
++
++    test('[PROMPT 05 FIX 01] Tß║»t chia sß║╗ rß╗ôi lß║¡p tß╗⌐c chuyß╗ân ─æo├án kh├┤ng l├ám mß║Ñt pending revoke khi generation ─æß╗òi', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final store = InMemoryPendingRevokeStore();
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final pendingEnable = Completer<LocationSharingState>();
++      var disableShouldFail = true;
++      final api = _FakeLocationApiService();
++      api.onSetSharingEnabled = (gid, enabled) async {
++        if (enabled) return pendingEnable.future;
++        if (disableShouldFail) {
++          throw const LocationApiException(
++            kind: LocationApiErrorKind.network,
++            code: 'NETWORK_ERROR',
++            message: 'offline',
++          );
++        }
++        return LocationSharingState(
++          groupId: gid,
++          isEnabled: false,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        pendingRevokeStore: store,
++        initialGroupId: 10,
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      // 1) Bß║¡t chia sß║╗ ─æang chß╗¥ response -> chiß║┐m stateQueue.
++      final enableFut = controller.enableSharing();
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++
++      // 2) Ng╞░ß╗¥i d├╣ng bß║Ñm tß║»t chia sß║╗ (xß║┐p sau trong stateQueue) rß╗ôi Lß║¼P Tß╗¿C chuyß╗ân sang ─æo├án 20.
++      final disableFut = controller.disableSharing();
++      final switchFut = controller.switchGroup(20);
++
++      // 3) Response enable c┼⌐ ho├án tß║Ñt muß╗Ön.
++      pendingEnable.complete(
++        LocationSharingState(
++          groupId: 10,
++          isEnabled: true,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        ),
++      );
++      await Future.wait([enableFut, disableFut, switchFut]);
++
++      // Pending revoke cho (userId=10, groupId=10) PHß║óI ─æ╞░ß╗úc l╞░u bß╗ün vß╗»ng d├╣ generation ─æ├ú ─æß╗òi!
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isTrue);
++      // Kh├┤ng gß╗¡i GPS c├í nh├ón sau khi ng╞░ß╗¥i d├╣ng y├¬u cß║ºu tß║»t.
++      expect(api.sentUpdates, isEmpty);
++      expect(controller.groupId, 20);
++      expect(controller.phase, LocationSharingPhase.disabled);
++
++      // Khi quay lß║íi ─æo├án 10 v├á mß║íng c├│ lß║íi -> tß╗▒ ─æß╗Öng ─æß║⌐y tß║»t l├¬n m├íy chß╗º.
++      disableShouldFail = false;
++      await controller.switchGroup(10);
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isFalse);
++      expect(controller.phase, LocationSharingPhase.disabled);
++    });
++
++    test('[PROMPT 05 FIX 01] Tß║»t chia sß║╗ rß╗ôi lß║¡p tß╗⌐c ─æß╗òi t├ái khoß║ún kh├┤ng d├╣ng token t├ái khoß║ún mß╗¢i', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      const userB = AuthSession(
++        userId: 20,
++        fullName: 'T├ái khoß║ún B',
++        role: 'user',
++        accessToken: 'token_user_B',
++      );
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final store = InMemoryPendingRevokeStore();
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final pendingEnable = Completer<LocationSharingState>();
++      final api = _FakeLocationApiService();
++      api.onSetSharingEnabled = (gid, enabled) async {
++        if (enabled) return pendingEnable.future;
++        return LocationSharingState(
++          groupId: gid,
++          isEnabled: false,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        pendingRevokeStore: store,
++        initialGroupId: 10,
++      );
++      addTearDown(controller.dispose);
++
++      final enableFut = controller.enableSharing();
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++
++      // Tß║»t chia sß║╗ rß╗ôi lß║¡p tß╗⌐c ─æß╗òi sang t├ái khoß║ún B tr╞░ß╗¢c khi stateQueue chß║íy tß╗¢i disable.
++      final disableFut = controller.disableSharing();
++      auth.updateMockSession(userB);
++
++      pendingEnable.complete(
++        LocationSharingState(
++          groupId: 10,
++          isEnabled: true,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        ),
++      );
++      await Future.wait([enableFut, disableFut]);
++
++      // Pending revoke ─æ╞░ß╗úc l╞░u ─æ├║ng cho t├ái khoß║ún c┼⌐ (userId=10, groupId=10), KH├öNG cho userB (20).
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isTrue);
++      expect(await store.hasPendingRevoke(userId: 20, groupId: 10), isFalse);
++      // Tuyß╗çt ─æß╗æi kh├┤ng gß╗ìi API tß║»t bß║▒ng token cß╗ºa t├ái khoß║ún B.
++      expect(api.toggleCalls, [true]);
++      expect(api.toggleTokens.contains('token_user_B'), isFalse);
++    });
++
++    test('[PROMPT 05 FIX 02] ─É─âng xuß║Ñt trong khi y├¬u cß║ºu bß║¡t chia sß║╗ ─æang chß╗¥ response vß║½n gß╗¡i thu hß╗ôi ─æ├║ng thß╗⌐ tß╗▒', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final store = InMemoryPendingRevokeStore();
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final enableCompleter = Completer<LocationSharingState>();
++      var serverEnabled = false;
++      final api = _FakeLocationApiService();
++      api.onSetSharingEnabled = (gid, enabled) async {
++        if (enabled) {
++          serverEnabled = true;
++          return enableCompleter.future;
++        }
++        serverEnabled = false;
++        return LocationSharingState(
++          groupId: gid,
++          isEnabled: false,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        pendingRevokeStore: store,
++        initialGroupId: 10,
++      );
++      addTearDown(controller.dispose);
++
++      // 1) Bß║¡t chia sß║╗ ─æ├ú gß╗¡i HTTP l├¬n m├íy chß╗º (serverEnabled=true), ch╞░a c├│ response.
++      final enableFut = controller.enableSharing();
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(serverEnabled, isTrue);
++      expect(controller.isServerSharingEnabled, isFalse);
++
++      // 2) Ng╞░ß╗¥i d├╣ng lß║¡p tß╗⌐c ─æ─âng xuß║Ñt.
++      final logoutFut = controller.revokeBeforeLogout();
++
++      // 3) Kh├┤ng cho ph├⌐p bß║¡t mß╗¢i sau khi bß║»t ─æß║ºu logout.
++      await controller.enableSharing();
++
++      // 4) Response bß║¡t c┼⌐ vß╗ü tß╗¢i Flutter -> sau ─æ├│ lß╗çnh tß║»t cß╗ºa logout phß║úi chß║íy nß╗æi tiß║┐p.
++      enableCompleter.complete(
++        LocationSharingState(
++          groupId: 10,
++          isEnabled: true,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        ),
++      );
++      await enableFut;
++      final revokedOk = await logoutFut;
++
++      expect(revokedOk, isTrue);
++      expect(api.toggleCalls, [true, false]);
++      expect(api.toggleTokens.last, 'test_token_only');
++      expect(serverEnabled, isFalse);
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isFalse);
++      expect(api.sentUpdates, isEmpty);
++    });
+   });
+ }
