@@ -8,15 +8,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../thien/contracts/thien_integrations.dart';
 import '../../thien/services/thien_api_config.dart';
 import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
+import '../controllers/group_locations_controller.dart';
 import '../controllers/location_sharing_controller.dart';
 import '../controllers/personal_map_controller.dart';
+import '../models/group_member_location.dart';
 import '../models/personal_location.dart';
 import '../services/location_api_service.dart';
 import '../services/pending_revoke_store.dart';
 import '../services/personal_gps_service.dart';
+import '../widgets/group_map_widgets.dart';
 import '../widgets/location_sharing_panel.dart';
+import '../widgets/member_location_sheet.dart';
 
-/// Màn hình bản đồ OpenStreetMap, định vị GPS cá nhân và chia sẻ vị trí theo đoàn (Giai đoạn 1 & 4).
+/// Màn hình bản đồ OpenStreetMap: định vị GPS cá nhân, chia sẻ vị trí và theo dõi đoàn (Giai đoạn 1, 4 & 5).
 class PersonalMapScreen extends StatefulWidget {
   const PersonalMapScreen({
     super.key,
@@ -25,7 +29,9 @@ class PersonalMapScreen extends StatefulWidget {
     this.gpsService,
     this.tileProvider,
     this.autoLocateOnStart = true,
+    this.isVisible = true,
     this.sharingController,
+    this.groupLocationsController,
     this.apiConfig,
     this.authProvider,
     this.onSessionExpired,
@@ -45,7 +51,9 @@ class PersonalMapScreen extends StatefulWidget {
   final PersonalGpsService? gpsService;
   final TileProvider? tileProvider;
   final bool autoLocateOnStart;
+  final bool isVisible;
   final LocationSharingController? sharingController;
+  final GroupLocationsController? groupLocationsController;
   final ThienApiConfig? apiConfig;
   final AuthSessionProvider? authProvider;
   final VoidCallback? onSessionExpired;
@@ -60,9 +68,11 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
   late final PersonalMapController _controller;
   late final MapController _mapController;
   LocationSharingController? _sharingController;
+  GroupLocationsController? _groupLocationsController;
   HttpLocationApiService? _ownedApiService;
   SqlitePendingRevokeStore? _ownedRevokeStore;
   bool _ownsSharingController = false;
+  bool _ownsGroupLocationsController = false;
   int _tileReloadVersion = 0;
 
   @override
@@ -73,23 +83,43 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
     _controller = PersonalMapController(gpsService: _gpsService);
     _mapController = MapController();
 
-    if (widget.sharingController != null) {
-      _sharingController = widget.sharingController;
-    } else if (widget.apiConfig != null && widget.authProvider != null) {
+    HttpLocationApiService? ensureOwnedApi() {
+      if (_ownedApiService != null) return _ownedApiService;
+      if (widget.apiConfig == null || widget.authProvider == null) return null;
       _ownedApiService = HttpLocationApiService(
         config: widget.apiConfig!,
         authProvider: widget.authProvider!,
       );
+      return _ownedApiService;
+    }
+
+    if (widget.sharingController != null) {
+      _sharingController = widget.sharingController;
+    } else if (widget.apiConfig != null && widget.authProvider != null) {
+      final api = ensureOwnedApi()!;
       _ownedRevokeStore = SqlitePendingRevokeStore();
       _sharingController = LocationSharingController(
         authProvider: widget.authProvider!,
-        apiService: _ownedApiService!,
+        apiService: api,
         gpsService: _gpsService,
         pendingRevokeStore: _ownedRevokeStore,
         initialGroupId: widget.groupId,
         onSessionExpired: widget.onSessionExpired,
       );
       _ownsSharingController = true;
+    }
+
+    if (widget.groupLocationsController != null) {
+      _groupLocationsController = widget.groupLocationsController;
+    } else if (widget.apiConfig != null && widget.authProvider != null) {
+      final api = ensureOwnedApi()!;
+      _groupLocationsController = GroupLocationsController(
+        authProvider: widget.authProvider!,
+        apiService: api,
+        initialGroupId: widget.groupId,
+        onSessionExpired: widget.onSessionExpired,
+      );
+      _ownsGroupLocationsController = true;
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -100,25 +130,58 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
       if (_ownsSharingController && _sharingController != null) {
         unawaited(_sharingController!.initialize());
       }
+      if (_groupLocationsController != null && widget.isVisible) {
+        unawaited(_groupLocationsController!.startPolling());
+      }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant PersonalMapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final groupCtrl = _groupLocationsController;
+    if (groupCtrl != null) {
+      if (oldWidget.groupId != widget.groupId) {
+        unawaited(groupCtrl.switchGroup(widget.groupId));
+      }
+      if (oldWidget.isVisible != widget.isVisible) {
+        if (widget.isVisible) {
+          unawaited(groupCtrl.onAppResumed());
+        } else {
+          groupCtrl.stopPolling();
+        }
+      }
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final sharing = _sharingController;
-    if (sharing == null || !_ownsSharingController) return;
+    final groupCtrl = _groupLocationsController;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
-      sharing.onAppPaused();
+      if (sharing != null && _ownsSharingController) {
+        sharing.onAppPaused();
+      }
+      groupCtrl?.onAppPaused();
     } else if (state == AppLifecycleState.resumed) {
-      unawaited(sharing.onAppResumed());
+      if (sharing != null && _ownsSharingController) {
+        unawaited(sharing.onAppResumed());
+      }
+      if (groupCtrl != null && widget.isVisible) {
+        unawaited(groupCtrl.onAppResumed());
+      }
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _groupLocationsController?.stopPolling();
+    if (_ownsGroupLocationsController) {
+      _groupLocationsController?.dispose();
+    }
     if (_ownsSharingController) {
       _sharingController?.dispose();
     }
@@ -193,15 +256,83 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
     );
   }
 
+  Future<void> _handleManualRefresh() async {
+    final futures = <Future<void>>[
+      _locateAndCenter(),
+      if (_groupLocationsController != null)
+        _groupLocationsController!.refresh(),
+    ];
+    await Future.wait(futures);
+  }
+
+  void _focusOnLeader(GroupMemberLocation leader) {
+    _moveMap(leader.latLng, PersonalMapScreen.focusedZoom);
+  }
+
+  void _fitAllValidLocations(
+    PersonalLocation? personalLocation,
+    List<GroupMemberLocation> remoteMembers,
+  ) {
+    final points = <LatLng>[
+      if (personalLocation != null) personalLocation.latLng,
+      for (final m in remoteMembers) m.latLng,
+    ];
+    if (points.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Chưa có vị trí hợp lệ nào để hiển thị trên bản đồ.'),
+        ),
+      );
+      return;
+    }
+    if (points.length == 1) {
+      _moveMap(points.first, PersonalMapScreen.focusedZoom);
+      return;
+    }
+    try {
+      final bounds = LatLngBounds.fromPoints(points);
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.all(56),
+          maxZoom: PersonalMapScreen.focusedZoom,
+        ),
+      );
+    } catch (_) {
+      _moveMap(points.first, PersonalMapScreen.defaultZoom);
+    }
+  }
+
+  void _openMemberSheet(GroupMemberLocation member) {
+    final groupCtrl = _groupLocationsController;
+    if (groupCtrl == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => MemberLocationSheet(
+        controller: groupCtrl,
+        userId: member.userId,
+        initialMember: member,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final groupCtrl = _groupLocationsController;
+    final isGroupMode = widget.groupId != null || groupCtrl != null;
+    final listenables = <Listenable>[
+      _controller,
+      ?groupCtrl,
+      ?_sharingController,
+    ];
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Bản đồ GPS cá nhân'),
+            Text(isGroupMode ? 'Bản đồ đoàn' : 'Bản đồ GPS cá nhân'),
             if (widget.groupName != null && widget.groupName!.trim().isNotEmpty)
               Text(
                 widget.groupName!,
@@ -214,20 +345,41 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
         ),
         actions: [
           IconButton(
-            tooltip: 'Cập nhật vị trí GPS',
-            onPressed: _controller.isLoading ? null : _locateAndCenter,
+            tooltip: isGroupMode
+                ? 'Làm mới vị trí đoàn & GPS'
+                : 'Cập nhật vị trí GPS',
+            onPressed:
+                _controller.isLoading && (groupCtrl?.isRefreshing ?? false)
+                ? null
+                : _handleManualRefresh,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: _controller,
+          listenable: Listenable.merge(listenables),
           builder: (context, _) {
             final location = _controller.currentLocation;
+            final selfUserId = groupCtrl?.currentUserId;
+            // Ưu tiên marker GPS cá nhân cho bản thân, tuyệt đối không hiển thị trùng 2 marker bản thân.
+            final remoteMembers = groupCtrl == null
+                ? const <GroupMemberLocation>[]
+                : (location != null
+                      ? groupCtrl.remoteLocationsExcluding(selfUserId)
+                      : groupCtrl.locations);
+            final leader = groupCtrl?.leaderLocation;
+            final showTopProgress =
+                _controller.isLoading || (groupCtrl?.isLoading ?? false);
+
             return Column(
               children: [
-                if (_controller.isLoading) const LinearProgressIndicator(),
+                if (showTopProgress) const LinearProgressIndicator(),
+                if (groupCtrl != null)
+                  GroupMapStatusBar(
+                    controller: groupCtrl,
+                    onManualRefresh: () => unawaited(groupCtrl.refresh()),
+                  ),
                 if (_controller.hasTileError) _buildTileErrorBanner(context),
                 if (_controller.hasLocationError)
                   _buildLocationErrorBanner(context),
@@ -274,10 +426,25 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
                                 ),
                               ],
                             ),
-                          if (location != null)
-                            MarkerLayer(
-                              markers: [
+                          MarkerLayer(
+                            markers: [
+                              for (final member in remoteMembers)
                                 Marker(
+                                  key: ValueKey(
+                                    'member_marker_${member.userId}',
+                                  ),
+                                  point: member.latLng,
+                                  width: 112,
+                                  height: 58,
+                                  alignment: Alignment.topCenter,
+                                  child: GroupMemberMarkerWidget(
+                                    member: member,
+                                    onTap: () => _openMemberSheet(member),
+                                  ),
+                                ),
+                              if (location != null)
+                                Marker(
+                                  key: const ValueKey('personal_self_marker'),
                                   point: location.latLng,
                                   width: 48,
                                   height: 48,
@@ -285,8 +452,8 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
                                     color: colorScheme.primary,
                                   ),
                                 ),
-                              ],
-                            ),
+                            ],
+                          ),
                         ],
                       ),
                       Positioned(
@@ -325,13 +492,37 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
                               icon: Icons.add,
                               onPressed: () => _zoomBy(1),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
                             _MapControlButton(
                               tooltip: 'Thu nhỏ bản đồ',
                               icon: Icons.remove,
                               onPressed: () => _zoomBy(-1),
                             ),
-                            const SizedBox(height: 12),
+                            if (groupCtrl != null) ...[
+                              const SizedBox(height: 8),
+                              _MapControlButton(
+                                tooltip: 'Hiển thị toàn bộ vị trí hợp lệ',
+                                icon: Icons.fit_screen_rounded,
+                                onPressed: () => _fitAllValidLocations(
+                                  location,
+                                  remoteMembers,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              _MapControlButton(
+                                tooltip: leader != null
+                                    ? 'Tìm trưởng đoàn (${leader.displayName})'
+                                    : 'Trưởng đoàn chưa chia sẻ vị trí',
+                                icon: Icons.flag_rounded,
+                                iconColor: leader != null
+                                    ? const Color(0xFFD97706)
+                                    : null,
+                                onPressed: leader != null
+                                    ? () => _focusOnLeader(leader)
+                                    : null,
+                              ),
+                            ],
+                            const SizedBox(height: 10),
                             FloatingActionButton.small(
                               heroTag: 'personal_map_my_location',
                               tooltip: 'Về vị trí hiện tại',
@@ -492,7 +683,9 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
               else
                 StatusPill('Chưa có vị trí', color: colorScheme.error),
               Text(
-                'Chỉ hiển thị cục bộ trên thiết bị',
+                _sharingController?.isServerSharingEnabled == true
+                    ? 'Đang chia sẻ vị trí với đoàn'
+                    : 'Chỉ hiển thị cục bộ trên thiết bị',
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
@@ -573,18 +766,23 @@ class _MapControlButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
+    this.iconColor,
   });
 
   final String tooltip;
   final IconData icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
     return Material(
-      color: colorScheme.surface,
-      elevation: 2,
+      color: enabled
+          ? colorScheme.surface
+          : colorScheme.surfaceContainerHighest.withValues(alpha: 0.75),
+      elevation: enabled ? 2 : 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
@@ -594,7 +792,12 @@ class _MapControlButton extends StatelessWidget {
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        icon: Icon(icon, color: colorScheme.onSurface),
+        icon: Icon(
+          icon,
+          color: enabled
+              ? (iconColor ?? colorScheme.onSurface)
+              : colorScheme.onSurface.withValues(alpha: 0.35),
+        ),
       ),
     );
   }

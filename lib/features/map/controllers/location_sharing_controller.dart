@@ -82,14 +82,18 @@ class LocationSharingController extends ChangeNotifier {
   int _generation = 0;
   int _sendToken = 0;
   bool _disposed = false;
+  bool _isLoggingOut = false;
   bool _isSendingLocation = false;
   bool _isPollingSample = false;
   bool _isPausedInBackground = false;
   int _pendingRevokeRetryAttempt = 0;
+  final Set<String> _possiblyEnabledTargets = <String>{};
   Future<void> _stateQueue = Future<void>.value();
   StreamSubscription<PersonalLocation>? _gpsSubscription;
   Timer? _heartbeatTimer;
   Timer? _pendingRevokeRetryTimer;
+
+  static String _targetKey(int userId, int groupId) => '$userId:$groupId';
 
   int? get groupId => _groupId;
   LocationSharingPhase get phase => _phase;
@@ -221,13 +225,13 @@ class LocationSharingController extends ChangeNotifier {
 
   /// Bật chia sẻ vị trí theo luồng tuần tự an toàn.
   Future<void> enableSharing() {
-    if (_disposed) return Future<void>.value();
+    if (_disposed || _isLoggingOut) return Future<void>.value();
     final gen = ++_generation;
     return _enqueueStateOp(() => _enableSharingInternal(gen));
   }
 
   Future<void> _enableSharingInternal(int gen) async {
-    if (_disposed || gen != _generation) return;
+    if (_disposed || _isLoggingOut || gen != _generation) return;
 
     final session = _auth.currentSession;
     if (session == null || session.accessToken.trim().isEmpty) {
@@ -298,8 +302,14 @@ class LocationSharingController extends ChangeNotifier {
       return;
     }
 
+    if (_isLoggingOut) return;
+    final targetKey = _targetKey(session.userId, gid);
+    _possiblyEnabledTargets.add(targetKey);
     try {
       final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
+      if (!state.isEnabled) {
+        _possiblyEnabledTargets.remove(targetKey);
+      }
       if (!_isValidContext(
         generation: gen,
         userId: session.userId,
@@ -320,6 +330,7 @@ class LocationSharingController extends ChangeNotifier {
       _rateLimitUntilUtc = null;
 
       if (!state.isEnabled || state.consentVersion < 1) {
+        _possiblyEnabledTargets.remove(targetKey);
         _setState(LocationSharingPhase.disabled);
         return;
       }
@@ -367,6 +378,11 @@ class LocationSharingController extends ChangeNotifier {
         );
       }
     } on LocationApiException catch (e) {
+      if (e.kind == LocationApiErrorKind.unauthorized ||
+          e.kind == LocationApiErrorKind.forbidden ||
+          e.kind == LocationApiErrorKind.validation) {
+        _possiblyEnabledTargets.remove(targetKey);
+      }
       if (!_isValidContext(
         generation: gen,
         userId: session.userId,
@@ -387,13 +403,17 @@ class LocationSharingController extends ChangeNotifier {
     }
   }
 
-  /// Tắt chia sẻ an toàn (FIX 01):
+  /// Tắt chia sẻ an toàn (FIX 01 PROMPT 04.1 & FIX 01 PROMPT 05):
   /// 1) Dừng GPS & hủy generation cũ ngay lập tức.
-  /// 2) Lưu pending revoke xuống SQLite TRƯỚC khi gọi API tắt.
+  /// 2) Chụp (userId, groupId, accessToken) đồng bộ và lưu pending revoke NGAY LẬP TỨC,
+  ///    không bị mất dù người dùng lập tức đổi đoàn, đổi tài khoản hoặc đóng màn hình.
   /// 3) Chỉ xóa pending revoke khi máy chủ xác nhận `is_enabled == false`.
   Future<void> disableSharing() {
     if (_disposed) return Future<void>.value();
     final gen = ++_generation;
+    final targetSession = _auth.currentSession;
+    final targetGroupId = _groupId;
+
     _stopGpsTracking();
     _cancelPendingRevokeRetry();
     _lastConfirmedServerAtUtc = null;
@@ -403,35 +423,90 @@ class LocationSharingController extends ChangeNotifier {
     _gpsErrorType = null;
     _pendingRevokeRetryAttempt = 0;
 
-    return _enqueueStateOp(() => _disableSharingInternal(gen));
+    final hasValidTarget =
+        targetSession != null &&
+        targetSession.accessToken.trim().isNotEmpty &&
+        targetGroupId != null &&
+        targetGroupId > 0;
+    final Future<bool> persistFuture = hasValidTarget
+        ? _safeMarkPendingRevoke(
+            userId: targetSession.userId,
+            groupId: targetGroupId,
+          )
+        : Future<bool>.value(false);
+
+    return _enqueueStateOp(
+      () => _disableSharingInternal(
+        gen: gen,
+        targetUserId: targetSession?.userId,
+        targetAccessToken: targetSession?.accessToken,
+        targetGroupId: targetGroupId,
+        persistFuture: persistFuture,
+      ),
+    );
   }
 
-  Future<void> _disableSharingInternal(int gen) async {
-    if (_disposed || gen != _generation) return;
+  Future<void> _disableSharingInternal({
+    required int gen,
+    required int? targetUserId,
+    required String? targetAccessToken,
+    required int? targetGroupId,
+    required Future<bool> persistFuture,
+  }) async {
+    final persisted = await persistFuture;
 
-    final session = _auth.currentSession;
-    final gid = _groupId;
-    if (session == null || session.accessToken.trim().isEmpty) {
-      _serverState = null;
-      _setState(LocationSharingPhase.sessionExpired);
+    if (targetUserId == null ||
+        targetAccessToken == null ||
+        targetAccessToken.trim().isEmpty) {
+      if (!_disposed && gen == _generation) {
+        _serverState = null;
+        _setState(LocationSharingPhase.sessionExpired);
+      }
       return;
     }
-    if (gid == null || gid <= 0) {
-      _serverState = null;
-      _setState(LocationSharingPhase.noActiveGroup);
+    if (targetGroupId == null || targetGroupId <= 0) {
+      if (!_disposed && gen == _generation) {
+        _serverState = null;
+        _setState(LocationSharingPhase.noActiveGroup);
+      }
       return;
     }
 
-    // Lưu pending revoke TRƯỚC khi gọi API để bảo vệ cả khi app bị đóng đột ngột.
-    final persisted = await _safeMarkPendingRevoke(
-      userId: session.userId,
-      groupId: gid,
-    );
-    if (!_isValidContext(
+    final sameContext = _isValidContext(
       generation: gen,
-      userId: session.userId,
-      groupId: gid,
-    )) {
+      userId: targetUserId,
+      groupId: targetGroupId,
+    );
+
+    // Nếu người dùng đã đổi tài khoản, tuyệt đối không dùng token của tài khoản mới.
+    // Pending revoke đã được lưu bền vững cho đúng (targetUserId, targetGroupId).
+    final currentSession = _auth.currentSession;
+    if (currentSession == null || currentSession.userId != targetUserId) {
+      return;
+    }
+
+    // Nếu người dùng đã chuyển đoàn hoặc đóng màn hình trước khi hàng đợi chạy tới:
+    // thử thu hồi âm thầm bằng token đúng phiên ban đầu (timeout ngắn), KHÔNG ghi đè UI phiên mới.
+    if (!sameContext) {
+      try {
+        final state = await _api.setSharingEnabled(
+          groupId: targetGroupId,
+          isEnabled: false,
+          overrideAccessToken: targetAccessToken,
+          timeout: const Duration(seconds: 4),
+        );
+        if (state.groupId == targetGroupId && !state.isEnabled) {
+          _possiblyEnabledTargets.remove(
+            _targetKey(targetUserId, targetGroupId),
+          );
+          await _safeClearPendingRevoke(
+            userId: targetUserId,
+            groupId: targetGroupId,
+          );
+        }
+      } catch (_) {
+        // Giữ nguyên pending revoke cho (targetUserId, targetGroupId).
+      }
       return;
     }
 
@@ -441,10 +516,11 @@ class LocationSharingController extends ChangeNotifier {
     _setState(LocationSharingPhase.disabling);
 
     await _sendDisableAndConfirm(
-      userId: session.userId,
-      groupId: gid,
+      userId: targetUserId,
+      groupId: targetGroupId,
       generation: gen,
       storagePersisted: persisted,
+      overrideAccessToken: targetAccessToken,
     );
   }
 
@@ -469,20 +545,53 @@ class LocationSharingController extends ChangeNotifier {
     await initialize();
   }
 
-  /// Thu hồi chia sẻ trước khi đăng xuất (FIX 03):
+  /// Thu hồi chia sẻ trước khi đăng xuất (FIX 03 PROMPT 04.1 & FIX 02 PROMPT 05):
+  /// - Chặn mọi thao tác bật chia sẻ mới sau khi bắt đầu logout (`_isLoggingOut = true`).
   /// - Dừng GPS ngay trước khi xóa token.
-  /// - Lưu pending revoke trước khi gọi API tắt bằng token hiện tại (timeout 4s).
-  /// - Không chặn đăng xuất khi mất mạng; không dùng token tài khoản mới cho tài khoản cũ.
+  /// - Kể cả khi `enableSharing()` đang chờ response từ máy chủ, tuần tự hóa lệnh tắt sau nó
+  ///   và dùng đúng token phiên sắp đăng xuất (timeout 4s).
+  /// - Nếu không xác nhận được thu hồi, lưu pending revoke cho đúng (userId, groupId).
   Future<bool> revokeBeforeLogout() {
     if (_disposed) return Future<bool>.value(true);
+    _isLoggingOut = true;
     _generation++;
     _stopGpsTracking();
     _cancelPendingRevokeRetry();
 
+    final logoutSession = _auth.currentSession;
+    final logoutGroupId = _groupId;
+    final wasEnablingOrActive =
+        isServerSharingEnabled ||
+        _phase == LocationSharingPhase.enabling ||
+        _phase == LocationSharingPhase.pendingServerDisable ||
+        (logoutSession != null &&
+            logoutGroupId != null &&
+            _possiblyEnabledTargets.contains(
+              _targetKey(logoutSession.userId, logoutGroupId),
+            ));
+
+    Future<bool> prePersist = Future<bool>.value(false);
+    if (wasEnablingOrActive &&
+        logoutSession != null &&
+        logoutSession.accessToken.trim().isNotEmpty &&
+        logoutGroupId != null &&
+        logoutGroupId > 0) {
+      prePersist = _safeMarkPendingRevoke(
+        userId: logoutSession.userId,
+        groupId: logoutGroupId,
+      );
+    }
+
     final completer = Completer<bool>();
     unawaited(
       _enqueueStateOp(() async {
-        final ok = await _revokeBeforeLogoutInternal();
+        await prePersist;
+        final ok = await _revokeBeforeLogoutInternal(
+          logoutUserId: logoutSession?.userId,
+          logoutAccessToken: logoutSession?.accessToken,
+          logoutGroupId: logoutGroupId,
+          wasEnablingOrActive: wasEnablingOrActive,
+        );
         if (!completer.isCompleted) {
           completer.complete(ok);
         }
@@ -491,39 +600,51 @@ class LocationSharingController extends ChangeNotifier {
     return completer.future;
   }
 
-  Future<bool> _revokeBeforeLogoutInternal() async {
-    final session = _auth.currentSession;
-    final gid = _groupId;
-    if (session == null ||
-        session.accessToken.trim().isEmpty ||
+  Future<bool> _revokeBeforeLogoutInternal({
+    required int? logoutUserId,
+    required String? logoutAccessToken,
+    required int? logoutGroupId,
+    required bool wasEnablingOrActive,
+  }) async {
+    final userId = logoutUserId ?? _auth.currentSession?.userId;
+    final accessToken = logoutAccessToken ?? _auth.currentSession?.accessToken;
+    final gid = logoutGroupId ?? _groupId;
+    if (userId == null ||
+        accessToken == null ||
+        accessToken.trim().isEmpty ||
         gid == null ||
         gid <= 0) {
       return true;
     }
 
+    final targetKey = _targetKey(userId, gid);
     final hasPending = await _safeHasPendingRevoke(
-      userId: session.userId,
+      userId: userId,
       groupId: gid,
     );
     final needsRevoke =
+        wasEnablingOrActive ||
         isServerSharingEnabled ||
+        _phase == LocationSharingPhase.enabling ||
         _phase == LocationSharingPhase.pendingServerDisable ||
+        _possiblyEnabledTargets.contains(targetKey) ||
         hasPending;
     if (!needsRevoke) {
       return true;
     }
 
-    await _safeMarkPendingRevoke(userId: session.userId, groupId: gid);
+    await _safeMarkPendingRevoke(userId: userId, groupId: gid);
 
     try {
       final state = await _api.setSharingEnabled(
         groupId: gid,
         isEnabled: false,
-        overrideAccessToken: session.accessToken,
+        overrideAccessToken: accessToken,
         timeout: const Duration(seconds: 4),
       );
       if (state.groupId == gid && !state.isEnabled) {
-        await _safeClearPendingRevoke(userId: session.userId, groupId: gid);
+        _possiblyEnabledTargets.remove(targetKey);
+        await _safeClearPendingRevoke(userId: userId, groupId: gid);
         _serverState = null;
         if (!_disposed) {
           _setState(LocationSharingPhase.disabled);
@@ -560,17 +681,23 @@ class LocationSharingController extends ChangeNotifier {
     required int groupId,
     required int generation,
     required bool storagePersisted,
+    String? overrideAccessToken,
   }) async {
     try {
       final state = await _api.setSharingEnabled(
         groupId: groupId,
         isEnabled: false,
+        overrideAccessToken: overrideAccessToken,
       );
       if (!_isValidContext(
         generation: generation,
         userId: userId,
         groupId: groupId,
       )) {
+        if (state.groupId == groupId && !state.isEnabled) {
+          _possiblyEnabledTargets.remove(_targetKey(userId, groupId));
+          await _safeClearPendingRevoke(userId: userId, groupId: groupId);
+        }
         return;
       }
       if (state.groupId != groupId || state.isEnabled) {
@@ -582,6 +709,7 @@ class LocationSharingController extends ChangeNotifier {
         return;
       }
 
+      _possiblyEnabledTargets.remove(_targetKey(userId, groupId));
       await _safeClearPendingRevoke(userId: userId, groupId: groupId);
       if (!_isValidContext(
         generation: generation,
@@ -1093,7 +1221,10 @@ class LocationSharingController extends ChangeNotifier {
     required int userId,
     required int groupId,
   }) {
-    if (_disposed || generation != _generation || _groupId != groupId) {
+    if (_disposed ||
+        _isLoggingOut ||
+        generation != _generation ||
+        _groupId != groupId) {
       return false;
     }
     final currentUser = _auth.currentSession;
