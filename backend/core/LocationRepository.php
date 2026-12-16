@@ -201,6 +201,10 @@ final class LocationRepository
                         "DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id"
                     );
                     $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
+
+                    // Bước 4: Đưa sự kiện thu hồi vào transactional outbox (chỉ phát sau khi commit).
+                    $revokedVersion = $row === false ? 0 : (int) $row['consent_version'];
+                    self::enqueueOutboxEvent($pdo, $groupId, $userId, 'revoked', $revokedVersion);
                 }
 
                 $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
@@ -368,6 +372,11 @@ final class LocationRepository
                     }
                 }
 
+                if ($status === 'updated') {
+                    // Bước 4: Đưa sự kiện cập nhật vào transactional outbox (chỉ khi thực sự cập nhật).
+                    self::enqueueOutboxEvent($pdo, $groupId, $userId, 'updated', $expectedConsentVersion);
+                }
+
                 $locStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
                 $saved = $locStmt->fetch();
 
@@ -421,6 +430,7 @@ final class LocationRepository
                 "SELECT gm.user_id,
                         u.full_name AS display_name,
                         gm.role,
+                        gl.consent_version,
                         gl.latitude,
                         gl.longitude,
                         gl.accuracy_m,
@@ -469,6 +479,7 @@ final class LocationRepository
                     'user_id' => (int) $row['user_id'],
                     'display_name' => (string) $row['display_name'],
                     'role' => (string) $row['role'],
+                    'consent_version' => (int) $row['consent_version'],
                     'latitude' => (float) $row['latitude'],
                     'longitude' => (float) $row['longitude'],
                     'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
@@ -502,10 +513,13 @@ final class LocationRepository
     public static function revokeSharingInsideTransaction(PDO $pdo, int $groupId, int $userId): void
     {
         $lsStmt = $pdo->prepare(
-            "SELECT is_enabled FROM location_shares WHERE group_id = :group_id AND user_id = :user_id FOR UPDATE"
+            "SELECT is_enabled, consent_version FROM location_shares WHERE group_id = :group_id AND user_id = :user_id FOR UPDATE"
         );
         $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-        if ($lsStmt->fetch() !== false) {
+        $shareRow = $lsStmt->fetch();
+        $revokedVersion = 0;
+        if ($shareRow !== false) {
+            $revokedVersion = (int) $shareRow['consent_version'];
             $upd = $pdo->prepare(
                 "UPDATE location_shares
                  SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
@@ -516,6 +530,44 @@ final class LocationRepository
 
         $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id");
         $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
+
+        self::enqueueOutboxEvent($pdo, $groupId, $userId, 'revoked', $revokedVersion);
+    }
+
+    /**
+     * Đưa sự kiện GPS (chỉ tham chiếu + phiên, KHÔNG lưu tọa độ) vào bảng coalescing outbox
+     * trong cùng transaction MySQL. Tối đa 1 dòng/thành viên/đoàn, `event_seq` luôn tăng đơn điệu.
+     */
+    private static function enqueueOutboxEvent(
+        PDO $pdo,
+        int $groupId,
+        int $userId,
+        string $eventType,
+        int $consentVersion
+    ): void {
+        try {
+            $del = $pdo->prepare(
+                'DELETE FROM location_ws_outbox WHERE group_id = :group_id AND user_id = :user_id'
+            );
+            $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
+
+            $ins = $pdo->prepare(
+                'INSERT INTO location_ws_outbox (group_id, user_id, event_type, consent_version, updated_at_utc)
+                 VALUES (:group_id, :user_id, :event_type, :consent_version, UTC_TIMESTAMP(3))'
+            );
+            $ins->execute([
+                ':group_id' => $groupId,
+                ':user_id' => $userId,
+                ':event_type' => $eventType,
+                ':consent_version' => $consentVersion,
+            ]);
+        } catch (PDOException $e) {
+            // Tương thích ngược nếu môi trường kiểm thử cũ chưa áp dụng Migration 006.
+            if ($e->getCode() === '42S02') {
+                return;
+            }
+            throw $e;
+        }
     }
 
     /**

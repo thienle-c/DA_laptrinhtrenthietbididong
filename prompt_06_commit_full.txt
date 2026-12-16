@@ -1,0 +1,3475 @@
+﻿diff --git a/.agents/skills/cmp177-project-rules/SKILL.md b/.agents/skills/cmp177-project-rules/SKILL.md
+new file mode 100644
+index 0000000..19b9f40
+--- /dev/null
++++ b/.agents/skills/cmp177-project-rules/SKILL.md
+@@ -0,0 +1,8 @@
++---
++name: cmp177-project-rules
++description: Apply to CMP177 travel app development, review, testing and handoff in this workspace.
++---
++Use Android Studio, Flutter/Dart, PHP REST, MySQL, SQLite and WebSocket. Never add Firebase. Use agreed course technologies only. Verify teaching materials before claiming course coverage. Avoid architecture expansion.
++Respect Thuß║¡n (groups and QR), Viß╗çt (itinerary and shared UI), T├óm (account and booking), Thi├¬n (chat, announcements and reminders), Thiß╗çn (map and location).
++Preserve accepted behavior and entrypoints. Keep Viß╗çtΓÇÖs Material 3 theme #0F4C81, light/dark modes, consistent spacing and typography, responsive Android layout, keyboard safety and clear loading, empty, error and offline states. Keep business rules independent of UI. Avoid extra frameworks.
++Never auto-commit or push. Keep credentials and tokens outside Git. Avoid destructive database operations. Verify target and backup before migrations. Use isolated QA fixtures for writes.
+diff --git a/README.md b/README.md
+index e74eb2d..0b63c83 100644
+--- a/README.md
++++ b/README.md
+@@ -25,6 +25,22 @@
+ 
+ Dß╗▒ ├ín kh├┤ng d├╣ng Firebase. Phi├¬n bß║ún kiß╗âm tra tr├¬n m├íy t├¡ch hß╗úp gß╗ôm PHP 8.1.10, MySQL 8.0.30 v├á Pixel 6 Emulator API 36. Th╞░ viß╗çn nhß║»c cß╗Ñc bß╗Ö kh├│a ß╗ƒ `flutter_local_notifications 18.0.1`, SQLite ß╗ƒ `sqflite 2.4.6`.
+ 
++### ─Éß╗æi chiß║┐u CMP177
++
++Workspace ng├áy 16/12/2026 ch╞░a c├│ gi├ío tr├¼nh, slide hoß║╖c b├ái thß╗▒c h├ánh cß╗ºa lß╗¢p ─æß╗â ─æß╗æi chiß║┐u tß╗½ng kß╗╣ thuß║¡t. Bß║úng n├áy ghi nhß║¡n phß║ím vi nh├│m thß╗æng nhß║Ñt v├á vai tr├▓ thß╗▒c tß║┐ cß╗ºa th╞░ viß╗çn.
++
++| C├┤ng nghß╗ç | Mß╗Ñc ─æ├¡ch | Bß║▒ng chß╗⌐ng gi├ío tr├¼nh | Kß║┐t luß║¡n |
++| --- | --- | --- | --- |
++| Android Studio, Flutter/Dart, PHP REST, MySQL, SQLite, WebSocket | M├┤i tr╞░ß╗¥ng v├á kiß║┐n tr├║c | Chß╗¥ t├ái liß╗çu lß╗¢p | Nh├│m thß╗æng nhß║Ñt |
++| HTTP, JSON, ChangeNotifier, web_socket_channel | Trao ─æß╗òi dß╗» liß╗çu, trß║íng th├íi v├á realtime | Chß╗¥ ─æß╗æi chiß║┐u | Bß╗ò trß╗ú |
++| sqflite, path, intl | Dß╗» liß╗çu cß╗Ñc bß╗Ö, ─æ╞░ß╗¥ng dß║½n, ─æß╗ïnh dß║íng ng├áy giß╗¥ | Chß╗¥ ─æß╗æi chiß║┐u | Bß╗ò trß╗ú |
++| flutter_local_notifications, timezone | Th├┤ng b├ío v├á lß╗ïch nhß║»c cß╗Ñc bß╗Ö | Chß╗¥ ─æß╗æi chiß║┐u | Bß╗ò trß╗ú |
++| material_ui, cupertino_icons | Th├ánh phß║ºn giao diß╗çn v├á bß╗Ö biß╗âu t╞░ß╗úng khai b├ío | Chß╗¥ ─æß╗æi chiß║┐u | Bß╗ò trß╗ú |
++| crypto, Android Keystore, Kotlin MethodChannel, elapsedRealtime v├á boot_count | Dß║Ñu x├íc minh, bß║úo vß╗ç quyß╗ün v├á ph├ít hiß╗çn lß╗çch giß╗¥ | Ch╞░a x├íc minh | Kß╗╣ thuß║¡t bß║úo mß║¡t Android |
++| flutter_test, flutter_lints, sqflite_common_ffi | Kiß╗âm thß╗¡, ph├ón t├¡ch m├ú v├á SQLite tr├¬n m├íy ph├ít triß╗ân | Chß╗¥ ─æß╗æi chiß║┐u | C├┤ng cß╗Ñ ph├ít triß╗ân |
++
++M├íy t├¡ch hß╗úp ─æ├ú ├íp dß╗Ñng 003 tr├¬n `cmp177_tour_manager`. QA `cmp177_ws_test_2f389daf` ─æ├ú c├│ 003. Xem [ghi nhß║¡n v├á quy tr├¼nh migration](backend/database/SCHEMA_README.md).
++
+ ## Cß║Ñu tr├║c repository
+ 
+ | ─É╞░ß╗¥ng dß║½n | Nß╗Öi dung |
+@@ -122,6 +138,10 @@ Emulator d├╣ng `http://10.0.2.2:8080` v├á `ws://10.0.2.2:8081` ─æß╗â truy cß║¡p
+ 
+ ### T├ái khoß║ún kiß╗âm thß╗¡
+ 
++Quyß╗ün offline y├¬u cß║ºu giß╗¥ UTC tß╗½ API phi├¬n, Android Keystore v├á m├ú fixture 64 k├╜ tß╗▒ hex. SQLite chß╗⌐a lß╗ïch tr├¼nh dß║íng r├╡ trong v├╣ng dß╗» liß╗çu ß╗⌐ng dß╗Ñng. Khi ─æ─âng xuß║Ñt, ß╗⌐ng dß╗Ñng x├│a quyß╗ün, bß║ún tß║úi v├á nhß║»c c┼⌐. Khi hß║┐t hß║ín, khß╗ƒi ─æß╗Öng lß║íi thiß║┐t bß╗ï hoß║╖c lß╗çch h╞ín 60 gi├óy so vß╗¢i thß╗¥i gian m├íy chß╗º cß╗Öng thß╗¥i gian Android ─æ├ú chß║íy, cß║ºn x├íc thß╗▒c online lß║íi. ─Éß╗òi m├║i giß╗¥ chß╗ë thay c├ích hiß╗ân thß╗ï. Khi app ─æang chß║íy, kiß╗âm tra ─æß╗ông hß╗ô mß╗ùi hai gi├óy. Thay ─æß╗òi giß╗¥ rß╗ôi ho├án t├íc giß╗»a hai lß║ºn kiß╗âm tra c├│ thß╗â kh├┤ng ─æ╞░ß╗úc ghi nhß║¡n. Hß║ín quyß╗ün vß║½n dß╗▒a tr├¬n thß╗¥i gian ─æ├ú tr├┤i qua.
++
++Trong bß║ún debug t├¡ch hß╗úp, chß╗ìn **Tin nhß║»n ΓåÆ Nhß║»c lß╗ïch ΓåÆ C├┤ng cß╗Ñ kiß╗âm thß╗¡ th├┤ng b├ío ΓåÆ Thß╗¡ th├┤ng b├ío chat**. Nhß║¡p ba sß╗æ c├ích nhau bß║▒ng khoß║úng trß║»ng theo thß╗⌐ tß╗▒ m├ú ─æo├án, m├ú tin nhß║»n v├á m├ú ng╞░ß╗¥i nhß║¡n. Chß║ím th├┤ng b├ío Android ─æß╗â kiß╗âm tra t├ái khoß║ún v├á ─æo├án rß╗ôi mß╗ƒ hß╗Öp thoß║íi ─æ├║ng ID qua GET `/chat/messages.php?group_id=ΓÇª&message_id=ΓÇª`, kß╗â cß║ú tin ngo├ái trang hiß╗çn tß║íi. ─É├óy l├á c├┤ng cß╗Ñ tß║ío th├┤ng b├ío cß╗Ñc bß╗Ö. WebSocket cß║ºn kß║┐t nß╗æi ─æang hoß║ít ─æß╗Öng, ß╗⌐ng dß╗Ñng tß║úi b├╣ qua REST khi kß║┐t nß╗æi lß║íi.
++
+ Tr├¬n database QA cß╗Ñc bß╗Ö trß╗æng c├│ t├¬n dß║íng `cmp177_ws_test_<8 k├╜ tß╗▒ hex>`, cß║Ñu h├¼nh biß║┐n `CMP177_DB_*` theo [script seed](backend/database/seeds/seed_cmp177.php), d├╣ng `CMP177_DB_PASSWORD` v├á ─æß║╖t `CMP177_ALLOW_SEED=YES`. Chß║íy `php backend/database/seeds/seed_cmp177.php`. Script in vß╗ï tr├¡ tß╗çp JSON trong th╞░ mß╗Ñc tß║ím `cmp177_test_tokens`. Nhß║¡p Bearer token v├áo m├án h├¼nh truy cß║¡p t├¡ch hß╗úp. Token seed c├│ thß╗¥i hß║ín 24 giß╗¥. D├╣ng `php backend/tests/verify_cmp177_seed.php` vß╗¢i c├╣ng cß║Ñu h├¼nh ngay sau seed. Database QA ─æ├ú c├│ hoß║ít ─æß╗Öng kiß╗âm thß╗¡ cß║ºn ─æß╗æi chiß║┐u vß╗¢i dß╗» liß╗çu thß╗▒c tß║┐ cß╗ºa l╞░ß╗út chß║íy.
+ 
+ | Vai tr├▓ | Quyß╗ün trong dß╗» liß╗çu mß║½u |
+diff --git a/android/app/src/main/kotlin/com/example/android_project1/MainActivity.kt b/android/app/src/main/kotlin/com/example/android_project1/MainActivity.kt
+index bbd45e6..9890425 100644
+--- a/android/app/src/main/kotlin/com/example/android_project1/MainActivity.kt
++++ b/android/app/src/main/kotlin/com/example/android_project1/MainActivity.kt
+@@ -22,6 +22,10 @@ class MainActivity : FlutterActivity() {
+             .setMethodCallHandler { call, result ->
+                 try {
+                     when (call.method) {
++                        "clock" -> result.success(listOf(
++                            android.os.SystemClock.elapsedRealtime(),
++                            android.provider.Settings.Global.getInt(contentResolver, "boot_count")
++                        ))
+                         "read" -> result.success(readGrant())
+                         "write" -> {
+                             val grant = call.arguments as String
+diff --git a/backend/api/thien/session_context.php b/backend/api/thien/session_context.php
+index 2888831..223ca03 100644
+--- a/backend/api/thien/session_context.php
++++ b/backend/api/thien/session_context.php
+@@ -58,6 +58,7 @@ try {
+     }, $itStmt->fetchAll());
+ 
+     Response::ok([
++        'server_time_utc' => gmdate('Y-m-d\TH:i:s\Z'),
+         'user' => $user,
+         'groups' => $groups,
+         'itinerary_items' => $itineraryItems,
+diff --git a/backend/core/LocationRepository.php b/backend/core/LocationRepository.php
+index 8c8c489..77fd85b 100644
+--- a/backend/core/LocationRepository.php
++++ b/backend/core/LocationRepository.php
+@@ -201,6 +201,10 @@ final class LocationRepository
+                         "DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id"
+                     );
+                     $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
++
++                    // B╞░ß╗¢c 4: ─É╞░a sß╗▒ kiß╗çn thu hß╗ôi v├áo transactional outbox (chß╗ë ph├ít sau khi commit).
++                    $revokedVersion = $row === false ? 0 : (int) $row['consent_version'];
++                    self::enqueueOutboxEvent($pdo, $groupId, $userId, 'revoked', $revokedVersion);
+                 }
+ 
+                 $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
+@@ -368,6 +372,11 @@ final class LocationRepository
+                     }
+                 }
+ 
++                if ($status === 'updated') {
++                    // B╞░ß╗¢c 4: ─É╞░a sß╗▒ kiß╗çn cß║¡p nhß║¡t v├áo transactional outbox (chß╗ë khi thß╗▒c sß╗▒ cß║¡p nhß║¡t).
++                    self::enqueueOutboxEvent($pdo, $groupId, $userId, 'updated', $expectedConsentVersion);
++                }
++
+                 $locStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
+                 $saved = $locStmt->fetch();
+ 
+@@ -421,6 +430,7 @@ final class LocationRepository
+                 "SELECT gm.user_id,
+                         u.full_name AS display_name,
+                         gm.role,
++                        gl.consent_version,
+                         gl.latitude,
+                         gl.longitude,
+                         gl.accuracy_m,
+@@ -469,6 +479,7 @@ final class LocationRepository
+                     'user_id' => (int) $row['user_id'],
+                     'display_name' => (string) $row['display_name'],
+                     'role' => (string) $row['role'],
++                    'consent_version' => (int) $row['consent_version'],
+                     'latitude' => (float) $row['latitude'],
+                     'longitude' => (float) $row['longitude'],
+                     'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
+@@ -502,10 +513,13 @@ final class LocationRepository
+     public static function revokeSharingInsideTransaction(PDO $pdo, int $groupId, int $userId): void
+     {
+         $lsStmt = $pdo->prepare(
+-            "SELECT is_enabled FROM location_shares WHERE group_id = :group_id AND user_id = :user_id FOR UPDATE"
++            "SELECT is_enabled, consent_version FROM location_shares WHERE group_id = :group_id AND user_id = :user_id FOR UPDATE"
+         );
+         $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
+-        if ($lsStmt->fetch() !== false) {
++        $shareRow = $lsStmt->fetch();
++        $revokedVersion = 0;
++        if ($shareRow !== false) {
++            $revokedVersion = (int) $shareRow['consent_version'];
+             $upd = $pdo->prepare(
+                 "UPDATE location_shares
+                  SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
+@@ -516,6 +530,44 @@ final class LocationRepository
+ 
+         $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id");
+         $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
++
++        self::enqueueOutboxEvent($pdo, $groupId, $userId, 'revoked', $revokedVersion);
++    }
++
++    /**
++     * ─É╞░a sß╗▒ kiß╗çn GPS (chß╗ë tham chiß║┐u + phi├¬n, KH├öNG l╞░u tß╗ìa ─æß╗Ö) v├áo bß║úng coalescing outbox
++     * trong c├╣ng transaction MySQL. Tß╗æi ─æa 1 d├▓ng/th├ánh vi├¬n/─æo├án, `event_seq` lu├┤n t─âng ─æ╞ín ─æiß╗çu.
++     */
++    private static function enqueueOutboxEvent(
++        PDO $pdo,
++        int $groupId,
++        int $userId,
++        string $eventType,
++        int $consentVersion
++    ): void {
++        try {
++            $del = $pdo->prepare(
++                'DELETE FROM location_ws_outbox WHERE group_id = :group_id AND user_id = :user_id'
++            );
++            $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
++
++            $ins = $pdo->prepare(
++                'INSERT INTO location_ws_outbox (group_id, user_id, event_type, consent_version, updated_at_utc)
++                 VALUES (:group_id, :user_id, :event_type, :consent_version, UTC_TIMESTAMP(3))'
++            );
++            $ins->execute([
++                ':group_id' => $groupId,
++                ':user_id' => $userId,
++                ':event_type' => $eventType,
++                ':consent_version' => $consentVersion,
++            ]);
++        } catch (PDOException $e) {
++            // T╞░╞íng th├¡ch ng╞░ß╗úc nß║┐u m├┤i tr╞░ß╗¥ng kiß╗âm thß╗¡ c┼⌐ ch╞░a ├íp dß╗Ñng Migration 006.
++            if ($e->getCode() === '42S02') {
++                return;
++            }
++            throw $e;
++        }
+     }
+ 
+     /**
+diff --git a/backend/database/SCHEMA_README.md b/backend/database/SCHEMA_README.md
+index 6dee2b5..6e2412a 100644
+--- a/backend/database/SCHEMA_README.md
++++ b/backend/database/SCHEMA_README.md
+@@ -1,5 +1,7 @@
+ # C╞í sß╗ƒ dß╗» liß╗çu d├╣ng chung CMP177
+ 
++Ng├áy 16/12/2026, m├íy ph├ít triß╗ân ─æ├ú ├íp dß╗Ñng 003 cho `cmp177_tour_manager` sau khi sao l╞░u bß║▒ng mysqldump. Outbox 002 ─æ├ú c├│. Cß║ú 5 th├┤ng b├ío c┼⌐ nhß║¡n `general`. Hash dß╗» liß╗çu c├íc cß╗Öt c┼⌐ cß╗ºa 16 bß║úng v├á 24 r├áng buß╗Öc kh├│a ngoß║íi khß╗¢p tr╞░ß╗¢c v├á sau. Database QA `cmp177_ws_test_2f389daf` ─æ├ú c├│ cß║ú 002 v├á 003. Mß╗ùi m├íy cß╗ºa th├ánh vi├¬n cß║ºn kiß╗âm tra schema ri├¬ng tr╞░ß╗¢c khi chß║íy migration.
++
+ Schema d├╣ng chung gß╗ôm **16 bß║úng v├á 24 r├áng buß╗Öc kh├│a ngoß║íi** tr├¬n MySQL 8.0. Backend PHP d├╣ng MySQL cho dß╗» liß╗çu d├╣ng chung. Flutter d├╣ng SQLite cho nhß║»c khß╗ƒi h├ánh cß╗Ñc bß╗Ö.
+ 
+ | Phß╗Ñ tr├ích | Bß║úng |
+diff --git a/backend/database/migrations/006_gps_realtime_outbox.sql b/backend/database/migrations/006_gps_realtime_outbox.sql
+new file mode 100644
+index 0000000..36dae15
+--- /dev/null
++++ b/backend/database/migrations/006_gps_realtime_outbox.sql
+@@ -0,0 +1,17 @@
++-- Migration 006: Transactional coalescing outbox cho GPS realtime WebSocket (PROMPT 06).
++-- Chß║íy an to├án, idempotent tr├¬n database ─æ├ú ├íp dß╗Ñng Migration 004 & 005.
++-- Kh├┤ng l╞░u tß╗ìa ─æß╗Ö GPS trong outbox v├á chß╗ë giß╗» tß╗æi ─æa 1 d├▓ng/th├ánh vi├¬n/─æo├án (tr├ính t├¡ch l┼⌐y lß╗ïch sß╗¡).
++-- Kh├┤ng chß║íy trß╗▒c tiß║┐p tr├¬n database d├╣ng chung khi ch╞░a ─æ╞░ß╗úc chß╗º sß╗ƒ hß╗»u cho ph├⌐p.
++
++CREATE TABLE IF NOT EXISTS location_ws_outbox (
++  group_id BIGINT UNSIGNED NOT NULL,
++  user_id BIGINT UNSIGNED NOT NULL,
++  event_type ENUM('updated', 'revoked') NOT NULL,
++  consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
++  event_seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
++  updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
++  PRIMARY KEY (group_id, user_id),
++  UNIQUE KEY uq_location_ws_outbox_seq (event_seq),
++  CONSTRAINT fk_location_ws_outbox_membership FOREIGN KEY (group_id, user_id)
++    REFERENCES group_members(group_id, user_id) ON DELETE CASCADE
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/backend/database/migrations/006_gps_realtime_outbox_rollback.sql b/backend/database/migrations/006_gps_realtime_outbox_rollback.sql
+new file mode 100644
+index 0000000..19f5aa4
+--- /dev/null
++++ b/backend/database/migrations/006_gps_realtime_outbox_rollback.sql
+@@ -0,0 +1,5 @@
++-- Rollback Migration 006: Gß╗í bß╗Å bß║úng outbox GPS realtime.
++-- L╞░u ├╜: Chß╗ë x├│a c├íc sß╗▒ kiß╗çn WebSocket GPS ch╞░a kß╗ïp ─æß║⌐y; KH├öNG ß║únh h╞░ß╗ƒng dß╗» liß╗çu location_shares,
++-- group_locations hay bß║Ñt kß╗│ bß║úng nghiß╗çp vß╗Ñ n├áo kh├íc.
++
++DROP TABLE IF EXISTS location_ws_outbox;
+diff --git a/backend/database/schema/00_cmp177_full_schema.sql b/backend/database/schema/00_cmp177_full_schema.sql
+index 86363b2..414fa64 100644
+--- a/backend/database/schema/00_cmp177_full_schema.sql
++++ b/backend/database/schema/00_cmp177_full_schema.sql
+@@ -261,3 +261,18 @@ CREATE TABLE group_locations (
+   CONSTRAINT fk_group_locations_share FOREIGN KEY (group_id, user_id)
+     REFERENCES location_shares(group_id, user_id) ON DELETE CASCADE
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
++
++-- Transactional coalescing outbox for realtime GPS WebSocket events (PROMPT 06).
++-- Stores no coordinates and retains at most one pending row per (group_id, user_id).
++CREATE TABLE location_ws_outbox (
++  group_id BIGINT UNSIGNED NOT NULL,
++  user_id BIGINT UNSIGNED NOT NULL,
++  event_type ENUM('updated', 'revoked') NOT NULL,
++  consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
++  event_seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
++  updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
++  PRIMARY KEY (group_id, user_id),
++  UNIQUE KEY uq_location_ws_outbox_seq (event_seq),
++  CONSTRAINT fk_location_ws_outbox_membership FOREIGN KEY (group_id, user_id)
++    REFERENCES group_members(group_id, user_id) ON DELETE CASCADE
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/backend/tests/gps_api_integration_test.php b/backend/tests/gps_api_integration_test.php
+index 48f19a0..7ab13bb 100644
+--- a/backend/tests/gps_api_integration_test.php
++++ b/backend/tests/gps_api_integration_test.php
+@@ -641,7 +641,7 @@ try {
+ 
+     $tCnt59 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'")->fetchColumn();
+     $fkCnt59 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()")->fetchColumn();
+-    $check(59, 'Cß║Ñu tr├║c database kh├┤ng thay ─æß╗òi ngo├ái phß║ím vi (16 bß║úng, 24 FK)', $tCnt59 === 16 && $fkCnt59 === 24);
++    $check(59, 'Cß║Ñu tr├║c database kh├┤ng thay ─æß╗òi ngo├ái phß║ím vi (17 bß║úng, 25 FK gß╗ôm location_ws_outbox)', $tCnt59 === 17 && $fkCnt59 === 25);
+ 
+     $chk60 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('location_shares','group_locations') AND CONSTRAINT_TYPE = 'CHECK'")->fetchColumn();
+     $check(60, 'Schema & Migration 005 t╞░╞íng th├¡ch 100% vß╗¢i API mß╗¢i', $chk60 === 5);
+diff --git a/backend/tests/gps_database_test.php b/backend/tests/gps_database_test.php
+index db053f3..4197e1d 100644
+--- a/backend/tests/gps_database_test.php
++++ b/backend/tests/gps_database_test.php
+@@ -980,7 +980,7 @@ try {
+           AND TABLE_NAME IN ('location_shares', 'group_locations')
+           AND CONSTRAINT_TYPE = 'CHECK'
+     ")->fetchColumn();
+-    recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 16 && $freshFks === 24 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
++    recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 17 && $freshFks === 25 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
+ 
+     // Don dep toan bo DB kiem thu co lap.
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+diff --git a/backend/tests/gps_websocket_integration_test.php b/backend/tests/gps_websocket_integration_test.php
+new file mode 100644
+index 0000000..fef771c
+--- /dev/null
++++ b/backend/tests/gps_websocket_integration_test.php
+@@ -0,0 +1,482 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * Bß╗Ö kiß╗âm thß╗¡ t├¡ch hß╗úp end-to-end thß╗▒c tß║┐ cho PROMPT 06:
++ * Flutter/Client HTTP -> PHP REST API -> MySQL 8.0 (location_ws_outbox) -> PHP WebSocket Server -> Client WebSocket.
++ *
++ * Bao phß╗º Nh├│m A (01ΓÇô12), Nh├│m B (13ΓÇô25), kiß╗âm tra chat/th├┤ng b├ío kh├┤ng bß╗ï ß║únh h╞░ß╗ƒng
++ * v├á ─æo ─æß╗Ö trß╗à truyß╗ün event thß╗▒c tß║┐ (ms) giß╗»a REST write v├á WebSocket delivery.
++ * Chß╗ë chß║íy tr├¬n database c├┤ lß║¡p `cmp177_gps_ws_test_<8 hex>`, KH├öNG chß║ím DB d├╣ng chung.
++ */
++
++$dbHost = getenv('CMP177_DB_HOST') ?: '127.0.0.1';
++$dbPort = (int) (getenv('CMP177_DB_PORT') ?: 3307);
++$dbName = getenv('CMP177_DB_NAME') ?: '';
++$dbUser = getenv('CMP177_DB_USER') ?: 'root';
++$dbPass = getenv('CMP177_DB_PASS');
++if ($dbPass === false) {
++    $dbPass = '';
++}
++$apiBase = rtrim(getenv('CMP177_API_BASE_URL') ?: 'http://127.0.0.1:8089', '/');
++$wsHost = getenv('CMP177_WS_HOST') ?: '127.0.0.1';
++$wsPort = (int) (getenv('CMP177_WS_PORT') ?: 8082);
++
++if (!preg_match('/^cmp177_gps_ws_test_[a-f0-9]{8}$/', $dbName)) {
++    fwrite(STDERR, "ERROR: CMP177_DB_NAME phß║úi c├│ dß║íng cmp177_gps_ws_test_<8 hex>.\n");
++    exit(1);
++}
++
++$rootDir = dirname(__DIR__, 2);
++require_once $rootDir . '/backend/core/LocationRepository.php';
++require_once $rootDir . '/backend/websocket/Protocol.php';
++
++final class WsTestClient
++{
++    /** @var resource */
++    private $socket;
++    private string $buffer = '';
++
++    public function __construct(string $host, int $port)
++    {
++        $sock = @stream_socket_client("tcp://{$host}:{$port}", $errno, $errstr, 5);
++        if ($sock === false) {
++            throw new RuntimeException("Cannot connect WS {$host}:{$port}: {$errstr} ({$errno})");
++        }
++        stream_set_timeout($sock, 5);
++        $key = base64_encode(random_bytes(16));
++        $req = "GET / HTTP/1.1\r\n"
++            . "Host: {$host}:{$port}\r\n"
++            . "Upgrade: websocket\r\n"
++            . "Connection: Upgrade\r\n"
++            . "Sec-WebSocket-Key: {$key}\r\n"
++            . "Sec-WebSocket-Version: 13\r\n\r\n";
++        fwrite($sock, $req);
++        $hdr = '';
++        while (!str_contains($hdr, "\r\n\r\n")) {
++            $chunk = fread($sock, 1024);
++            if ($chunk === false || $chunk === '') {
++                break;
++            }
++            $hdr .= $chunk;
++        }
++        if (!str_starts_with($hdr, 'HTTP/1.1 101 ')) {
++            fclose($sock);
++            throw new RuntimeException("WS handshake failed: {$hdr}");
++        }
++        $pos = strpos($hdr, "\r\n\r\n");
++        $this->buffer = substr($hdr, $pos + 4);
++        $this->socket = $sock;
++    }
++
++    public function sendJson(array $payload): void
++    {
++        $text = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
++        $len = strlen($text);
++        $mask = random_bytes(4);
++        $frame = chr(0x81);
++        if ($len <= 125) {
++            $frame .= chr(0x80 | $len);
++        } elseif ($len <= 65535) {
++            $frame .= chr(0x80 | 126) . pack('n', $len);
++        } else {
++            throw new RuntimeException('Payload too large');
++        }
++        $masked = $text ^ str_repeat($mask, intdiv($len + 3, 4));
++        fwrite($this->socket, $frame . $mask . $masked);
++    }
++
++    /** @return array<string, mixed>|null */
++    public function readJson(float $timeoutSec = 3.0): ?array
++    {
++        $deadline = microtime(true) + $timeoutSec;
++        while (microtime(true) < $deadline) {
++            $frame = $this->tryDecodeServerFrame();
++            if ($frame !== null) {
++                $decoded = json_decode($frame, true);
++                return is_array($decoded) ? $decoded : null;
++            }
++            $remaining = max(0.05, $deadline - microtime(true));
++            $read = [$this->socket];
++            $w = $e = null;
++            $ready = @stream_select($read, $w, $e, (int) floor($remaining), (int) (($remaining - floor($remaining)) * 1e6));
++            if ($ready > 0) {
++                $chunk = @fread($this->socket, 8192);
++                if ($chunk === false || ($chunk === '' && feof($this->socket))) {
++                    return null;
++                }
++                $this->buffer .= $chunk;
++            }
++        }
++        return null;
++    }
++
++    private function tryDecodeServerFrame(): ?string
++    {
++        $bufLen = strlen($this->buffer);
++        if ($bufLen < 2) {
++            return null;
++        }
++        $opcode = ord($this->buffer[0]) & 0x0f;
++        $len = ord($this->buffer[1]) & 0x7f;
++        $offset = 2;
++        if ($len === 126) {
++            if ($bufLen < 4) {
++                return null;
++            }
++            $len = unpack('n', substr($this->buffer, 2, 2))[1];
++            $offset = 4;
++        } elseif ($len === 127) {
++            if ($bufLen < 10) {
++                return null;
++            }
++            $len = unpack('J', substr($this->buffer, 2, 8))[1];
++            $offset = 10;
++        }
++        if ($bufLen < $offset + $len) {
++            return null;
++        }
++        $payload = substr($this->buffer, $offset, $len);
++        $this->buffer = substr($this->buffer, $offset + $len);
++        if ($opcode === 8) {
++            return null;
++        }
++        if ($opcode === 1) {
++            return $payload;
++        }
++        return $this->tryDecodeServerFrame();
++    }
++
++    public function close(): void
++    {
++        if (is_resource($this->socket)) {
++            @fclose($this->socket);
++        }
++    }
++}
++
++/** @return array{status:int, body:array<string,mixed>|null} */
++function httpCall(string $method, string $url, ?string $token = null, ?array $jsonBody = null): array
++{
++    $headers = ['Accept: application/json'];
++    if ($token !== null) {
++        $headers[] = 'Authorization: Bearer ' . $token;
++    }
++    $content = '';
++    if ($jsonBody !== null) {
++        $headers[] = 'Content-Type: application/json';
++        $content = json_encode($jsonBody, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
++    }
++    $ctx = stream_context_create([
++        'http' => [
++            'method' => $method,
++            'header' => implode("\r\n", $headers),
++            'content' => $content,
++            'ignore_errors' => true,
++            'timeout' => 8,
++        ],
++    ]);
++    $raw = @file_get_contents($url, false, $ctx);
++    $status = 0;
++    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
++        $status = (int) $m[1];
++    }
++    $decoded = is_string($raw) ? json_decode($raw, true) : null;
++    return ['status' => $status, 'body' => is_array($decoded) ? $decoded : null];
++}
++
++function isoUtcOffset(int $offsetSec = 0): string
++{
++    $dt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
++    if ($offsetSec !== 0) {
++        $dt = $dt->modify(($offsetSec > 0 ? '+' : '') . $offsetSec . ' seconds');
++    }
++    return $dt->format('Y-m-d\TH:i:s.v\Z');
++}
++
++$pass = 0;
++$fail = 0;
++$check = static function (int $num, string $label, bool $ok, string $note = '') use (&$pass, &$fail): void {
++    if ($ok) {
++        $pass++;
++    } else {
++        $fail++;
++    }
++    $tag = $ok ? 'PASS' : 'FAIL';
++    echo sprintf("[%02d] %s %s%s\n", $num, $tag, $label, $note !== '' ? " ΓÇö {$note}" : '');
++};
++
++$pdo = new PDO(
++    "mysql:host={$dbHost};port={$dbPort};dbname={$dbName};charset=utf8mb4",
++    $dbUser,
++    $dbPass,
++    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
++);
++
++$tokens = [];
++$addToken = static function (PDO $pdo, int $userId, string $label, int $ttlHours = 24) use (&$tokens): void {
++    $plain = 'ws_test_' . $label . '_' . bin2hex(random_bytes(8));
++    $hash = hash('sha256', $plain);
++    $pdo->prepare("INSERT INTO user_tokens (user_id, token_hash, expires_at_utc) VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL ? HOUR)")
++        ->execute([$userId, $hash, $ttlHours]);
++    $tokens[$label] = $plain;
++};
++
++// Seed tß╗æi giß║ún tr├¬n DB c├┤ lß║¡p ─æ├ú tß║ío sß║╡n schema + migration 006.
++$pdo->exec("
++    INSERT INTO users (id, full_name, email, phone, password_hash, system_role, status) VALUES
++      (1, 'Tr╞░ß╗ƒng ─æo├án A', 'lead@test.local', '0900000001', 'h', 'user', 'active'),
++      (2, 'Th├ánh vi├¬n A',  'mema@test.local', '0900000002', 'h', 'user', 'active'),
++      (3, 'Ng╞░ß╗¥i ngo├ái',   'out@test.local',  '0900000003', 'h', 'user', 'active'),
++      (4, 'Th├ánh vi├¬n B',  'memb@test.local', '0900000004', 'h', 'user', 'active'),
++      (5, 'T├ái khoß║ún kh├│a','ban@test.local',  '0900000005', 'h', 'user', 'locked');
++    INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES
++      (1, 'Tour ─É├á Lß║ít', '─É├á Lß║ít', 3, 2500000, 'published');
++    INSERT INTO tour_departures (id, tour_id, starts_at_utc, status) VALUES
++      (1, 1, '2026-12-20 00:00:00', 'scheduled');
++    INSERT INTO tour_groups (id, departure_id, name, status) VALUES
++      (10, 1, '─Éo├án A', 'active'),
++      (20, 1, '─Éo├án B', 'active');
++    INSERT INTO group_members (group_id, user_id, role, status, joined_at_utc) VALUES
++      (10, 1, 'leader', 'active', UTC_TIMESTAMP()),
++      (10, 2, 'member', 'active', UTC_TIMESTAMP()),
++      (20, 4, 'member', 'active', UTC_TIMESTAMP());
++");
++$addToken($pdo, 1, 'leaderA');
++$addToken($pdo, 2, 'memberA');
++$addToken($pdo, 3, 'outsider');
++$addToken($pdo, 4, 'memberB');
++$addToken($pdo, 5, 'inactive');
++$addToken($pdo, 2, 'expired', -2);
++
++$clients = [];
++try {
++    // [01] Token sai & hß║┐t hß║ín bß╗ï tß╗½ chß╗æi
++    $cBad = new WsTestClient($wsHost, $wsPort);
++    $clients[] = $cBad;
++    $cBad->sendJson(['type' => 'auth', 'token' => 'wrong_token']);
++    $rBad = $cBad->readJson(2.0);
++    $check(1, 'Token sai bß╗ï tß╗½ chß╗æi (SESSION_EXPIRED)', ($rBad['code'] ?? '') === 'SESSION_EXPIRED');
++
++    $cExp = new WsTestClient($wsHost, $wsPort);
++    $clients[] = $cExp;
++    $cExp->sendJson(['type' => 'auth', 'token' => $tokens['expired']]);
++    $rExp = $cExp->readJson(2.0);
++    $check(2, 'Token hß║┐t hß║ín bß╗ï tß╗½ chß╗æi (SESSION_EXPIRED)', ($rExp['code'] ?? '') === 'SESSION_EXPIRED');
++
++    $cInact = new WsTestClient($wsHost, $wsPort);
++    $clients[] = $cInact;
++    $cInact->sendJson(['type' => 'auth', 'token' => $tokens['inactive']]);
++    $rInact = $cInact->readJson(2.0);
++    $check(3, 'T├ái khoß║ún inactive bß╗ï tß╗½ chß╗æi', ($rInact['code'] ?? '') === 'SESSION_EXPIRED');
++
++    // [02] Kß║┐t nß╗æi th├ánh c├┤ng & ph├ón quyß╗ün subscribe ─æo├án
++    $wsLeader = new WsTestClient($wsHost, $wsPort);
++    $wsMemberA = new WsTestClient($wsHost, $wsPort);
++    $wsOutsider = new WsTestClient($wsHost, $wsPort);
++    $wsMemberB = new WsTestClient($wsHost, $wsPort);
++    array_push($clients, $wsLeader, $wsMemberA, $wsOutsider, $wsMemberB);
++
++    foreach ([
++        [$wsLeader, $tokens['leaderA']],
++        [$wsMemberA, $tokens['memberA']],
++        [$wsOutsider, $tokens['outsider']],
++        [$wsMemberB, $tokens['memberB']],
++    ] as [$c, $tok]) {
++        $c->sendJson(['type' => 'auth', 'token' => $tok]);
++        $ok = $c->readJson(2.0);
++        if (($ok['type'] ?? '') !== 'auth_ok') {
++            throw new RuntimeException('Auth failed for valid user');
++        }
++    }
++    $check(4, 'Token hß╗úp lß╗ç x├íc thß╗▒c WebSocket th├ánh c├┤ng', true);
++
++    $wsLeader->sendJson(['type' => 'join_group', 'group_id' => 10]);
++    $wsMemberA->sendJson(['type' => 'join_group', 'group_id' => 10]);
++    $wsOutsider->sendJson(['type' => 'join_group', 'group_id' => 10]);
++    $wsMemberB->sendJson(['type' => 'join_group', 'group_id' => 20]);
++
++    $jL = $wsLeader->readJson(2.0);
++    $jM = $wsMemberA->readJson(2.0);
++    $jO = $wsOutsider->readJson(2.0);
++    $jB = $wsMemberB->readJson(2.0);
++    $check(5, 'Th├ánh vi├¬n active subscribe ─æ├║ng ─æo├án (joined_group)', ($jL['type'] ?? '') === 'joined_group' && ($jM['type'] ?? '') === 'joined_group');
++    $check(6, 'Ng╞░ß╗¥i ngo├ái ─æo├án kh├┤ng subscribe ─æ╞░ß╗úc (FORBIDDEN_GROUP)', ($jO['code'] ?? '') === 'FORBIDDEN_GROUP');
++
++    // [03] Client kh├┤ng ─æ╞░ß╗úc tß╗▒ giß║ú mß║ío ph├ít location.updated qua WebSocket
++    $wsMemberA->sendJson(['type' => 'location.updated', 'group_id' => 10, 'user_id' => 1]);
++    $rForge = $wsMemberA->readJson(2.0);
++    $check(7, 'Client kh├┤ng thß╗â tß╗▒ ph├ít location.updated (UNSUPPORTED_EVENT)', ($rForge['code'] ?? '') === 'UNSUPPORTED_EVENT');
++
++    // [04] Bß║¡t chia sß║╗ ch╞░a c├│ GPS -> KH├öNG ph├ít tß╗ìa ─æß╗Ö c┼⌐
++    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
++    $v1 = (int) ($enRes['body']['data']['consent_version'] ?? 0);
++    $noEventOnEnable = $wsMemberA->readJson(0.6);
++    $check(8, 'Bß║¡t chia sß║╗ ch╞░a gß╗¡i GPS kh├┤ng ph├ít location.updated', $enRes['status'] === 200 && $v1 === 1 && $noEventOnEnable === null);
++
++    // [05] Gß╗¡i GPS hß╗úp lß╗ç qua REST -> Member A nhß║¡n location.updated qua WebSocket + ─æo ─æß╗Ö trß╗à (5 mß║½u)
++    $latenciesMs = [];
++    $lastEvent = null;
++    $lastCap = '';
++    for ($i = 0; $i < 5; $i++) {
++        $lat = 10.8010 + ($i * 0.0005);
++        $lng = 106.7140 + ($i * 0.0005);
++        $cap = isoUtcOffset(0);
++        $lastCap = $cap;
++        $t0 = hrtime(true);
++        $put = httpCall('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++            'latitude' => $lat,
++            'longitude' => $lng,
++            'accuracy_m' => 7.5,
++            'captured_at_utc' => $cap,
++            'consent_version' => $v1,
++        ]);
++        $evtM = $wsMemberA->readJson(3.0);
++        $t1 = hrtime(true);
++        $evtL = $wsLeader->readJson(1.0); // dß╗ìn khung gß╗¡i vß╗ü ch├¡nh leader
++        if ($put['status'] === 200 && ($evtM['type'] ?? '') === 'location.updated') {
++            $latenciesMs[] = round(($t1 - $t0) / 1e6, 1);
++            $lastEvent = $evtM;
++        }
++        usleep(120000);
++    }
++
++    $hasSensitiveLeak = $lastEvent !== null && (
++        array_key_exists('email', $lastEvent['data'] ?? [])
++        || array_key_exists('phone', $lastEvent['data'] ?? [])
++        || array_key_exists('token', $lastEvent)
++    );
++    $check(
++        9,
++        'GPS hß╗úp lß╗ç tß║ío outbox & ─æß║⌐y location.updated ─æ├║ng ─æo├án, kh├┤ng lß╗Ö PII',
++        count($latenciesMs) === 5
++            && ($lastEvent['group_id'] ?? 0) === 10
++            && ($lastEvent['user_id'] ?? 0) === 1
++            && ($lastEvent['consent_version'] ?? 0) === 1
++            && is_string($lastEvent['event_id'] ?? null)
++            && is_int($lastEvent['event_seq'] ?? null)
++            && !$hasSensitiveLeak,
++        '5/5 mß║½u, latency_ms=[' . implode(', ', $latenciesMs) . ']'
++    );
++
++    // [06] Kh├┤ng r├▓ rß╗ë sang Outsider v├á ─Éo├án B
++    $wsOutsider->sendJson(['type' => 'ping']);
++    $wsMemberB->sendJson(['type' => 'ping']);
++    $pO = $wsOutsider->readJson(1.5);
++    $pB = $wsMemberB->readJson(1.5);
++    $check(10, 'Ng╞░ß╗¥i ngo├ái ─æo├án v├á ─Éo├án B kh├┤ng nhß║¡n ─æ╞░ß╗úc event GPS cß╗ºa ─Éo├án A', ($pO['type'] ?? '') === 'pong' && ($pB['type'] ?? '') === 'pong');
++
++    // [07] Gß╗¡i GPS tr├╣ng timestamp -> ignored_stale_or_duplicate -> KH├öNG ph├ít event
++    $stalePut = httpCall('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8099,
++        'longitude' => 106.7199,
++        'accuracy_m' => 5.0,
++        'captured_at_utc' => $lastCap,
++        'consent_version' => $v1,
++    ]);
++    $noEventStale = $wsMemberA->readJson(0.6);
++    $check(
++        11,
++        'GPS c┼⌐/tr├╣ng (ignored_stale_or_duplicate) kh├┤ng tß║ío event WebSocket',
++        ($stalePut['body']['data']['status'] ?? '') === 'ignored_stale_or_duplicate' && $noEventStale === null
++    );
++
++    // [08] Outbox kh├┤ng t├¡ch l┼⌐y lß╗ïch sß╗¡ (sau khi worker xß╗¡ l├╜ -> 0 d├▓ng; tr╞░ß╗¢c khi xß╗¡ l├╜ tß╗æi ─æa 1 d├▓ng/user/group)
++    $outboxCount = (int) $pdo->query('SELECT COUNT(*) FROM location_ws_outbox')->fetchColumn();
++    $check(12, 'Outbox kh├┤ng l╞░u lß╗ïch sß╗¡ GPS (─æ├ú dß╗ìn sau ph├ít)', $outboxCount === 0, "rows={$outboxCount}");
++
++    // [09] Tß║»t chia sß║╗ -> ─æß║⌐y location.revoked (KH├öNG chß╗⌐a tß╗ìa ─æß╗Ö)
++    $disRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
++    $revEvt = $wsMemberA->readJson(3.0);
++    $wsLeader->readJson(1.0);
++    $check(
++        13,
++        'Tß║»t chia sß║╗ ph├ít location.revoked kh├┤ng chß╗⌐a tß╗ìa ─æß╗Ö',
++        $disRes['status'] === 200
++            && ($revEvt['type'] ?? '') === 'location.revoked'
++            && ($revEvt['group_id'] ?? 0) === 10
++            && ($revEvt['user_id'] ?? 0) === 1
++            && ($revEvt['consent_version'] ?? 0) === 1
++            && !array_key_exists('data', $revEvt)
++            && !array_key_exists('latitude', $revEvt)
++    );
++
++    // [10] Rollback transaction kh├┤ng ph├ít event
++    $pdo->beginTransaction();
++    $pdo->exec("INSERT INTO location_ws_outbox (group_id, user_id, event_type, consent_version, updated_at_utc) VALUES (10, 1, 'revoked', 1, UTC_TIMESTAMP(3))");
++    $pdo->rollBack();
++    $noEventRollback = $wsMemberA->readJson(0.6);
++    $check(14, 'Transaction rollback kh├┤ng ph├ít event WebSocket', $noEventRollback === null);
++
++    // [11] Event outbox c├│ vß╗ï tr├¡ ─æ├ú hß║┐t TTL -> worker KH├öNG ph├ít tß╗ìa ─æß╗Ö & tß╗▒ dß╗ìn
++    $pdo->exec("
++        UPDATE location_shares SET is_enabled = 1, consent_version = 2, consent_updated_at_utc = UTC_TIMESTAMP(3) - INTERVAL 500 SECOND WHERE group_id = 10 AND user_id = 1;
++        INSERT INTO group_locations (group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc)
++        VALUES (10, 1, 2, 10.8050000, 106.7150000, 5.00, UTC_TIMESTAMP(3) - INTERVAL 300 SECOND, UTC_TIMESTAMP(3) - INTERVAL 300 SECOND);
++        INSERT INTO location_ws_outbox (group_id, user_id, event_type, consent_version, updated_at_utc)
++        VALUES (10, 1, 'updated', 2, UTC_TIMESTAMP(3));
++    ");
++    $noEventExpired = $wsMemberA->readJson(0.8);
++    $outboxAfterExpired = (int) $pdo->query('SELECT COUNT(*) FROM location_ws_outbox')->fetchColumn();
++    $check(15, 'Event hß║┐t TTL kh├┤ng ph├ít tß╗ìa ─æß╗Ö & ─æ╞░ß╗úc dß╗ìn khß╗Åi outbox', $noEventExpired === null && $outboxAfterExpired === 0);
++
++    // [12] revokeSharingInsideTransaction (helper cho Thuß║¡n) ph├ít location.revoked sau commit
++    $pdo->beginTransaction();
++    LocationRepository::revokeSharingInsideTransaction($pdo, 10, 1);
++    $pdo->commit();
++    $revHelperEvt = $wsMemberA->readJson(3.0);
++    $wsLeader->readJson(1.0);
++    $check(
++        16,
++        'revokeSharingInsideTransaction() ph├ít location.revoked sau commit',
++        ($revHelperEvt['type'] ?? '') === 'location.revoked' && ($revHelperEvt['user_id'] ?? 0) === 1
++    );
++
++    // [13] Th├ánh vi├¬n rß╗¥i ─æo├án (gm.status = 'left') lß║¡p tß╗⌐c kh├┤ng nhß║¡n event GPS nß╗»a
++    $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 2");
++    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
++    $v3 = (int) ($en2['body']['data']['consent_version'] ?? 0);
++    httpCall('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8080,
++        'longitude' => 106.7180,
++        'accuracy_m' => 5.0,
++        'captured_at_utc' => isoUtcOffset(0),
++        'consent_version' => $v3,
++    ]);
++    $leaderGot = $wsLeader->readJson(2.0);
++    $leftMemberGot = $wsMemberA->readJson(0.7);
++    $check(
++        17,
++        'Th├ánh vi├¬n ─æ├ú rß╗¥i ─æo├án kh├┤ng nhß║¡n event GPS mß╗¢i (re-verify trß╗▒c tiß║┐p)',
++        ($leaderGot['type'] ?? '') === 'location.updated' && $leftMemberGot === null
++    );
++
++    // [14] Chat nh├│m cß╗ºa Thi├¬n vß║½n hoß║ít ─æß╗Öng b├¼nh th╞░ß╗¥ng tr├¬n c├╣ng WebSocket server
++    $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 2");
++    $wsMemberA->sendJson(['type' => 'join_group', 'group_id' => 10]);
++    $wsMemberA->readJson(2.0);
++    $wsLeader->sendJson([
++        'type' => 'send_message',
++        'group_id' => 10,
++        'client_msg_id' => 'gps-coexist-' . time(),
++        'content' => 'Kiß╗âm thß╗¡ chat hoß║ít ─æß╗Öng c├╣ng GPS realtime',
++    ]);
++    $ackChat = $wsLeader->readJson(2.0);
++    $wsLeader->readJson(1.0);
++    $recvChat = $wsMemberA->readJson(2.0);
++    $check(
++        18,
++        'Chat nh├│m cß╗ºa Thi├¬n hoß║ít ─æß╗Öng b├¼nh th╞░ß╗¥ng song song vß╗¢i GPS realtime',
++        ($ackChat['type'] ?? '') === 'message_ack' && ($recvChat['type'] ?? '') === 'chat_message'
++    );
++
++    $avgLatency = count($latenciesMs) > 0 ? round(array_sum($latenciesMs) / count($latenciesMs), 1) : -1;
++    $maxLatency = count($latenciesMs) > 0 ? max($latenciesMs) : -1;
++    echo "\nLATENCY SUMMARY (REST write -> outbox -> WS -> client): avg={$avgLatency}ms, max={$maxLatency}ms\n";
++    echo "GPS WEBSOCKET INTEGRATION SUMMARY: {$pass} PASS, {$fail} FAIL\n";
++    exit($fail > 0 ? 1 : 0);
++} finally {
++    foreach ($clients as $c) {
++        $c->close();
++    }
++}
+diff --git a/backend/websocket/server.php b/backend/websocket/server.php
+index 6e04e50..85e9c88 100644
+--- a/backend/websocket/server.php
++++ b/backend/websocket/server.php
+@@ -12,8 +12,11 @@ require_once __DIR__ . '/../core/AuthMiddleware.php';
+ require_once __DIR__ . '/../core/AuthorizationPolicy.php';
+ require_once __DIR__ . '/../core/Validation.php';
+ require_once __DIR__ . '/../core/ChatRepository.php';
++require_once __DIR__ . '/../core/LocationConfig.php';
++require_once __DIR__ . '/../core/LocationValidation.php';
+ 
+ $config = Database::loadConfig();
++$gpsConfig = LocationConfig::load($config);
+ $limits = ($config['ws']['limits'] ?? []) + [
+     'header_bytes' => 8192,
+     'frame_bytes' => 16384,
+@@ -54,6 +57,14 @@ try {
+     exit(1);
+ }
+ 
++$hasLocationOutbox = false;
++try {
++    $pdo->query('SELECT event_seq FROM location_ws_outbox LIMIT 0');
++    $hasLocationOutbox = true;
++} catch (PDOException $e) {
++    $hasLocationOutbox = false;
++}
++
+ $host = $config['ws']['host'] ?? '0.0.0.0';
+ $port = (int) ($config['ws']['port'] ?? 8081);
+ $server = stream_socket_server("tcp://{$host}:{$port}", $errno, $errstr);
+@@ -124,8 +135,11 @@ while (true) {
+             wsRead($pdo, $clients, (int) $socket, $limits);
+         }
+         if ($now >= $nextPoll) {
+-            $nextPoll = $now + 0.5;
++            $nextPoll = $now + 0.25;
+             wsPollAnnouncements($pdo, $clients);
++            if ($hasLocationOutbox) {
++                wsPollLocations($pdo, $clients, $gpsConfig);
++            }
+         }
+     } catch (PDOException $e) {
+         // A failed database check must not leave clients authorized on stale state.
+@@ -331,6 +345,18 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
+         return;
+     }
+ 
++    if ($type === 'leave_group') {
++        $groupId = wsGroupId($data['group_id'] ?? null);
++        if ($groupId > 0) {
++            unset($clients[$clientId]['groups'][$groupId]);
++        }
++        wsSendJson($clients[$clientId]['socket'], [
++            'type' => 'left_group',
++            'group_id' => $groupId,
++        ]);
++        return;
++    }
++
+     if ($type === 'send_message') {
+         $groupId = wsGroupId($data['group_id'] ?? null);
+         $clientMsgIdRaw = is_string($data['client_msg_id'] ?? null) ? $data['client_msg_id'] : null;
+@@ -427,6 +453,121 @@ function wsPollAnnouncements(PDO $pdo, array &$clients): void
+     }
+ }
+ 
++function wsPollLocations(PDO $pdo, array &$clients, array $gpsConfig): void
++{
++    $events = $pdo->query(
++        'SELECT group_id, user_id, event_type, consent_version, event_seq
++         FROM location_ws_outbox
++         ORDER BY event_seq ASC
++         LIMIT 64'
++    )->fetchAll();
++    if (empty($events)) {
++        return;
++    }
++
++    $serverTimeRaw = (string) $pdo->query(
++        "SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')"
++    )->fetchColumn();
++    $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
++
++    $ttlSeconds = (int) ($gpsConfig['ttl_seconds'] ?? 180);
++    $maxFutureSkew = (int) ($gpsConfig['max_future_skew_seconds'] ?? 60);
++
++    $verifyStmt = $pdo->prepare(
++        "SELECT gm.user_id,
++                u.full_name AS display_name,
++                gm.role,
++                gl.consent_version,
++                gl.latitude,
++                gl.longitude,
++                gl.accuracy_m,
++                gl.captured_at_utc,
++                gl.received_at_utc
++         FROM location_shares ls
++         INNER JOIN group_members gm
++           ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
++         INNER JOIN tour_groups tg
++           ON tg.id = gm.group_id
++         INNER JOIN users u
++           ON u.id = gm.user_id
++         INNER JOIN group_locations gl
++           ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
++         WHERE ls.group_id = :group_id
++           AND ls.user_id = :user_id
++           AND ls.is_enabled = 1
++           AND gm.status = 'active'
++           AND tg.status = 'active'
++           AND u.status = 'active'
++           AND gl.consent_version = ls.consent_version
++           AND gl.consent_version = :expected_version
++           AND gl.captured_at_utc >= ls.consent_updated_at_utc
++           AND gl.received_at_utc >= ls.consent_updated_at_utc
++           AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
++           AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
++           AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
++         LIMIT 1"
++    );
++    $deleteStmt = $pdo->prepare(
++        'DELETE FROM location_ws_outbox WHERE group_id = ? AND user_id = ? AND event_seq = ?'
++    );
++
++    foreach ($events as $event) {
++        $groupId = (int) $event['group_id'];
++        $userId = (int) $event['user_id'];
++        $eventType = (string) $event['event_type'];
++        $consentVersion = (int) $event['consent_version'];
++        $eventSeq = (int) $event['event_seq'];
++        $eventId = "loc:{$groupId}:{$userId}:{$consentVersion}:{$eventSeq}";
++
++        if ($eventType === 'revoked') {
++            wsBroadcastToGroup($pdo, $clients, $groupId, [
++                'type' => 'location.revoked',
++                'event_id' => $eventId,
++                'event_seq' => $eventSeq,
++                'group_id' => $groupId,
++                'user_id' => $userId,
++                'consent_version' => $consentVersion,
++                'server_time_utc' => $serverTimeIso,
++            ]);
++            $deleteStmt->execute([$groupId, $userId, $eventSeq]);
++            continue;
++        }
++
++        if ($eventType === 'updated') {
++            $verifyStmt->execute([
++                ':group_id' => $groupId,
++                ':user_id' => $userId,
++                ':expected_version' => $consentVersion,
++                ':ttl_received' => $ttlSeconds,
++                ':ttl_captured' => $ttlSeconds,
++                ':max_future_skew' => $maxFutureSkew,
++            ]);
++            $row = $verifyStmt->fetch();
++            if ($row !== false) {
++                wsBroadcastToGroup($pdo, $clients, $groupId, [
++                    'type' => 'location.updated',
++                    'event_id' => $eventId,
++                    'event_seq' => $eventSeq,
++                    'group_id' => $groupId,
++                    'user_id' => $userId,
++                    'consent_version' => (int) $row['consent_version'],
++                    'server_time_utc' => $serverTimeIso,
++                    'data' => [
++                        'display_name' => (string) $row['display_name'],
++                        'role' => (string) $row['role'],
++                        'latitude' => (float) $row['latitude'],
++                        'longitude' => (float) $row['longitude'],
++                        'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
++                        'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
++                        'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
++                    ],
++                ]);
++            }
++            $deleteStmt->execute([$groupId, $userId, $eventSeq]);
++        }
++    }
++}
++
+ function wsBroadcastToGroup(PDO $pdo, array &$clients, int $groupId, array $payload): void
+ {
+     foreach ($clients as $id => $client) {
+diff --git a/docs/GPS_REALTIME_DOCUMENTATION.md b/docs/GPS_REALTIME_DOCUMENTATION.md
+new file mode 100644
+index 0000000..418b88d
+--- /dev/null
++++ b/docs/GPS_REALTIME_DOCUMENTATION.md
+@@ -0,0 +1,173 @@
++# T├ÇI LIß╗åU Kß╗╕ THUß║¼T: THEO D├òI GPS ─ÉO├ÇN THß╗£I GIAN THß╗░C QUA WEBSOCKET (PROMPT 06)
++
++Dß╗▒ ├ín: **ß╗¿ng dß╗Ñng quß║ún l├╜ v├á hß╗ù trß╗ú ─æo├án du lß╗ïch** ΓÇö M├┤n CMP177 (HUTECH)  
++Ph├ón hß╗ç: **Bß║ún ─æß╗ô GPS & Chia sß║╗ vß╗ï tr├¡ thß╗¥i gian thß╗▒c** (Thiß╗çn)  
++C├┤ng nghß╗ç: **Flutter/Dart, PHP REST API, MySQL 8.0, SQLite, PHP WebSocket (t├íi sß╗¡ dß╗Ñng hß╗ç thß╗æng WebSocket hiß╗çn c├│ cß╗ºa Thi├¬n, KH├öNG sß╗¡ dß╗Ñng Firebase)**.
++
++---
++
++## 1. Kiß║┐n tr├║c GPS Realtime
++
++```text
++Flutter GPS (LocationSharingController)
++  Γöé  PUT /locations/sharing.php | PUT /locations/me.php  (Bearer Token)
++  Γû╝
++PHP REST API (LocationRepository)
++  Γöé  MySQL Transaction (lock order: group_members -> location_shares -> group_locations -> location_ws_outbox)
++  Γû╝
++MySQL 8.0 (location_shares, group_locations, location_ws_outbox [PK: group_id, user_id])
++  Γöé  Worker poll (250ms) + re-verify live consent/membership/TTL
++  Γû╝
++Shared PHP WebSocket Server (backend/websocket/server.php)
++  Γöé  Re-verify recipient token & active membership (wsBroadcastToGroup)
++  Γöé  location.updated | location.revoked
++  Γû╝
++Flutter GroupLocationsController (t├íi sß╗¡ dß╗Ñng ChatWebSocketClient / ChatRealtimeTransport)
++  Γöé  Snapshot sync + bounded buffer + tombstone + monotonic TTL + REST polling fallback (10s)
++  Γû╝
++PersonalMapScreen (Marker theo vai tr├▓ + MemberLocationSheet + trß║íng th├íi kß║┐t nß╗æi)
++```
++
++- **MySQL** l├á nguß╗ôn dß╗» liß╗çu ch├¡nh; **PHP REST API** l├á n╞íi duy nhß║Ñt x├íc thß╗▒c v├á ghi tß╗ìa ─æß╗Ö GPS.
++- **WebSocket** chß╗ë truyß╗ün sß╗▒ kiß╗çn tß╗½ m├íy chß╗º (client gß╗¡i `location.updated` sß║╜ bß╗ï tß╗½ chß╗æi vß╗¢i `UNSUPPORTED_EVENT`).
++- **REST snapshot** (`GET /locations/index.php`) lu├┤n d├╣ng ─æß╗â ─æß╗ông bß╗Ö trß║íng th├íi chuß║⌐n khi mß╗ƒ bß║ún ─æß╗ô, sau reconnect hoß║╖c khi mß║Ñt WebSocket.
++
++---
++
++## 2. Th├ánh phß║ºn WebSocket t├íi sß╗¡ dß╗Ñng
++
++- **Server:** `backend/websocket/server.php` + `backend/websocket/Protocol.php` (t├íi sß╗¡ dß╗Ñng 100% c╞í chß║┐ handshake RFC 6455, single-worker `GET_LOCK`, `auth`/`auth_ok`, `join_group`/`joined_group`, `wsBroadcastToGroup`, heartbeat `ping`/`pong`).
++- **Flutter Client:** `lib/features/thien/services/chat_websocket_client.dart` (`ChatRealtimeTransport` & `ChatWebSocketClient`). Kh├┤ng tß║ío hß╗ç thß╗æng WebSocket thß╗⌐ hai v├á kh├┤ng sß╗¡a logic chat/th├┤ng b├ío cß╗ºa Thi├¬n.
++
++---
++
++## 3. Event Contract thß╗▒c tß║┐
++
++### `location.updated` (server ΓåÆ group members)
++```json
++{
++  "type": "location.updated",
++  "event_id": "loc:10:1:3:42",
++  "event_seq": 42,
++  "group_id": 10,
++  "user_id": 1,
++  "consent_version": 3,
++  "server_time_utc": "2026-12-16T06:00:00.123Z",
++  "data": {
++    "display_name": "T├¬n hiß╗ân thß╗ï",
++    "role": "leader",
++    "latitude": 10.8025,
++    "longitude": 106.7155,
++    "accuracy_m": 7.5,
++    "captured_at_utc": "2026-12-16T05:59:59.000Z",
++    "received_at_utc": "2026-12-16T06:00:00.000Z"
++  }
++}
++```
++
++### `location.revoked` (server ΓåÆ group members, KH├öNG chß╗⌐a tß╗ìa ─æß╗Ö)
++```json
++{
++  "type": "location.revoked",
++  "event_id": "loc:10:1:3:43",
++  "event_seq": 43,
++  "group_id": 10,
++  "user_id": 1,
++  "consent_version": 3,
++  "server_time_utc": "2026-12-16T06:01:00.000Z"
++}
++```
++
++- **Bß╗ò sung t╞░╞íng th├¡ch ng╞░ß╗úc cho REST API 04 (`GET /locations/index.php`):** mß╗ùi phß║ºn tß╗¡ trong `locations[]` nay trß║ú k├¿m `consent_version` ─æß╗â Flutter ─æß╗ông bß╗Ö ch├¡nh x├íc vß╗¢i event WebSocket m├á kh├┤ng phß║úi tß╗▒ suy ─æo├ín phi├¬n.
++- **Bß║úo mß║¡t dß╗» liß╗çu:** kh├┤ng bao giß╗¥ chß╗⌐a email, sß╗æ ─æiß╗çn thoß║íi, mß║¡t khß║⌐u hoß║╖c access token.
++
++---
++
++## 4. Authentication v├á Authorization
++
++- Khi kß║┐t nß╗æi: bß║»t buß╗Öc gß╗¡i `{"type":"auth","token":"<ACCESS_TOKEN>"}` trong `auth_seconds` (5s). Token sai, hß║┐t hß║ín hoß║╖c t├ái khoß║ún bß╗ï kh├│a bß╗ï tß╗½ chß╗æi vß╗¢i `SESSION_EXPIRED` v├á ─æ├│ng kß║┐t nß╗æi.
++- Khi subscribe ─æo├án: gß╗¡i `{"type":"join_group","group_id":N}` ΓåÆ m├íy chß╗º kiß╗âm tra `AuthorizationPolicy::findActiveMembership()`. Ng╞░ß╗¥i ngo├ái ─æo├án hoß║╖c chß╗ë ─æß║╖t tour nhß║¡n `FORBIDDEN_GROUP`.
++- **Re-verify trß╗▒c tiß║┐p tr╞░ß╗¢c mß╗ùi lß║ºn ph├ít (`wsBroadcastToGroup`):** tr╞░ß╗¢c khi gß╗¡i event cho tß╗½ng client trong room, m├íy chß╗º kiß╗âm tra lß║íi token (`AuthMiddleware::authenticateToken`) v├á t╞░ c├ích th├ánh vi├¬n `active` (`AuthorizationPolicy::findActiveMembership`). Th├ánh vi├¬n vß╗½a rß╗¥i ─æo├án, bß╗ï x├│a hoß║╖c hß║┐t hß║ín token lß║¡p tß╗⌐c bß╗ï loß║íi khß╗Åi room v├á kh├┤ng nhß║¡n dß╗» liß╗çu GPS.
++- Production: cß║Ñu h├¼nh `wss://` qua reverse proxy TLS; kh├┤ng tß║»t kiß╗âm tra chß╗⌐ng chß╗ë TLS.
++
++---
++
++## 5. Luß╗ông cß║¡p nhß║¡t GPS & thu hß╗ôi chia sß║╗
++
++- **Cß║¡p nhß║¡t GPS (`LocationRepository::upsertMyLocation`):** chß╗ë gß╗ìi `enqueueOutboxEvent(..., 'updated', $expectedConsentVersion)` khi kß║┐t quß║ú l├á `updated`. Kh├┤ng ph├ít event cho `ignored_stale_or_duplicate` hoß║╖c giao dß╗ïch rollback.
++- **Tß║»t chia sß║╗ (`LocationRepository::setSharingEnabled(..., false)`):** tß║»t `location_shares`, x├│a `group_locations`, v├á ghi `event_type = 'revoked'` v├áo `location_ws_outbox` trong c├╣ng transaction.
++- **Bß║¡t chia sß║╗ (`is_enabled = true`):** kh├┤ng ghi event `updated` nß║┐u ch╞░a c├│ tß╗ìa ─æß╗Ö mß╗¢i ΓåÆ kh├┤ng bao giß╗¥ ph├ít lß║íi tß╗ìa ─æß╗Ö c┼⌐.
++
++---
++
++## 6. Transactional Outbox v├á Retention (Migration 006)
++
++- Bß║úng `location_ws_outbox` (`backend/database/migrations/006_gps_realtime_outbox.sql`, rollback: `006_gps_realtime_outbox_rollback.sql`).
++- `PRIMARY KEY (group_id, user_id)` + `UNIQUE KEY (event_seq)` (`AUTO_INCREMENT`):
++  - **Kh├┤ng l╞░u tß╗ìa ─æß╗Ö GPS** trong outbox.
++  - **Tß╗æi ─æa 1 d├▓ng/th├ánh vi├¬n/─æo├án** (coalescing tß╗▒ ─æß╗Öng, kh├┤ng t├¡ch l┼⌐y lß╗ïch sß╗¡ GPS).
++  - `wsPollLocations()` (chß║íy mß╗ùi 250ms) x├íc minh lß║íi trß╗▒c tiß║┐p `is_enabled=1`, `gm.status='active'`, `tg.status='active'`, `u.status='active'`, khß╗¢p `consent_version`, TTL (180s) v├á `max_future_skew` (60s) tr╞░ß╗¢c khi ph├ít `location.updated`, sau ─æ├│ x├│a nguy├¬n tß╗¡ theo `(group_id, user_id, event_seq)`.
++
++---
++
++## 7. Consent Version, Event Ordering v├á Snapshot Synchronization
++
++- **Chß╗æng tr├╣ng:** l╞░u tß║¡p `_seenEventIds` giß╗¢i hß║ín 500 phß║ºn tß╗¡.
++- **Tombstone thu hß╗ôi (`_revokedConsentVersions`):** khi nhß║¡n `location.revoked(userId, v)`:
++  - Bß╗Å qua nß║┐u marker hiß╗çn tß║íi ─æ├ú c├│ `consent_version > v` (revoke c┼⌐ kh├┤ng x├│a phi├¬n mß╗¢i).
++  - L╞░u `maxRevokedVersion = v` v├á x├│a marker ΓåÆ mß╗ìi `location.updated` c├│ `consent_version <= v` ─æß║┐n muß╗Ön ─æß╗üu bß╗ï chß║╖n.
++- **─Éß╗ông bß╗Ö Snapshot + WebSocket:**
++  1. WS nhß║¡n `joined_group` ΓåÆ chuyß╗ân sang `synchronizing`, bß║¡t buffer giß╗¢i hß║ín (`maxSyncBufferSize = 100`).
++  2. Gß╗ìi REST `GET /locations/index.php` lß║Ñy snapshot.
++  3. ├üp dß╗Ñng snapshot (kh├┤ng phß╗Ñc hß╗ôi marker ─æ├ú c├│ tombstone v├á kh├┤ng ghi ─æ├¿ marker WS mß╗¢i h╞ín).
++  4. Xß║ú buffer theo thß╗⌐ tß╗▒ (nß║┐u buffer tr├án ΓåÆ hß╗ºy buffer v├á ─æß╗ông bß╗Ö lß║íi snapshot mß╗¢i).
++  5. Chuyß╗ân sang trß║íng th├íi `realtime` v├á tß║»t polling 10s (chuyß╗ân sang reconciliation chu kß╗│ d├ái 60s).
++
++---
++
++## 8. Reconnect, REST Polling Fallback v├á TTL
++
++- **Mß║Ñt kß║┐t nß╗æi WebSocket:** lß║¡p tß╗⌐c rß╗¥i trß║íng th├íi `"Trß╗▒c tiß║┐p"`, chuyß╗ân sang `"─Éang kß║┐t nß╗æi lß║íi"` / `"Cß║¡p nhß║¡t ─æß╗ïnh kß╗│"` v├á tß╗▒ ─æß╗Öng k├¡ch hoß║ít REST polling (10s) ─æß╗â x├íc minh marker.
++- **Mß║Ñt mß║íng ho├án to├án / HTTP 401 / HTTP 403 / `SESSION_EXPIRED`:** x├│a ngay to├án bß╗Ö marker tß╗½ xa (╞░u ti├¬n quyß╗ün ri├¬ng t╞░), dß╗½ng reconnect khi token hß║┐t hß║ín.
++- **TTL theo ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu:** neo `server_time_utc` v├áo `Stopwatch` ─æ╞ín ─æiß╗çu (`monotonicMs`), qu├⌐t hß║┐t hß║ín mß╗ùi 2 gi├óy. Chß╗ënh l├╣i ─æß╗ông hß╗ô hß╗ç thß╗æng thiß║┐t bß╗ï kh├┤ng thß╗â k├⌐o d├ái TTL (180s).
++
++---
++
++## 9. Lifecycle
++
++- Rß╗¥i m├án h├¼nh bß║ún ─æß╗ô (`dispose`), chuyß╗ân tab (`isVisible = false`) hoß║╖c app xuß╗æng nß╗ün (`paused`/`inactive`/`detached`): dß╗½ng polling, hß╗ºy listener v├á ngß║»t kß║┐t nß╗æi WebSocket cß╗ºa m├án h├¼nh bß║ún ─æß╗ô (kh├┤ng ß║únh h╞░ß╗ƒng kß║┐t nß╗æi WebSocket chat/th├┤ng b├ío ri├¬ng cß╗ºa Thi├¬n).
++- Quay lß║íi m├án h├¼nh (`resumed`): qu├⌐t TTL, kß║┐t nß╗æi lß║íi WebSocket, ─æß╗ông bß╗Ö REST snapshot tr╞░ß╗¢c khi hiß╗ân thß╗ï `"Trß╗▒c tiß║┐p"`.
++- Chuyß╗ân ─æo├án / ─Éß╗òi t├ái khoß║ún / Logout: x├│a sß║ích marker, buffer, `_seenEventIds`, tombstone c┼⌐ v├á dß╗½ng mß╗ìi timer/subscription.
++
++---
++
++## 10. H╞░ß╗¢ng dß║½n vß║¡n h├ánh & kiß╗âm thß╗¡ hai thiß║┐t bß╗ï
++
++### Chß║íy PHP REST API
++```powershell
++php -S 0.0.0.0:8080 -t backend/api
++```
++
++### Chß║íy WebSocket Server (cß║ºn ─æ├ú ├íp dß╗Ñng Migration 002 v├á 006)
++```powershell
++php backend/websocket/server.php
++```
++
++### Cß║Ñu h├¼nh Flutter
++Truyß╗ün `ThienApiConfig(apiBaseUrl: 'http://<LAN_IP>:8080', wsUrl: 'ws://<LAN_IP>:8081')` khi chß║íy `lib/main_integration.dart`.
++
++### Kiß╗âm thß╗¡ hai thiß║┐t bß╗ï / emulator c├╣ng ─æo├án
++1. ─É─âng nhß║¡p T├ái khoß║ún A (Tr╞░ß╗ƒng ─æo├án) v├á T├ái khoß║ún B (Th├ánh vi├¬n) c├╣ng thuß╗Öc 1 ─æo├án `active` tr├¬n 2 thiß║┐t bß╗ï c├╣ng mß║íng LAN.
++2. Mß╗ƒ **─Éo├án cß╗ºa t├┤i ΓåÆ Bß║ún ─æß╗ô v├á chia sß║╗ vß╗ï tr├¡** tr├¬n B, x├íc nhß║¡n nh├ún trß║íng th├íi `"Trß╗▒c tiß║┐p"`.
++3. A bß║¡t chia sß║╗ vß╗ï tr├¡ v├á di chuyß╗ân ΓåÆ marker A xuß║Ñt hiß╗çn v├á di chuyß╗ân tr├¬n B qua WebSocket (─æß╗Ö trß╗à serverΓåÆclient ~150ΓÇô250ms trong mß║íng cß╗Ñc bß╗Ö).
++4. A tß║»t chia sß║╗ ΓåÆ marker tr├¬n B biß║┐n mß║Ñt ngay lß║¡p tß╗⌐c v├á `MemberLocationSheet` (nß║┐u ─æang mß╗ƒ) tß╗▒ ─æ├│ng.
++5. Tß║ím dß╗½ng `server.php` ΓåÆ B tß╗▒ chuyß╗ân sang `"─Éang kß║┐t nß╗æi lß║íi"` / `"Cß║¡p nhß║¡t ─æß╗ïnh kß╗│"` (REST polling 10s). Khß╗ƒi ─æß╗Öng lß║íi `server.php` ΓåÆ B tß╗▒ ─æß╗ông bß╗Ö snapshot v├á quay lß║íi `"Trß╗▒c tiß║┐p"`.
++
++---
++
++## 11. Xß╗¡ l├╜ lß╗ùi th╞░ß╗¥ng gß║╖p & ─Éiß╗âm phß╗æi hß╗úp
++
++- **Lß╗ùi `Another WebSocket worker owns this database`:** ─æ├ú c├│ 1 tiß║┐n tr├¼nh `server.php` ─æang chß║íy giß╗» `GET_LOCK` tr├¬n c├╣ng database.
++- **Kh├┤ng thß║Ñy event GPS nh╞░ng chat vß║½n chß║íy:** kiß╗âm tra ─æ├ú ├íp dß╗Ñng `backend/database/migrations/006_gps_realtime_outbox.sql` ch╞░a.
++- **Phß╗æi hß╗úp vß╗¢i Thuß║¡n (PENDING INTEGRATION):** khi Thuß║¡n triß╗ân khai API rß╗¥i ─æo├án / x├│a th├ánh vi├¬n, cß║ºn gß╗ìi `LocationRepository::revokeSharingInsideTransaction($pdo, $groupId, $userId)` b├¬n trong c├╣ng transaction cß║¡p nhß║¡t `group_members.status` ─æß╗â ─æß╗ông thß╗¥i thu hß╗ôi consent, x├│a tß╗ìa ─æß╗Ö v├á ph├ít sß╗▒ kiß╗çn `location.revoked` sau commit.
++- **Phß╗æi hß╗úp vß╗¢i Thi├¬n:** giß╗» nguy├¬n to├án bß╗Ö protocol chat (`send_message`, `chat_message`, `message_ack`) v├á th├┤ng b├ío (`announcement_new`, `announcement_ws_outbox`).
+diff --git a/docs/UI_PREVIEW.md b/docs/UI_PREVIEW.md
+index 5f293d5..1804008 100644
+--- a/docs/UI_PREVIEW.md
++++ b/docs/UI_PREVIEW.md
+@@ -2,7 +2,7 @@
+ 
+ ## Ph├ón t├¡ch repository v├á phß║ím vi thay ─æß╗òi
+ 
+-`lib/main.dart` hiß╗çn chß║íy m├án h├¼nh mß║½u qua `material_ui`. Ba tß╗çp `lib/Views/HomeView.dart`, `ContactView.dart`, `MessageView.dart` trß╗æng. Ph├ón hß╗ç `lib/features/thien/` ─æ├ú c├│ models, controllers, repositories REST, WebSocket, SQLite, th├┤ng b├ío cß╗Ñc bß╗Ö v├á ba nh├│m m├án h├¼nh chat/th├┤ng b├ío/nhß║»c lß╗ïch; c├│ hai entrypoint `main_thien_dev.dart` v├á `main_thien_integration.dart`.
++`lib/main.dart` hiß╗çn chß║íy m├án h├¼nh mß║½u qua `material_ui`. Ba tß╗çp `lib/Views/home_view.dart`, `contact_view.dart`, `message_view.dart` trß╗æng. Ph├ón hß╗ç `lib/features/thien/` ─æ├ú c├│ models, controllers, repositories REST, WebSocket, SQLite, th├┤ng b├ío cß╗Ñc bß╗Ö v├á ba nh├│m m├án h├¼nh chat/th├┤ng b├ío/nhß║»c lß╗ïch; c├│ hai entrypoint `main_thien_dev.dart` v├á `main_thien_integration.dart`.
+ 
+ C├íc tß╗çp c├│ nguy c╞í xung ─æß╗Öt l├á `main.dart`, `pubspec.yaml`, `lib/features/thien/**`, c├íc test hiß╗çn hß╗»u v├á backend. Bß║ún giao diß╗çn n├áy chß╗ë **th├¬m tß╗çp**, kh├┤ng sß╗¡a, x├│a hoß║╖c di chuyß╗ân c├íc phß║ºn tr├¬n. Kh├┤ng cß║ºn th├¬m package. Kh├┤ng tß║ío project mß╗¢i. Kh├┤ng sß╗¡ dß╗Ñng c├íc service nghiß╗çp vß╗Ñ hoß║╖c dependency nß╗ün tß║úng tß╗½ ph├ón hß╗ç Thi├¬n.
+ 
+diff --git a/lib/Views/ContactView.dart b/lib/Views/contact_view.dart
+similarity index 100%
+rename from lib/Views/ContactView.dart
+rename to lib/Views/contact_view.dart
+diff --git a/lib/Views/HomeView.dart b/lib/Views/home_view.dart
+similarity index 100%
+rename from lib/Views/HomeView.dart
+rename to lib/Views/home_view.dart
+diff --git a/lib/Views/MessageView.dart b/lib/Views/message_view.dart
+similarity index 100%
+rename from lib/Views/MessageView.dart
+rename to lib/Views/message_view.dart
+diff --git a/lib/app/unified_shell.dart b/lib/app/unified_shell.dart
+index 74f8303..917a29d 100644
+--- a/lib/app/unified_shell.dart
++++ b/lib/app/unified_shell.dart
+@@ -1,5 +1,7 @@
+ import 'dart:async';
+ 
++import 'package:flutter/foundation.dart' show kDebugMode;
++
+ import 'package:material_ui/material_ui.dart';
+ 
+ import '../features/thien/contracts/thien_integrations.dart';
+@@ -80,6 +82,7 @@ class _UnifiedShellState extends State<UnifiedShell>
+   GroupAnnouncement? _targetAnnouncement;
+   String? _highlightedItinerary;
+   int? _routingSequence;
++  int? _visibleMessage;
+   bool _signingOut = false;
+   late final LocationSharingController _locationSharing;
+   HttpLocationApiService? _ownedLocationApi;
+@@ -172,6 +175,12 @@ class _UnifiedShellState extends State<UnifiedShell>
+     final route = widget.pending;
+     final seq = widget.routeSequence;
+     if (route == null || _routingSequence == seq || _signingOut) return;
++    if (route.type == NotificationRouteType.chatMessage &&
++        (route.recipientUserId == null || (route.messageId ?? 0) <= 0)) {
++      widget.onRouteConsumed(seq);
++      _showMessage('Th├┤ng b├ío chat thiß║┐u ng╞░ß╗¥i nhß║¡n hoß║╖c m├ú tin nhß║»n.');
++      return;
++    }
+     if (route.recipientUserId != null &&
+         route.recipientUserId != widget.session.userId) {
+       widget.onRouteConsumed(seq);
+@@ -240,6 +249,12 @@ class _UnifiedShellState extends State<UnifiedShell>
+         );
+       }
+       if (!isCurrent()) return;
++      if (targetMessage != null && _visibleMessage == targetMessage.serverId) {
++        widget.onRouteConsumed(seq);
++        return;
++      }
++      if (!mounted) return;
++      Navigator.of(context).popUntil((route) => route.isFirst);
+       setState(() {
+         _groups = groups;
+         _setGroup(route.groupId);
+@@ -256,10 +271,11 @@ class _UnifiedShellState extends State<UnifiedShell>
+       widget.onRouteConsumed(seq);
+       if (mounted && targetMessage != null) {
+         final message = targetMessage;
++        _visibleMessage = message.serverId;
+         await showDialog<void>(
+           context: context,
+           builder: (context) => AlertDialog(
+-            title: Text(message.senderName),
++            title: Text('${message.senderName} ┬╖ #${message.serverId}'),
+             content: SingleChildScrollView(child: Text(message.content)),
+             actions: [
+               TextButton(
+@@ -269,6 +285,7 @@ class _UnifiedShellState extends State<UnifiedShell>
+             ],
+           ),
+         );
++        if (_visibleMessage == message.serverId) _visibleMessage = null;
+       }
+     } on ThienApiException catch (error) {
+       if (!isCurrent()) return;
+@@ -629,6 +646,51 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
+     super.dispose();
+   }
+ 
++  Future<void> _testChat() async {
++    var input = '';
++    final target = await showDialog<String>(
++      context: context,
++      builder: (context) => AlertDialog(
++        title: const Text('Thß╗¡ th├┤ng b├ío chat'),
++        scrollable: true,
++        content: TextField(
++          autofocus: true,
++          decoration: InputDecoration(
++            labelText: '─Éo├án / Tin nhß║»n / Ng╞░ß╗¥i nhß║¡n',
++            hintText: '${widget.group.groupId} 123 ${widget.userId}',
++          ),
++          onChanged: (value) => input = value,
++        ),
++        actions: [
++          TextButton(
++            onPressed: () => Navigator.pop(context, input),
++            child: const Text('Tß║ío th├┤ng b├ío QA'),
++          ),
++        ],
++      ),
++    );
++    if (!mounted || target == null) return;
++    final ids = target.trim().split(RegExp(r'\s+')).map(int.tryParse).toList();
++    if (ids.length != 3 || ids.any((id) => id == null || id <= 0)) {
++      ScaffoldMessenger.of(context).showSnackBar(
++        const SnackBar(
++          content: Text('Nhß║¡p ba m├ú sß╗æ d╞░╞íng c├ích nhau bß║▒ng dß║Ñu c├ích.'),
++        ),
++      );
++      return;
++    }
++    await widget.notifications.showImmediateNotification(
++      notificationId: 99004,
++      title: 'Chat QA #${ids[1]}',
++      body: 'Mß╗ƒ tin nhß║»n ─æo├án',
++      payload: NotificationRoutePayload.chatMessage(
++        groupId: ids[0]!,
++        messageId: ids[1],
++        recipientUserId: ids[2],
++      ).toJsonString(),
++    );
++  }
++
+   Future<void> _testAnnouncement() async {
+     final item = _announcements.items.firstOrNull;
+     if (item == null) {
+@@ -676,6 +738,7 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
+         onSendTestNotification: () => widget.onTestReminder(false),
+         onScheduleShortTestReminder: () => widget.onTestReminder(true),
+         onSendTestAnnouncementNotification: _testAnnouncement,
++        onTestChat: kDebugMode ? _testChat : null,
+       ),
+     ],
+   );
+diff --git a/lib/features/map/controllers/group_locations_controller.dart b/lib/features/map/controllers/group_locations_controller.dart
+index 79a9f26..a8795c3 100644
+--- a/lib/features/map/controllers/group_locations_controller.dart
++++ b/lib/features/map/controllers/group_locations_controller.dart
+@@ -1,13 +1,16 @@
+ import 'dart:async';
++import 'dart:collection';
+ 
+ import 'package:flutter/foundation.dart';
+ 
+ import '../../thien/contracts/thien_integrations.dart';
++import '../../thien/services/chat_websocket_client.dart';
+ import '../models/group_member_location.dart';
++import '../models/location_realtime_event.dart';
+ import '../models/location_sharing_models.dart';
+ import '../services/location_api_service.dart';
+ 
+-/// Trß║íng th├íi tß║úi v├á ─æß╗ông bß╗Ö danh s├ích vß╗ï tr├¡ ─æo├án (PROMPT 05 ΓÇö REST API Polling).
++/// Trß║íng th├íi dß╗» liß╗çu vß╗ï tr├¡ ─æo├án (giß╗» t╞░╞íng th├¡ch ng╞░ß╗úc vß╗¢i PROMPT 05).
+ enum GroupLocationsPhase {
+   idle,
+   loading,
+@@ -19,20 +22,37 @@ enum GroupLocationsPhase {
+   error,
+ }
+ 
+-/// ─Éiß╗üu phß╗æi tß║úi, kiß╗âm tra TTL, quyß╗ün ri├¬ng t╞░ v├á REST API polling vß╗ï tr├¡ th├ánh vi├¬n ─æo├án.
++/// Trß║íng th├íi kß║┐t nß╗æi realtime WebSocket v├á c╞í chß║┐ dß╗▒ ph├▓ng REST polling (PROMPT 06).
++enum GroupRealtimeMode {
++  idle,
++  connecting,
++  synchronizing,
++  realtime,
++  reconnecting,
++  pollingFallback,
++  offline,
++  sessionExpired,
++  noActiveGroup,
++  error,
++}
++
++/// ─Éiß╗üu phß╗æi tß║úi snapshot REST, ─æß╗ông bß╗Ö WebSocket realtime, chß╗æng event c┼⌐/tr├╣ng,
++/// tombstone thu hß╗ôi, TTL theo ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu v├á REST polling dß╗▒ ph├▓ng.
+ ///
+-/// Thiß║┐t kß║┐ t├ích biß╗çt r├╡ c├íc hook (`fetchSnapshot`, `validateLocations`, `applySnapshot`,
+-/// `removeMarker`, `clearSession`, `expireLocations`) ─æß╗â sß║╡n s├áng t├¡ch hß╗úp WebSocket ß╗ƒ PROMPT 06.
+-/// Kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ th├ánh vi├¬n v├áo SQLite.
++/// Kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ hay buffer GPS v├áo SQLite.
+ class GroupLocationsController extends ChangeNotifier {
+   GroupLocationsController({
+     required AuthSessionProvider authProvider,
+     required LocationApiService apiService,
++    ChatRealtimeTransport? realtimeTransport,
+     int? initialGroupId,
+     this.pollingInterval = const Duration(seconds: 10),
++    this.reconciliationInterval = const Duration(seconds: 60),
+     this.expirationCheckInterval = const Duration(seconds: 2),
+     this.defaultTtlSeconds = 180,
+     this.maxFutureSkewSeconds = 60,
++    this.maxSyncBufferSize = 100,
++    this.maxSeenEventIds = 500,
+     this.retryBackoffDelays = const [
+       Duration(seconds: 5),
+       Duration(seconds: 10),
+@@ -40,29 +60,54 @@ class GroupLocationsController extends ChangeNotifier {
+       Duration(seconds: 40),
+     ],
+     DateTime Function()? clockUtc,
++    int Function()? monotonicMs,
+     this.onSessionExpired,
+   }) : _auth = authProvider,
+        _api = apiService,
++       _realtime = realtimeTransport,
+        _groupId = initialGroupId,
+        _locationTtlSeconds = defaultTtlSeconds,
+-       _clockUtc = clockUtc ?? (() => DateTime.now().toUtc());
++       _clockUtc = clockUtc ?? (() => DateTime.now().toUtc()),
++       _monotonicMs = _buildMonotonicSource(
++         clockUtc: clockUtc,
++         monotonicMs: monotonicMs,
++       );
++
++  static int Function() _buildMonotonicSource({
++    required DateTime Function()? clockUtc,
++    required int Function()? monotonicMs,
++  }) {
++    if (monotonicMs != null) return monotonicMs;
++    if (clockUtc != null) {
++      return () => clockUtc().toUtc().millisecondsSinceEpoch;
++    }
++    final sw = Stopwatch()..start();
++    return () => sw.elapsedMilliseconds;
++  }
+ 
+   final AuthSessionProvider _auth;
+   final LocationApiService _api;
++  final ChatRealtimeTransport? _realtime;
+   final Duration pollingInterval;
++  final Duration reconciliationInterval;
+   final Duration expirationCheckInterval;
+   final int defaultTtlSeconds;
+   final int maxFutureSkewSeconds;
++  final int maxSyncBufferSize;
++  final int maxSeenEventIds;
+   final List<Duration> retryBackoffDelays;
+   final DateTime Function() _clockUtc;
++  final int Function() _monotonicMs;
+   final VoidCallback? onSessionExpired;
+ 
+   int? _groupId;
+   int? _boundUserId;
+   GroupLocationsPhase _phase = GroupLocationsPhase.idle;
++  GroupRealtimeMode _realtimeMode = GroupRealtimeMode.idle;
+   List<GroupMemberLocation> _locations = const <GroupMemberLocation>[];
+   DateTime? _lastSyncedAtUtc;
+-  Duration _serverClockOffset = Duration.zero;
++  DateTime? _anchorServerUtc;
++  int? _anchorMonotonicMs;
+   int _locationTtlSeconds;
+   String? _errorMessage;
+   String? _errorCode;
+@@ -73,13 +118,26 @@ class GroupLocationsController extends ChangeNotifier {
+   int _backoffAttempt = 0;
+   Duration? _lastScheduledDelay;
+ 
++  // ─Éß╗ông bß╗Ö snapshot + WebSocket (buffer giß╗¢i hß║ín & chß╗æng event c┼⌐/tr├╣ng).
++  bool _isSynchronizingSnapshot = false;
++  bool _syncBufferOverflow = false;
++  final List<LocationRealtimeEvent> _syncBuffer = <LocationRealtimeEvent>[];
++  final LinkedHashSet<String> _seenEventIds = LinkedHashSet<String>();
++  final Map<int, int> _revokedConsentVersions = <int, int>{};
++
+   Timer? _pollTimer;
+   Timer? _expirationTimer;
+   Future<void>? _inFlightFetch;
++  StreamSubscription<WsConnectionState>? _wsStateSub;
++  StreamSubscription<WsIncomingEvent>? _wsEventSub;
++  bool _wsJoinedCurrentGroup = false;
+ 
+   int? get groupId => _groupId;
+   int? get currentUserId => _auth.currentSession?.userId;
+   GroupLocationsPhase get phase => _phase;
++  GroupRealtimeMode get realtimeMode => _realtimeMode;
++  bool get isRealtimeActive => _realtimeMode == GroupRealtimeMode.realtime;
++  bool get hasRealtimeTransport => _realtime != null;
+   List<GroupMemberLocation> get locations => _locations;
+   DateTime? get lastSyncedAtUtc => _lastSyncedAtUtc;
+   int get locationTtlSeconds => _locationTtlSeconds;
+@@ -91,7 +149,10 @@ class GroupLocationsController extends ChangeNotifier {
+   bool get hasActivePollingTimer => _pollTimer != null;
+   bool get hasActiveExpirationTimer => _expirationTimer != null;
+   bool get hasInFlightRequest => _inFlightFetch != null;
++  bool get hasRealtimeSubscriptions =>
++      _wsStateSub != null || _wsEventSub != null;
+   Duration? get lastScheduledDelay => _lastScheduledDelay;
++  int get syncBufferLength => _syncBuffer.length;
+ 
+   int get validMemberCount => _locations.length;
+ 
+@@ -119,43 +180,129 @@ class GroupLocationsController extends ChangeNotifier {
+     return null;
+   }
+ 
+-  /// Thß╗¥i ─æiß╗âm m├íy chß╗º ╞░ß╗¢c l╞░ß╗úng tß║íi hiß╗çn tß║íi dß╗▒a tr├¬n `server_time_utc` gß║ºn nhß║Ñt.
+-  DateTime get estimatedServerNowUtc =>
+-      _clockUtc().toUtc().add(_serverClockOffset);
+-
+-  String get statusLabel => switch (_phase) {
+-    GroupLocationsPhase.idle => 'Ch╞░a ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án',
+-    GroupLocationsPhase.loading => '─Éang tß║úi vß╗ï tr├¡ ─æo├án...',
+-    GroupLocationsPhase.ready => '─Éang ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án (─æß╗ïnh kß╗│)',
+-    GroupLocationsPhase.empty => 'Ch╞░a c├│ th├ánh vi├¬n n├áo chia sß║╗ vß╗ï tr├¡',
+-    GroupLocationsPhase.noActiveGroup => 'Bß║ín ch╞░a thuß╗Öc ─æo├án ─æang hoß║ít ─æß╗Öng',
+-    GroupLocationsPhase.offline =>
+-      'Mß║Ñt kß║┐t nß╗æi ΓÇô kh├┤ng thß╗â cß║¡p nhß║¡t vß╗ï tr├¡ th├ánh vi├¬n',
+-    GroupLocationsPhase.sessionExpired => 'Phi├¬n ─æ─âng nhß║¡p ─æ├ú hß║┐t hß║ín',
+-    GroupLocationsPhase.error =>
+-      _errorMessage ?? 'Kh├┤ng thß╗â tß║úi danh s├ích vß╗ï tr├¡ ─æo├án',
++  /// Thß╗¥i ─æiß╗âm m├íy chß╗º ╞░ß╗¢c l╞░ß╗úng dß╗▒a tr├¬n `server_time_utc` gß║ºn nhß║Ñt + ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu.
++  /// Kh├┤ng bß╗ï k├⌐o d├ái TTL khi ng╞░ß╗¥i d├╣ng chß╗ënh l├╣i ─æß╗ông hß╗ô hß╗ç thß╗æng.
++  DateTime get estimatedServerNowUtc {
++    final anchorUtc = _anchorServerUtc;
++    final anchorMono = _anchorMonotonicMs;
++    if (anchorUtc == null || anchorMono == null) {
++      return _clockUtc().toUtc();
++    }
++    final elapsedMs = _monotonicMs() - anchorMono;
++    final safeElapsed = elapsedMs < 0 ? 0 : elapsedMs;
++    return anchorUtc.add(Duration(milliseconds: safeElapsed));
++  }
++
++  /// Nh├ún trß║íng th├íi kß║┐t nß╗æi r├╡ r├áng theo PROMPT 06.
++  String get connectionStatusLabel => switch (_realtimeMode) {
++    GroupRealtimeMode.idle => 'Ch╞░a kß║┐t nß╗æi',
++    GroupRealtimeMode.connecting => '─Éang kß║┐t nß╗æi',
++    GroupRealtimeMode.synchronizing => '─Éang ─æß╗ông bß╗Ö',
++    GroupRealtimeMode.realtime => 'Trß╗▒c tiß║┐p',
++    GroupRealtimeMode.reconnecting => '─Éang kß║┐t nß╗æi lß║íi',
++    GroupRealtimeMode.pollingFallback => 'Cß║¡p nhß║¡t ─æß╗ïnh kß╗│',
++    GroupRealtimeMode.offline => 'Mß║Ñt kß║┐t nß╗æi',
++    GroupRealtimeMode.sessionExpired => 'Phi├¬n ─æ─âng nhß║¡p hß║┐t hß║ín',
++    GroupRealtimeMode.noActiveGroup => 'Ch╞░a thuß╗Öc ─æo├án',
++    GroupRealtimeMode.error => 'Lß╗ùi kß║┐t nß╗æi',
+   };
+ 
+-  /// K├¡ch hoß║ít polling khi m├án h├¼nh bß║ún ─æß╗ô ─æang hiß╗ân thß╗ï ß╗ƒ foreground.
++  String get statusLabel {
++    if (_phase == GroupLocationsPhase.empty) {
++      return 'Ch╞░a c├│ th├ánh vi├¬n n├áo chia sß║╗ vß╗ï tr├¡';
++    }
++    if (_phase == GroupLocationsPhase.noActiveGroup) {
++      return 'Bß║ín ch╞░a thuß╗Öc ─æo├án ─æang hoß║ít ─æß╗Öng';
++    }
++    if (_phase == GroupLocationsPhase.sessionExpired) {
++      return 'Phi├¬n ─æ─âng nhß║¡p ─æ├ú hß║┐t hß║ín';
++    }
++    if (_phase == GroupLocationsPhase.offline) {
++      return 'Mß║Ñt kß║┐t nß╗æi ΓÇô kh├┤ng thß╗â cß║¡p nhß║¡t vß╗ï tr├¡ th├ánh vi├¬n';
++    }
++    if (_phase == GroupLocationsPhase.error) {
++      return _errorMessage ?? 'Kh├┤ng thß╗â tß║úi danh s├ích vß╗ï tr├¡ ─æo├án';
++    }
++    if (_phase == GroupLocationsPhase.loading) {
++      return '─Éang tß║úi vß╗ï tr├¡ ─æo├án...';
++    }
++    if (_realtimeMode == GroupRealtimeMode.realtime) {
++      return 'Trß╗▒c tiß║┐p qua WebSocket';
++    }
++    if (_realtimeMode == GroupRealtimeMode.synchronizing) {
++      return '─Éang ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án...';
++    }
++    if (_realtimeMode == GroupRealtimeMode.reconnecting) {
++      return '─Éang kß║┐t nß╗æi lß║íi ΓÇô cß║¡p nhß║¡t ─æß╗ïnh kß╗│';
++    }
++    if (_phase == GroupLocationsPhase.ready) {
++      return '─Éang ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án (─æß╗ïnh kß╗│)';
++    }
++    return 'Ch╞░a ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án';
++  }
++
++  /// K├¡ch hoß║ít ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án (WebSocket realtime nß║┐u c├│ transport, ng╞░ß╗úc lß║íi REST polling).
+   Future<void> startPolling() {
+     if (_disposed) return Future<void>.value();
+-    if (_isActive && (_inFlightFetch != null || _pollTimer != null)) {
++    if (_isActive &&
++        (_inFlightFetch != null ||
++            _pollTimer != null ||
++            _realtimeMode == GroupRealtimeMode.realtime)) {
+       return _inFlightFetch ?? Future<void>.value();
+     }
+     _isActive = true;
+     _startExpirationTimer();
++
++    final session = _auth.currentSession;
++    final gid = _groupId;
++    if (session == null || session.accessToken.trim().isEmpty) {
++      clearSession(nextPhase: GroupLocationsPhase.sessionExpired);
++      return Future<void>.value();
++    }
++    if (gid == null || gid <= 0) {
++      _locations = const <GroupMemberLocation>[];
++      _lastSyncedAtUtc = null;
++      _cancelPollTimer();
++      _realtimeMode = GroupRealtimeMode.noActiveGroup;
++      _setPhase(GroupLocationsPhase.noActiveGroup);
++      return Future<void>.value();
++    }
++
++    if (_realtime != null) {
++      _attachRealtimeListeners();
++      _wsJoinedCurrentGroup = false;
++      _realtimeMode = GroupRealtimeMode.connecting;
++      _notifySafe();
++      unawaited(
++        _realtime.connect(accessToken: session.accessToken, groupId: gid),
++      );
++    } else {
++      _realtimeMode = GroupRealtimeMode.pollingFallback;
++    }
++
+     return fetchSnapshot();
+   }
+ 
+-  /// Dß╗½ng polling khi rß╗¥i m├án h├¼nh bß║ún ─æß╗ô, chuyß╗ân tab hoß║╖c xuß╗æng nß╗ün.
++  /// Dß╗½ng polling v├á hß╗ºy ─æ─âng k├╜ sß╗▒ kiß╗çn WebSocket khi rß╗¥i m├án h├¼nh / chuyß╗ân tab / xuß╗æng nß╗ün.
+   void stopPolling() {
+     if (_disposed) return;
+     _isActive = false;
+     _generation++;
++    _wsJoinedCurrentGroup = false;
++    _isSynchronizingSnapshot = false;
++    _syncBuffer.clear();
++    _syncBufferOverflow = false;
+     _cancelPollTimer();
+     _cancelExpirationTimer();
++    _detachRealtimeListeners(disconnectTransport: true);
+     _inFlightFetch = null;
+     _isRefreshing = false;
++    if (_realtimeMode == GroupRealtimeMode.realtime ||
++        _realtimeMode == GroupRealtimeMode.connecting ||
++        _realtimeMode == GroupRealtimeMode.synchronizing ||
++        _realtimeMode == GroupRealtimeMode.reconnecting) {
++      _realtimeMode = GroupRealtimeMode.idle;
++    }
+   }
+ 
+   void onAppPaused() {
+@@ -179,7 +326,7 @@ class GroupLocationsController extends ChangeNotifier {
+     return fetchSnapshot(manual: true);
+   }
+ 
+-  /// Chuyß╗ân ─æo├án: x├│a ngay dß╗» liß╗çu c┼⌐, dß╗½ng polling phi├¬n c┼⌐, v├┤ hiß╗çu h├│a request ─æang chß╗¥.
++  /// Chuyß╗ân ─æo├án: x├│a ngay dß╗» liß╗çu c┼⌐, tombstone c┼⌐, buffer c┼⌐ v├á ─æ─âng k├╜ ─æo├án mß╗¢i.
+   Future<void> switchGroup(int? newGroupId) {
+     if (_disposed) return Future<void>.value();
+     if (_groupId == newGroupId &&
+@@ -189,11 +336,18 @@ class GroupLocationsController extends ChangeNotifier {
+     _groupId = newGroupId;
+     _boundUserId = _auth.currentSession?.userId;
+     _generation++;
++    _wsJoinedCurrentGroup = false;
++    _isSynchronizingSnapshot = false;
++    _syncBuffer.clear();
++    _syncBufferOverflow = false;
++    _seenEventIds.clear();
++    _revokedConsentVersions.clear();
+     _cancelPollTimer();
+     _inFlightFetch = null;
+     _locations = const <GroupMemberLocation>[];
+     _lastSyncedAtUtc = null;
+-    _serverClockOffset = Duration.zero;
++    _anchorServerUtc = null;
++    _anchorMonotonicMs = null;
+     _locationTtlSeconds = defaultTtlSeconds;
+     _errorMessage = null;
+     _errorCode = null;
+@@ -201,39 +355,72 @@ class GroupLocationsController extends ChangeNotifier {
+     _isRefreshing = false;
+ 
+     if (newGroupId == null || newGroupId <= 0) {
++      _detachRealtimeListeners(disconnectTransport: true);
++      _realtimeMode = GroupRealtimeMode.noActiveGroup;
+       _setPhase(GroupLocationsPhase.noActiveGroup);
+       return Future<void>.value();
+     }
+ 
+     if (_isActive) {
++      final session = _auth.currentSession;
++      if (_realtime != null &&
++          session != null &&
++          session.accessToken.trim().isNotEmpty) {
++        _attachRealtimeListeners();
++        _realtimeMode = GroupRealtimeMode.connecting;
++        unawaited(
++          _realtime.connect(
++            accessToken: session.accessToken,
++            groupId: newGroupId,
++          ),
++        );
++      } else {
++        _realtimeMode = GroupRealtimeMode.pollingFallback;
++      }
+       return fetchSnapshot();
+     }
++    _realtimeMode = GroupRealtimeMode.idle;
+     _setPhase(GroupLocationsPhase.idle);
+     return Future<void>.value();
+   }
+ 
+-  /// Gß╗ìi khi ─æ─âng xuß║Ñt hoß║╖c ─æß╗òi t├ái khoß║ún: x├│a sß║ích marker tß╗½ xa v├á dß╗½ng mß╗ìi timer/request c┼⌐.
++  /// Gß╗ìi khi ─æ─âng xuß║Ñt hoß║╖c ─æß╗òi t├ái khoß║ún: x├│a sß║ích marker tß╗½ xa, dß╗½ng mß╗ìi timer v├á ngß║»t WS.
+   void clearSession({
+     GroupLocationsPhase nextPhase = GroupLocationsPhase.idle,
+   }) {
+     _generation++;
+     _isActive = false;
++    _wsJoinedCurrentGroup = false;
++    _isSynchronizingSnapshot = false;
++    _syncBuffer.clear();
++    _syncBufferOverflow = false;
++    _seenEventIds.clear();
++    _revokedConsentVersions.clear();
+     _cancelPollTimer();
+     _cancelExpirationTimer();
++    _detachRealtimeListeners(disconnectTransport: true);
+     _inFlightFetch = null;
+     _isRefreshing = false;
+     _locations = const <GroupMemberLocation>[];
+     _lastSyncedAtUtc = null;
+-    _serverClockOffset = Duration.zero;
++    _anchorServerUtc = null;
++    _anchorMonotonicMs = null;
+     _locationTtlSeconds = defaultTtlSeconds;
+     _errorMessage = null;
+     _errorCode = null;
+     _backoffAttempt = 0;
+     _boundUserId = _auth.currentSession?.userId;
++    _realtimeMode = switch (nextPhase) {
++      GroupLocationsPhase.sessionExpired => GroupRealtimeMode.sessionExpired,
++      GroupLocationsPhase.noActiveGroup => GroupRealtimeMode.noActiveGroup,
++      GroupLocationsPhase.offline => GroupRealtimeMode.offline,
++      GroupLocationsPhase.error => GroupRealtimeMode.error,
++      _ => GroupRealtimeMode.idle,
++    };
+     _setPhase(nextPhase);
+   }
+ 
+-  /// Tß║úi snapshot vß╗ï tr├¡ ─æo├án tß╗½ PHP REST API (hook ch├¡nh cho polling v├á refresh).
++  /// Tß║úi snapshot vß╗ï tr├¡ ─æo├án tß╗½ PHP REST API.
+   Future<void> fetchSnapshot({bool manual = false}) {
+     if (_disposed) return Future<void>.value();
+     if (_inFlightFetch != null) {
+@@ -246,11 +433,13 @@ class GroupLocationsController extends ChangeNotifier {
+       return Future<void>.value();
+     }
+ 
+-    // Nß║┐u t├ái khoß║ún ─æ├ú ─æß╗òi kß╗â tß╗½ lß║ºn ─æß╗ông bß╗Ö tr╞░ß╗¢c -> x├│a sß║ích dß╗» liß╗çu c┼⌐ ngay lß║¡p tß╗⌐c.
+     if (_boundUserId != null && _boundUserId != session.userId) {
+       _locations = const <GroupMemberLocation>[];
+       _lastSyncedAtUtc = null;
+-      _serverClockOffset = Duration.zero;
++      _anchorServerUtc = null;
++      _anchorMonotonicMs = null;
++      _seenEventIds.clear();
++      _revokedConsentVersions.clear();
+       _backoffAttempt = 0;
+     }
+     _boundUserId = session.userId;
+@@ -260,6 +449,7 @@ class GroupLocationsController extends ChangeNotifier {
+       _locations = const <GroupMemberLocation>[];
+       _lastSyncedAtUtc = null;
+       _cancelPollTimer();
++      _realtimeMode = GroupRealtimeMode.noActiveGroup;
+       _setPhase(GroupLocationsPhase.noActiveGroup);
+       return Future<void>.value();
+     }
+@@ -288,6 +478,7 @@ class GroupLocationsController extends ChangeNotifier {
+     required int groupId,
+   }) async {
+     Duration? nextDelay;
++    var needsResyncAfterOverflow = false;
+     try {
+       final snapshot = await _api.getGroupLocations(groupId: groupId);
+       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
+@@ -298,6 +489,7 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorCode = 'GROUP_MISMATCH';
+         _errorMessage = 'Phß║ún hß╗ôi vß╗ï tr├¡ kh├┤ng khß╗¢p ─æo├án ─æang xem.';
+         _locations = const <GroupMemberLocation>[];
++        _realtimeMode = GroupRealtimeMode.error;
+         _setPhase(GroupLocationsPhase.error);
+         nextDelay = _nextBackoffDelay();
+         return;
+@@ -305,19 +497,55 @@ class GroupLocationsController extends ChangeNotifier {
+ 
+       _backoffAttempt = 0;
+       applySnapshot(snapshot);
+-      nextDelay = pollingInterval;
++
++      if (_isSynchronizingSnapshot) {
++        if (_syncBufferOverflow) {
++          _syncBuffer.clear();
++          _syncBufferOverflow = false;
++          needsResyncAfterOverflow = true;
++        } else {
++          final buffered = List<LocationRealtimeEvent>.of(_syncBuffer);
++          _syncBuffer.clear();
++          _isSynchronizingSnapshot = false;
++          for (final evt in buffered) {
++            _applyRealtimeEventDirect(evt);
++          }
++          if (_wsJoinedCurrentGroup &&
++              _realtime?.currentState == WsConnectionState.connected) {
++            _realtimeMode = GroupRealtimeMode.realtime;
++            _notifySafe();
++          }
++        }
++      } else if (_wsJoinedCurrentGroup &&
++          _realtime?.currentState == WsConnectionState.connected) {
++        _realtimeMode = GroupRealtimeMode.realtime;
++        _notifySafe();
++      } else if (_realtime == null) {
++        _realtimeMode = GroupRealtimeMode.pollingFallback;
++      }
++
++      nextDelay = _realtimeMode == GroupRealtimeMode.realtime
++          ? reconciliationInterval
++          : pollingInterval;
+     } on LocationApiException catch (e) {
+       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
+         return;
+       }
++      _isSynchronizingSnapshot = false;
++      _syncBuffer.clear();
++      _syncBufferOverflow = false;
+       nextDelay = _handleApiError(e);
+     } catch (_) {
+       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
+         return;
+       }
++      _isSynchronizingSnapshot = false;
++      _syncBuffer.clear();
++      _syncBufferOverflow = false;
+       _errorCode = 'UNEXPECTED_ERROR';
+       _errorMessage = 'Kh├┤ng thß╗â tß║úi danh s├ích vß╗ï tr├¡ ─æo├án.';
+       expireLocations();
++      _realtimeMode = GroupRealtimeMode.error;
+       _setPhase(GroupLocationsPhase.error);
+       nextDelay = _nextBackoffDelay();
+     } finally {
+@@ -325,14 +553,16 @@ class GroupLocationsController extends ChangeNotifier {
+         _isRefreshing = false;
+         _inFlightFetch = null;
+         _notifySafe();
+-        if (_isActive && nextDelay != null) {
++        if (needsResyncAfterOverflow && _isActive) {
++          unawaited(fetchSnapshot(manual: true));
++        } else if (_isActive && nextDelay != null) {
+           _scheduleNextPoll(delay: nextDelay, generation: gen);
+         }
+       }
+     }
+   }
+ 
+-  /// Kiß╗âm tra hß╗úp lß╗ç danh s├ích vß╗ï tr├¡ theo ─æo├án, TTL v├á chß╗æng tr├╣ng `userId` (sß║╡n s├áng cho WS).
++  /// Kiß╗âm tra hß╗úp lß╗ç danh s├ích vß╗ï tr├¡ theo ─æo├án, TTL v├á chß╗æng tr├╣ng `userId`.
+   List<GroupMemberLocation> validateLocations(
+     Iterable<GroupMemberLocation> raw, {
+     required int groupId,
+@@ -350,48 +580,195 @@ class GroupLocationsController extends ChangeNotifier {
+         continue;
+       }
+       final existing = byUser[loc.userId];
+-      if (existing == null ||
+-          loc.capturedAtUtc.isAfter(existing.capturedAtUtc) ||
+-          (loc.capturedAtUtc.isAtSameMomentAs(existing.capturedAtUtc) &&
+-              loc.receivedAtUtc.isAfter(existing.receivedAtUtc))) {
++      if (existing == null || _isNewerLocation(loc, existing)) {
+         byUser[loc.userId] = loc;
+       }
+     }
+-
+-    final sorted = byUser.values.toList()
+-      ..sort((a, b) {
+-        final roleCmp = a.role.sortPriority.compareTo(b.role.sortPriority);
+-        if (roleCmp != 0) return roleCmp;
+-        return b.receivedAtUtc.compareTo(a.receivedAtUtc);
+-      });
+-    return List<GroupMemberLocation>.unmodifiable(sorted);
++    return _sortUnmodifiable(byUser.values);
+   }
+ 
+-  /// Thay thß║┐ to├án bß╗Ö snapshot hiß╗çn tß║íi (x├│a marker kh├┤ng c├▓n trong snapshot mß╗¢i).
++  /// ├üp dß╗Ñng snapshot REST mß╗¢i nhß║Ñt: thay thß║┐ danh s├ích c┼⌐, nh╞░ng kh├┤ng ─æß╗â snapshot c┼⌐
++  /// phß╗Ñc hß╗ôi marker ─æ├ú bß╗ï thu hß╗ôi (tombstone) hoß║╖c ghi ─æ├¿ sß╗▒ kiß╗çn WebSocket mß╗¢i h╞ín.
+   void applySnapshot(GroupLocationsSnapshot snapshot) {
+     if (_disposed || _groupId != snapshot.groupId) return;
+ 
+-    final localNowUtc = _clockUtc().toUtc();
+-    _serverClockOffset = snapshot.serverTimeUtc.toUtc().difference(localNowUtc);
++    _updateServerTimeAnchor(snapshot.serverTimeUtc);
+     _locationTtlSeconds = snapshot.locationTtlSeconds;
+     _lastSyncedAtUtc = snapshot.serverTimeUtc.toUtc();
+     _errorMessage = null;
+     _errorCode = null;
+ 
+-    _locations = validateLocations(
++    final previousByUser = <int, GroupMemberLocation>{
++      for (final m in _locations) m.userId: m,
++    };
++
++    final validated = validateLocations(
+       snapshot.locations,
+       groupId: snapshot.groupId,
+       referenceServerUtc: snapshot.serverTimeUtc.toUtc(),
+       ttlSeconds: snapshot.locationTtlSeconds,
+     );
+ 
++    final merged = <GroupMemberLocation>[];
++    for (final item in validated) {
++      // Kh├┤ng phß╗Ñc hß╗ôi marker c├│ consent_version ─æ├ú bß╗ï thu hß╗ôi qua WebSocket.
++      final revokedVer = _revokedConsentVersions[item.userId];
++      if (revokedVer != null &&
++          item.consentVersion != null &&
++          item.consentVersion! <= revokedVer) {
++        continue;
++      }
++      // Kh├┤ng ─æß╗â snapshot c┼⌐ ghi ─æ├¿ sß╗▒ kiß╗çn WebSocket mß╗¢i h╞ín ─æ├ú ├íp dß╗Ñng tr╞░ß╗¢c ─æ├│.
++      final prev = previousByUser[item.userId];
++      if (prev != null &&
++          _isSynchronizingSnapshot &&
++          _isNewerLocation(prev, item) &&
++          prev.isFreshAt(
++            snapshot.serverTimeUtc.toUtc(),
++            ttlSeconds: snapshot.locationTtlSeconds,
++            maxFutureSkewSeconds: maxFutureSkewSeconds,
++          )) {
++        merged.add(prev);
++      } else {
++        merged.add(item);
++      }
++    }
++
++    _locations = _sortUnmodifiable(merged);
+     _phase = _locations.isEmpty
+         ? GroupLocationsPhase.empty
+         : GroupLocationsPhase.ready;
+     _notifySafe();
+   }
+ 
+-  /// X├│a mß╗Öt marker cß╗Ñ thß╗â khß╗Åi bß║ún ─æß╗ô (hook cho sß╗▒ kiß╗çn thu hß╗ôi / rß╗¥i ─æo├án ß╗ƒ PROMPT 06).
++  /// Xß╗¡ l├╜ sß╗▒ kiß╗çn `location.updated` nhß║¡n tß╗½ WebSocket.
++  void applyLocationUpdate(LocationUpdatedEvent event) {
++    if (_disposed || !_isActive) return;
++    if (_groupId != event.groupId) return;
++    final session = _auth.currentSession;
++    if (session == null ||
++        (_boundUserId != null && _boundUserId != session.userId)) {
++      return;
++    }
++
++    if (_isSynchronizingSnapshot) {
++      _enqueueSyncBuffer(event);
++      return;
++    }
++    _applyRealtimeEventDirect(event);
++  }
++
++  /// Xß╗¡ l├╜ sß╗▒ kiß╗çn `location.revoked` nhß║¡n tß╗½ WebSocket.
++  void applyLocationRevoke(LocationRevokedEvent event) {
++    if (_disposed || !_isActive) return;
++    if (_groupId != event.groupId) return;
++    final session = _auth.currentSession;
++    if (session == null ||
++        (_boundUserId != null && _boundUserId != session.userId)) {
++      return;
++    }
++
++    if (_isSynchronizingSnapshot) {
++      _enqueueSyncBuffer(event);
++      return;
++    }
++    _applyRealtimeEventDirect(event);
++  }
++
++  void _enqueueSyncBuffer(LocationRealtimeEvent event) {
++    if (_syncBuffer.length >= maxSyncBufferSize) {
++      _syncBufferOverflow = true;
++      return;
++    }
++    _syncBuffer.add(event);
++  }
++
++  void _applyRealtimeEventDirect(LocationRealtimeEvent event) {
++    if (_disposed || _groupId != event.groupId) return;
++
++    if (event is LocationSnapshotRequiredEvent) {
++      unawaited(fetchSnapshot(manual: true));
++      return;
++    }
++
++    if (event is LocationRevokedEvent) {
++      if (!_rememberEventId(event.eventId)) return;
++      _updateServerTimeAnchor(event.serverTimeUtc);
++
++      final existing = findByUserId(event.userId);
++      // Kh├┤ng ─æß╗â event thu hß╗ôi cß╗ºa phi├¬n c┼⌐ x├│a marker thuß╗Öc phi├¬n chia sß║╗ mß╗¢i h╞ín.
++      if (existing != null &&
++          existing.consentVersion != null &&
++          event.consentVersion < existing.consentVersion!) {
++        return;
++      }
++
++      final prevRevoked = _revokedConsentVersions[event.userId] ?? 0;
++      if (event.consentVersion > prevRevoked) {
++        _revokedConsentVersions[event.userId] = event.consentVersion;
++      }
++      removeMarker(event.userId);
++      return;
++    }
++
++    if (event is LocationUpdatedEvent) {
++      if (!_rememberEventId(event.eventId)) return;
++      _updateServerTimeAnchor(event.serverTimeUtc);
++
++      // Chß║╖n event cß║¡p nhß║¡t c┼⌐ ─æß║┐n sau khi phi├¬n n├áy ─æ├ú bß╗ï thu hß╗ôi (tombstone).
++      final revokedVer = _revokedConsentVersions[event.userId];
++      if (revokedVer != null && event.consentVersion <= revokedVer) {
++        return;
++      }
++
++      // Kiß╗âm tra TTL theo mß╗æc server_time_utc (kh├┤ng k├⌐o d├ái TTL bß║▒ng thß╗¥i ─æiß╗âm nhß║¡n).
++      if (!event.member.isFreshAt(
++        estimatedServerNowUtc,
++        ttlSeconds: _locationTtlSeconds,
++        maxFutureSkewSeconds: maxFutureSkewSeconds,
++      )) {
++        return;
++      }
++
++      final existing = findByUserId(event.userId);
++      if (existing != null && !_isNewerLocation(event.member, existing)) {
++        return;
++      }
++
++      final updatedList = <GroupMemberLocation>[
++        for (final loc in _locations)
++          if (loc.userId != event.userId) loc,
++        event.member,
++      ];
++      _locations = _sortUnmodifiable(updatedList);
++      _lastSyncedAtUtc = event.serverTimeUtc.toUtc();
++      _errorMessage = null;
++      _errorCode = null;
++      _phase = GroupLocationsPhase.ready;
++      _notifySafe();
++    }
++  }
++
++  bool _isNewerLocation(
++    GroupMemberLocation candidate,
++    GroupMemberLocation current,
++  ) {
++    final cVer = candidate.consentVersion;
++    final curVer = current.consentVersion;
++    if (cVer != null && curVer != null) {
++      if (cVer > curVer) return true;
++      if (cVer < curVer) return false;
++    }
++    if (candidate.capturedAtUtc.isAfter(current.capturedAtUtc)) {
++      return true;
++    }
++    if (candidate.capturedAtUtc.isBefore(current.capturedAtUtc)) {
++      return false;
++    }
++    return candidate.receivedAtUtc.isAfter(current.receivedAtUtc);
++  }
++
++  /// X├│a mß╗Öt marker cß╗Ñ thß╗â khß╗Åi bß║ún ─æß╗ô (─æß╗ông thß╗¥i k├¡ch hoß║ít tß╗▒ ─æ├│ng MemberLocationSheet).
+   void removeMarker(int userId) {
+     if (_disposed) return;
+     final next = _locations.where((loc) => loc.userId != userId).toList();
+@@ -403,7 +780,7 @@ class GroupLocationsController extends ChangeNotifier {
+     _notifySafe();
+   }
+ 
+-  /// Loß║íi bß╗Å c├íc marker ─æ├ú v╞░ß╗út qu├í TTL ngay cß║ú khi ch╞░a nhß║¡n ─æ╞░ß╗úc snapshot mß╗¢i.
++  /// Loß║íi bß╗Å c├íc marker ─æ├ú v╞░ß╗út qu├í TTL ngay cß║ú khi kh├┤ng nhß║¡n th├¬m event hay snapshot.
+   bool expireLocations() {
+     if (_disposed || _locations.isEmpty) return false;
+     final refServerNow = estimatedServerNowUtc;
+@@ -426,6 +803,140 @@ class GroupLocationsController extends ChangeNotifier {
+     return true;
+   }
+ 
++  void _attachRealtimeListeners() {
++    final transport = _realtime;
++    if (transport == null) return;
++    _wsStateSub ??= transport.connectionStates.listen(_handleWsConnectionState);
++    _wsEventSub ??= transport.events.listen(_handleWsIncomingEvent);
++  }
++
++  void _detachRealtimeListeners({required bool disconnectTransport}) {
++    final stateSub = _wsStateSub;
++    final eventSub = _wsEventSub;
++    _wsStateSub = null;
++    _wsEventSub = null;
++    if (stateSub != null) unawaited(stateSub.cancel());
++    if (eventSub != null) unawaited(eventSub.cancel());
++    if (disconnectTransport && _realtime != null) {
++      unawaited(_realtime.disconnect());
++    }
++  }
++
++  void _handleWsConnectionState(WsConnectionState state) {
++    if (_disposed || !_isActive) return;
++    if (state == WsConnectionState.connecting) {
++      _wsJoinedCurrentGroup = false;
++      if (_realtimeMode != GroupRealtimeMode.synchronizing) {
++        _realtimeMode = GroupRealtimeMode.connecting;
++        _notifySafe();
++      }
++      return;
++    }
++
++    if (state == WsConnectionState.reconnecting ||
++        state == WsConnectionState.disconnected) {
++      final wasRealtime = _realtimeMode == GroupRealtimeMode.realtime;
++      _wsJoinedCurrentGroup = false;
++      _isSynchronizingSnapshot = false;
++      _syncBuffer.clear();
++      _syncBufferOverflow = false;
++
++      if (_phase == GroupLocationsPhase.sessionExpired ||
++          _phase == GroupLocationsPhase.noActiveGroup) {
++        return;
++      }
++
++      _realtimeMode = state == WsConnectionState.reconnecting
++          ? GroupRealtimeMode.reconnecting
++          : GroupRealtimeMode.pollingFallback;
++      _notifySafe();
++
++      // Tß╗▒ ─æß╗Öng chuyß╗ân sang REST polling dß╗▒ ph├▓ng khi WebSocket ngß║»t kß║┐t nß╗æi.
++      if (wasRealtime || _pollTimer == null) {
++        if (_inFlightFetch == null) {
++          unawaited(fetchSnapshot());
++        } else {
++          _scheduleNextPoll(delay: pollingInterval, generation: _generation);
++        }
++      }
++    }
++  }
++
++  void _handleWsIncomingEvent(WsIncomingEvent raw) {
++    if (_disposed || !_isActive) return;
++    final gid = _groupId;
++
++    if (raw.type == 'joined_group' && raw.payload['group_id'] == gid) {
++      _wsJoinedCurrentGroup = true;
++      _isSynchronizingSnapshot = true;
++      _syncBuffer.clear();
++      _syncBufferOverflow = false;
++      _realtimeMode = GroupRealtimeMode.synchronizing;
++      _notifySafe();
++      // ─Éß╗ông bß╗Ö snapshot REST ngay sau khi subscription ─æo├án ─æ╞░ß╗úc x├íc nhß║¡n.
++      if (_inFlightFetch == null) {
++        unawaited(fetchSnapshot(manual: true));
++      }
++      return;
++    }
++
++    if (raw.type == 'error') {
++      final code = raw.payload['code'];
++      if (code == 'SESSION_EXPIRED') {
++        clearSession(nextPhase: GroupLocationsPhase.sessionExpired);
++        onSessionExpired?.call();
++        return;
++      }
++      if (code == 'FORBIDDEN_GROUP' && raw.payload['group_id'] == gid) {
++        clearSession(nextPhase: GroupLocationsPhase.noActiveGroup);
++        return;
++      }
++      return;
++    }
++
++    final parsed = LocationRealtimeEvent.tryParse(raw.payload);
++    if (parsed == null) return;
++    if (parsed is LocationUpdatedEvent) {
++      applyLocationUpdate(parsed);
++    } else if (parsed is LocationRevokedEvent) {
++      applyLocationRevoke(parsed);
++    } else if (parsed is LocationSnapshotRequiredEvent) {
++      if (parsed.groupId == gid) {
++        unawaited(fetchSnapshot(manual: true));
++      }
++    }
++  }
++
++  bool _rememberEventId(String eventId) {
++    if (_seenEventIds.contains(eventId)) return false;
++    _seenEventIds.add(eventId);
++    while (_seenEventIds.length > maxSeenEventIds) {
++      _seenEventIds.remove(_seenEventIds.first);
++    }
++    return true;
++  }
++
++  void _updateServerTimeAnchor(DateTime serverTimeUtc) {
++    final utc = serverTimeUtc.toUtc();
++    if (_anchorServerUtc != null && utc.isBefore(_anchorServerUtc!)) {
++      return;
++    }
++    _anchorServerUtc = utc;
++    _anchorMonotonicMs = _monotonicMs();
++  }
++
++  List<GroupMemberLocation> _sortUnmodifiable(
++    Iterable<GroupMemberLocation> items,
++  ) {
++    final sorted = items.toList()
++      ..sort((a, b) {
++        final roleCmp = a.role.sortPriority.compareTo(b.role.sortPriority);
++        if (roleCmp != 0) return roleCmp;
++        return b.receivedAtUtc.compareTo(a.receivedAtUtc);
++      });
++    return List<GroupMemberLocation>.unmodifiable(sorted);
++  }
++
+   Duration? _handleApiError(LocationApiException e) {
+     _errorCode = e.code;
+     switch (e.kind) {
+@@ -434,7 +945,10 @@ class GroupLocationsController extends ChangeNotifier {
+         _lastSyncedAtUtc = null;
+         _errorMessage = e.message;
+         _isActive = false;
++        _wsJoinedCurrentGroup = false;
+         _cancelExpirationTimer();
++        _detachRealtimeListeners(disconnectTransport: true);
++        _realtimeMode = GroupRealtimeMode.sessionExpired;
+         _setPhase(GroupLocationsPhase.sessionExpired);
+         onSessionExpired?.call();
+         return null;
+@@ -443,15 +957,18 @@ class GroupLocationsController extends ChangeNotifier {
+         _lastSyncedAtUtc = null;
+         _errorMessage = e.message;
+         _isActive = false;
++        _wsJoinedCurrentGroup = false;
+         _cancelExpirationTimer();
++        _detachRealtimeListeners(disconnectTransport: true);
++        _realtimeMode = GroupRealtimeMode.noActiveGroup;
+         _setPhase(GroupLocationsPhase.noActiveGroup);
+         return null;
+       case LocationApiErrorKind.network:
+       case LocationApiErrorKind.timeout:
+-        // ╞»u ti├¬n quyß╗ün ri├¬ng t╞░: ß║⌐n marker tß╗½ xa ngay khi mß║Ñt kß║┐t nß╗æi.
+         _locations = const <GroupMemberLocation>[];
+         _errorMessage =
+             'Mß║Ñt kß║┐t nß╗æi mß║íng ΓÇô kh├┤ng thß╗â cß║¡p nhß║¡t vß╗ï tr├¡ th├ánh vi├¬n.';
++        _realtimeMode = GroupRealtimeMode.offline;
+         _setPhase(GroupLocationsPhase.offline);
+         return _nextBackoffDelay();
+       case LocationApiErrorKind.rateLimited:
+@@ -459,6 +976,9 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorMessage =
+             'Tß║úi vß╗ï tr├¡ h╞íi nhanh, tß╗▒ ─æß╗Öng thß╗¡ lß║íi sau ${waitSec}s.';
+         expireLocations();
++        if (_realtimeMode != GroupRealtimeMode.realtime) {
++          _realtimeMode = GroupRealtimeMode.error;
++        }
+         _setPhase(GroupLocationsPhase.error);
+         return Duration(seconds: waitSec);
+       case LocationApiErrorKind.validation:
+@@ -467,6 +987,9 @@ class GroupLocationsController extends ChangeNotifier {
+       case LocationApiErrorKind.server:
+         _errorMessage = e.message;
+         expireLocations();
++        if (_realtimeMode != GroupRealtimeMode.realtime) {
++          _realtimeMode = GroupRealtimeMode.error;
++        }
+         _setPhase(GroupLocationsPhase.error);
+         return _nextBackoffDelay();
+     }
+@@ -535,9 +1058,11 @@ class GroupLocationsController extends ChangeNotifier {
+   void dispose() {
+     _disposed = true;
+     _isActive = false;
++    _wsJoinedCurrentGroup = false;
+     _generation++;
+     _cancelPollTimer();
+     _cancelExpirationTimer();
++    _detachRealtimeListeners(disconnectTransport: true);
+     _inFlightFetch = null;
+     super.dispose();
+   }
+diff --git a/lib/features/map/models/location_realtime_event.dart b/lib/features/map/models/location_realtime_event.dart
+new file mode 100644
+index 0000000..24bb666
+--- /dev/null
++++ b/lib/features/map/models/location_realtime_event.dart
+@@ -0,0 +1,182 @@
++import 'group_member_location.dart';
++
++/// Sß╗▒ kiß╗çn WebSocket GPS do m├íy chß╗º ph├ít (kh├┤ng cho ph├⌐p client tß╗▒ ph├ít).
++sealed class LocationRealtimeEvent {
++  const LocationRealtimeEvent({
++    required this.groupId,
++    required this.serverTimeUtc,
++  });
++
++  final int groupId;
++  final DateTime serverTimeUtc;
++
++  /// Parse an to├án mß╗Öt payload WebSocket JSON; trß║ú vß╗ü `null` nß║┐u kh├┤ng phß║úi sß╗▒ kiß╗çn GPS
++  /// hoß║╖c dß╗» liß╗çu kh├┤ng hß╗úp lß╗ç (kh├┤ng crash ß╗⌐ng dß╗Ñng).
++  static LocationRealtimeEvent? tryParse(Map<String, dynamic> payload) {
++    final type = payload['type'];
++    if (type is! String) return null;
++
++    if (type == 'location.updated') {
++      return LocationUpdatedEvent.tryParse(payload);
++    }
++    if (type == 'location.revoked') {
++      return LocationRevokedEvent.tryParse(payload);
++    }
++    if (type == 'location.snapshot_required') {
++      return LocationSnapshotRequiredEvent.tryParse(payload);
++    }
++    return null;
++  }
++}
++
++class LocationUpdatedEvent extends LocationRealtimeEvent {
++  const LocationUpdatedEvent({
++    required this.eventId,
++    required this.eventSeq,
++    required super.groupId,
++    required this.userId,
++    required this.consentVersion,
++    required super.serverTimeUtc,
++    required this.member,
++  });
++
++  final String eventId;
++  final int? eventSeq;
++  final int userId;
++  final int consentVersion;
++  final GroupMemberLocation member;
++
++  static LocationUpdatedEvent? tryParse(Map<String, dynamic> payload) {
++    final eventId = _parseNonEmptyString(payload['event_id']);
++    final groupId = _parsePositiveInt(payload['group_id']);
++    final userId = _parsePositiveInt(payload['user_id']);
++    final consentVersion = _parsePositiveInt(payload['consent_version']);
++    final serverTime = _parseUtc(payload['server_time_utc']);
++    final rawData = payload['data'];
++
++    if (eventId == null ||
++        groupId == null ||
++        userId == null ||
++        consentVersion == null ||
++        serverTime == null ||
++        rawData is! Map) {
++      return null;
++    }
++
++    final merged = <String, dynamic>{
++      ...Map<String, dynamic>.from(rawData),
++      'group_id': groupId,
++      'user_id': userId,
++      'consent_version': consentVersion,
++    };
++    final member = GroupMemberLocation.tryParse(merged, groupId: groupId);
++    if (member == null) return null;
++
++    final rawSeq = payload['event_seq'];
++    final eventSeq = rawSeq == null ? null : _parsePositiveInt(rawSeq);
++    if (rawSeq != null && eventSeq == null) return null;
++
++    return LocationUpdatedEvent(
++      eventId: eventId,
++      eventSeq: eventSeq,
++      groupId: groupId,
++      userId: userId,
++      consentVersion: consentVersion,
++      serverTimeUtc: serverTime,
++      member: member,
++    );
++  }
++}
++
++class LocationRevokedEvent extends LocationRealtimeEvent {
++  const LocationRevokedEvent({
++    required this.eventId,
++    required this.eventSeq,
++    required super.groupId,
++    required this.userId,
++    required this.consentVersion,
++    required super.serverTimeUtc,
++  });
++
++  final String eventId;
++  final int? eventSeq;
++  final int userId;
++  final int consentVersion;
++
++  static LocationRevokedEvent? tryParse(Map<String, dynamic> payload) {
++    final eventId = _parseNonEmptyString(payload['event_id']);
++    final groupId = _parsePositiveInt(payload['group_id']);
++    final userId = _parsePositiveInt(payload['user_id']);
++    final consentVersion = _parseNonNegativeInt(payload['consent_version']);
++    final serverTime = _parseUtc(payload['server_time_utc']);
++
++    if (eventId == null ||
++        groupId == null ||
++        userId == null ||
++        consentVersion == null ||
++        serverTime == null) {
++      return null;
++    }
++
++    final rawSeq = payload['event_seq'];
++    final eventSeq = rawSeq == null ? null : _parsePositiveInt(rawSeq);
++    if (rawSeq != null && eventSeq == null) return null;
++
++    return LocationRevokedEvent(
++      eventId: eventId,
++      eventSeq: eventSeq,
++      groupId: groupId,
++      userId: userId,
++      consentVersion: consentVersion,
++      serverTimeUtc: serverTime,
++    );
++  }
++}
++
++class LocationSnapshotRequiredEvent extends LocationRealtimeEvent {
++  const LocationSnapshotRequiredEvent({
++    required super.groupId,
++    required super.serverTimeUtc,
++  });
++
++  static LocationSnapshotRequiredEvent? tryParse(Map<String, dynamic> payload) {
++    final groupId = _parsePositiveInt(payload['group_id']);
++    final serverTime = _parseUtc(payload['server_time_utc']);
++    if (groupId == null || serverTime == null) return null;
++    return LocationSnapshotRequiredEvent(
++      groupId: groupId,
++      serverTimeUtc: serverTime,
++    );
++  }
++}
++
++String? _parseNonEmptyString(Object? raw) {
++  if (raw is! String) return null;
++  final trimmed = raw.trim();
++  return trimmed.isEmpty ? null : trimmed;
++}
++
++int? _parsePositiveInt(Object? raw) {
++  final v = _parseNonNegativeInt(raw);
++  return (v != null && v >= 1) ? v : null;
++}
++
++int? _parseNonNegativeInt(Object? raw) {
++  if (raw is int) return raw >= 0 ? raw : null;
++  if (raw is num) {
++    if (raw.isNaN || raw.isInfinite) return null;
++    final i = raw.toInt();
++    return (i == raw && i >= 0) ? i : null;
++  }
++  if (raw is String) {
++    final i = int.tryParse(raw.trim());
++    return (i != null && i >= 0) ? i : null;
++  }
++  return null;
++}
++
++DateTime? _parseUtc(Object? raw) {
++  if (raw is! String) return null;
++  final dt = DateTime.tryParse(raw.trim());
++  return dt?.toUtc();
++}
+diff --git a/lib/features/map/screens/personal_map_screen.dart b/lib/features/map/screens/personal_map_screen.dart
+index da8db9a..7819c83 100644
+--- a/lib/features/map/screens/personal_map_screen.dart
++++ b/lib/features/map/screens/personal_map_screen.dart
+@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
+ import 'package:material_ui/material_ui.dart';
+ 
+ import '../../thien/contracts/thien_integrations.dart';
++import '../../thien/services/chat_websocket_client.dart';
+ import '../../thien/services/thien_api_config.dart';
+ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
+ import '../controllers/group_locations_controller.dart';
+@@ -70,6 +71,7 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+   LocationSharingController? _sharingController;
+   GroupLocationsController? _groupLocationsController;
+   HttpLocationApiService? _ownedApiService;
++  ChatWebSocketClient? _ownedRealtimeTransport;
+   SqlitePendingRevokeStore? _ownedRevokeStore;
+   bool _ownsSharingController = false;
+   bool _ownsGroupLocationsController = false;
+@@ -113,9 +115,15 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+       _groupLocationsController = widget.groupLocationsController;
+     } else if (widget.apiConfig != null && widget.authProvider != null) {
+       final api = ensureOwnedApi()!;
++      if (widget.apiConfig!.wsUrl.trim().isNotEmpty) {
++        _ownedRealtimeTransport = ChatWebSocketClient(
++          wsUrl: widget.apiConfig!.wsUrl,
++        );
++      }
+       _groupLocationsController = GroupLocationsController(
+         authProvider: widget.authProvider!,
+         apiService: api,
++        realtimeTransport: _ownedRealtimeTransport,
+         initialGroupId: widget.groupId,
+         onSessionExpired: widget.onSessionExpired,
+       );
+@@ -182,6 +190,9 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+     if (_ownsGroupLocationsController) {
+       _groupLocationsController?.dispose();
+     }
++    if (_ownedRealtimeTransport != null) {
++      unawaited(_ownedRealtimeTransport!.dispose());
++    }
+     if (_ownsSharingController) {
+       _sharingController?.dispose();
+     }
+diff --git a/lib/features/map/widgets/group_map_widgets.dart b/lib/features/map/widgets/group_map_widgets.dart
+index 73e932e..9f49bf8 100644
+--- a/lib/features/map/widgets/group_map_widgets.dart
++++ b/lib/features/map/widgets/group_map_widgets.dart
+@@ -149,6 +149,19 @@ class GroupMapStatusBar extends StatelessWidget {
+       GroupLocationsPhase.idle => colorScheme.outline,
+     };
+ 
++    final Color modeColor = switch (controller.realtimeMode) {
++      GroupRealtimeMode.realtime => const Color(0xFF16A34A),
++      GroupRealtimeMode.connecting ||
++      GroupRealtimeMode.synchronizing => colorScheme.primary,
++      GroupRealtimeMode.reconnecting ||
++      GroupRealtimeMode.pollingFallback => const Color(0xFFD97706),
++      GroupRealtimeMode.offline ||
++      GroupRealtimeMode.sessionExpired ||
++      GroupRealtimeMode.noActiveGroup ||
++      GroupRealtimeMode.error => colorScheme.error,
++      GroupRealtimeMode.idle => colorScheme.outline,
++    };
++
+     return Container(
+       width: double.infinity,
+       decoration: BoxDecoration(
+@@ -172,6 +185,10 @@ class GroupMapStatusBar extends StatelessWidget {
+                   runSpacing: 6,
+                   crossAxisAlignment: WrapCrossAlignment.center,
+                   children: [
++                    StatusPill(
++                      controller.connectionStatusLabel,
++                      color: modeColor,
++                    ),
+                     StatusPill('$count ng╞░ß╗¥i ─æang chia sß║╗', color: pillColor),
+                     Text(
+                       controller.statusLabel,
+diff --git a/lib/features/thien/screens/departure_reminders_screen.dart b/lib/features/thien/screens/departure_reminders_screen.dart
+index fd0af8d..cb831bd 100644
+--- a/lib/features/thien/screens/departure_reminders_screen.dart
++++ b/lib/features/thien/screens/departure_reminders_screen.dart
+@@ -15,6 +15,7 @@ class DepartureRemindersScreen extends StatefulWidget {
+     this.onSendTestNotification,
+     this.onScheduleShortTestReminder,
+     this.onSendTestAnnouncementNotification,
++    this.onTestChat,
+   });
+ 
+   final DepartureReminderController controller;
+@@ -23,6 +24,7 @@ class DepartureRemindersScreen extends StatefulWidget {
+   final VoidCallback? onSendTestNotification;
+   final VoidCallback? onScheduleShortTestReminder;
+   final VoidCallback? onSendTestAnnouncementNotification;
++  final VoidCallback? onTestChat;
+ 
+   @override
+   State<DepartureRemindersScreen> createState() =>
+@@ -70,9 +72,16 @@ class _DepartureRemindersScreenState extends State<DepartureRemindersScreen> {
+                       widget.onScheduleShortTestReminder?.call();
+                     } else if (value == 'immediate_announcement') {
+                       widget.onSendTestAnnouncementNotification?.call();
++                    } else if (value == 'chat') {
++                      widget.onTestChat?.call();
+                     }
+                   },
+                   itemBuilder: (context) => [
++                    if (widget.onTestChat != null)
++                      const PopupMenuItem(
++                        value: 'chat',
++                        child: Text('Thß╗¡ th├┤ng b├ío chat'),
++                      ),
+                     if (widget.onSendTestNotification != null)
+                       const PopupMenuItem(
+                         value: 'immediate_reminder',
+diff --git a/lib/features/viet/services/offline_itinerary_access.dart b/lib/features/viet/services/offline_itinerary_access.dart
+index 6070a34..4eda85d 100644
+--- a/lib/features/viet/services/offline_itinerary_access.dart
++++ b/lib/features/viet/services/offline_itinerary_access.dart
+@@ -12,6 +12,14 @@ class OfflineItineraryAccess {
+   final MethodChannel channel;
+   static const maxAge = Duration(hours: 8);
+ 
++  Future<List<int>> clock() async =>
++      (await channel.invokeListMethod<int>('clock'))!;
++
++  static DateTime deadline(DateTime server, DateTime tokenExpiry) {
++    final cap = server.add(maxAge);
++    return tokenExpiry.isBefore(cap) ? tokenExpiry : cap;
++  }
++
+   static String fingerprint(String token) =>
+       sha256.convert(utf8.encode('CMP177-itinerary-v1:$token')).toString();
+ 
+@@ -19,10 +27,17 @@ class OfflineItineraryAccess {
+     final raw = await channel.invokeMethod<String>('read');
+     if (raw == null) return null;
+     final json = jsonDecode(raw) as Map<String, dynamic>;
++    if (json['boot'] == null) {
++      await clear();
++      return null;
++    }
+     return OfflineItineraryGrant(
+       server: json['server'] as String,
+       userId: json['user_id'] as int,
+       fingerprint: json['fingerprint'] as String,
++      issued: DateTime.parse(json['issued'] as String),
++      elapsed: json['elapsed'] as int,
++      boot: json['boot'] as int,
+       expiresAtUtc: DateTime.parse(json['expires_at_utc'] as String),
+     );
+   }
+@@ -33,6 +48,9 @@ class OfflineItineraryAccess {
+       'server': grant.server,
+       'user_id': grant.userId,
+       'fingerprint': grant.fingerprint,
++      'issued': grant.issued.toIso8601String(),
++      'elapsed': grant.elapsed,
++      'boot': grant.boot,
+       'expires_at_utc': grant.expiresAtUtc.toIso8601String(),
+     }),
+   );
+@@ -46,12 +64,26 @@ class OfflineItineraryGrant {
+     required this.userId,
+     required this.fingerprint,
+     required this.expiresAtUtc,
++    required this.issued,
++    required this.elapsed,
++    required this.boot,
+   });
+ 
+   final String server;
+   final int userId;
+   final String fingerprint;
+   final DateTime expiresAtUtc;
++  final DateTime issued;
++  final int elapsed;
++  final int boot;
++
++  bool accepts(DateTime wall, List<int> clock) {
++    if (clock.last != boot || clock.first < elapsed) return false;
++    final expected = issued.add(Duration(milliseconds: clock.first - elapsed));
++    return wall.difference(expected).abs() <= const Duration(seconds: 60) &&
++        validAt(expected) &&
++        validAt(wall);
++  }
+ 
+   bool matches(String server, String token) =>
+       this.server == server &&
+diff --git a/lib/main_thien_integration.dart b/lib/main_thien_integration.dart
+index 249b388..2f38abb 100644
+--- a/lib/main_thien_integration.dart
++++ b/lib/main_thien_integration.dart
+@@ -73,6 +73,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+   Map<int, String> _offlineGroups = const {};
+   int? _offlineGroup;
+   Timer? _accessTimer;
++  Timer? _clockCheck;
+   bool _dark = false;
+   bool _endingSession = false;
+   NotificationRoutePayload? _pendingRoute;
+@@ -185,12 +186,14 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+         final expires = DateTime.tryParse(
+           userMap['expires_at_utc'] as String? ?? '',
+         );
+-        final localExpiry = DateTime.now().toUtc().add(
+-          OfflineItineraryAccess.maxAge,
++        final serverTime = DateTime.tryParse(
++          data['server_time_utc'] as String? ?? '',
++        );
++        final issued = serverTime ?? DateTime.now().toUtc();
++        final validUntil = OfflineItineraryAccess.deadline(
++          issued,
++          expires ?? issued.add(OfflineItineraryAccess.maxAge),
+         );
+-        final validUntil = expires != null && expires.isBefore(localExpiry)
+-            ? expires
+-            : localExpiry;
+         var canDownload = false;
+         try {
+           final previousGrant = await _offlineAccess.read();
+@@ -205,9 +208,17 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+             await _clearUserReminders(previousGrant.userId);
+           }
+           // Only high-entropy fixture tokens may unlock offline downloads.
+-          if (expires != null && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(token)) {
++          if (serverTime != null &&
++              expires != null &&
++              DateTime.now().toUtc().difference(issued).abs() <=
++                  const Duration(seconds: 60) &&
++              RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(token)) {
++            final clock = await _offlineAccess.clock();
+             await _offlineAccess.write(
+               OfflineItineraryGrant(
++                issued: issued,
++                elapsed: clock.first,
++                boot: clock.last,
+                 server: server,
+                 userId: verifiedSession.userId,
+                 fingerprint: OfflineItineraryAccess.fingerprint(token),
+@@ -232,7 +243,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+           },
+         );
+         await viet.retainGroups(groups.map((group) => group.groupId).toSet());
+-        _limitAccess(validUntil);
++        if (canDownload) _limitAccess(validUntil);
+       }
+ 
+       final rawItineraries = (data['itinerary_items'] as List<dynamic>? ?? []);
+@@ -349,9 +360,14 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+   Future<bool> _openOffline(String token, String server) async {
+     try {
+       final grant = await _offlineAccess.read();
+-      if (grant == null ||
+-          !grant.matches(_serverKey(server), token) ||
+-          !grant.validAt(DateTime.now().toUtc())) {
++      if (grant == null || !grant.matches(_serverKey(server), token)) {
++        return false;
++      }
++      if (!grant.accepts(
++        DateTime.now().toUtc(),
++        await _offlineAccess.clock(),
++      )) {
++        await _offlineAccess.clear();
+         return false;
+       }
+       final repo = ItineraryRepository(
+@@ -375,17 +391,36 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+ 
+   void _limitAccess(DateTime expiresAtUtc) {
+     _accessTimer?.cancel();
+-    _accessTimer = Timer(expiresAtUtc.difference(DateTime.now().toUtc()), () {
+-      if (!mounted) return;
+-      if (_scope != null) {
+-        unawaited(_logoutOrSwitchAccount());
+-      } else {
+-        _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+-        setState(() => _offlineRepository = null);
++    _clockCheck?.cancel();
++    _accessTimer = Timer(
++      expiresAtUtc.difference(DateTime.now().toUtc()),
++      _expireAccess,
++    );
++    _clockCheck = Timer.periodic(const Duration(seconds: 2), (timer) async {
++      try {
++        final grant = await _offlineAccess.read();
++        final clock = await _offlineAccess.clock();
++        if (grant != null && grant.accepts(DateTime.now().toUtc(), clock)) {
++          return;
++        }
++      } catch (_) {
++        // A failed device clock or Keystore check requires online authentication.
+       }
++      if (timer.isActive) _expireAccess();
+     });
+   }
+ 
++  void _expireAccess() {
++    if (!mounted || _endingSession) return;
++    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
++    setState(() => _bootstrapping = true);
++    unawaited(
++      _logoutOrSwitchAccount(keepPending: true).whenComplete(() {
++        if (mounted) setState(() => _bootstrapping = false);
++      }),
++    );
++  }
++
+   Future<void> _logoutOrSwitchAccount({bool keepPending = false}) async {
+     if (_endingSession) return;
+     _endingSession = true;
+@@ -397,7 +432,9 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+   }
+ 
+   Future<void> _clearSession({required bool keepPending}) async {
++    _clockCheck?.cancel();
+     _accessTimer?.cancel();
++    if (widget.unified) await _offlineAccess.clear();
+     if (widget.unified) {
+       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+     }
+@@ -411,12 +448,12 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+         _testReminderId,
+         _testScheduledReminderId,
+         _testAnnouncementId,
++        99004,
+       ]) {
+         await _notificationGateway.cancelReminder(id);
+       }
+     }
+     if (itineraryAccount != null) {
+-      await _offlineAccess.clear();
+       await _itineraryDb.remove(itineraryAccount);
+     }
+     await _disposeCurrentScope();
+@@ -527,6 +564,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+ 
+   @override
+   void dispose() {
++    _clockCheck?.cancel();
+     _accessTimer?.cancel();
+     _disposeCurrentScope();
+     _authProvider.dispose();
+@@ -559,6 +597,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
+                     icon: const Icon(Icons.cloud_sync_outlined),
+                     onPressed: () {
+                       _accessTimer?.cancel();
++                      _clockCheck?.cancel();
+                       setState(() => _offlineRepository = null);
+                     },
+                   ),
+diff --git a/test/map/group_realtime_test.dart b/test/map/group_realtime_test.dart
+new file mode 100644
+index 0000000..41b6433
+--- /dev/null
++++ b/test/map/group_realtime_test.dart
+@@ -0,0 +1,652 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:typed_data';
++
++import 'package:android_project1/features/map/controllers/group_locations_controller.dart';
++import 'package:android_project1/features/map/models/group_member_location.dart';
++import 'package:android_project1/features/map/models/location_realtime_event.dart';
++import 'package:android_project1/features/map/models/location_sharing_models.dart';
++import 'package:android_project1/features/map/models/personal_location.dart';
++import 'package:android_project1/features/map/screens/personal_map_screen.dart';
++import 'package:android_project1/features/map/services/location_api_service.dart';
++import 'package:android_project1/features/map/services/personal_gps_service.dart';
++import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
++import 'package:android_project1/features/thien/models/auth_session.dart';
++import 'package:android_project1/features/thien/services/chat_websocket_client.dart';
++import 'package:android_project1/ui_preview/theme/preview_theme.dart';
++import 'package:flutter_map/flutter_map.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:material_ui/material_ui.dart';
++
++final Uint8List _transparentPng = base64Decode(
++  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
++);
++
++class _MemoryTileProvider extends TileProvider {
++  @override
++  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
++    return MemoryImage(_transparentPng);
++  }
++}
++
++class _FakeGps implements PersonalGpsService {
++  _FakeGps(this.location);
++  final PersonalLocation location;
++
++  @override
++  Future<bool> isLocationServiceEnabled() async => true;
++
++  @override
++  Future<LocationResult> getCurrentLocation({
++    Duration timeout = const Duration(seconds: 15),
++  }) async => LocationResult.success(location);
++
++  @override
++  Stream<PersonalLocation> watchPosition({int distanceFilterMeters = 5}) =>
++      const Stream.empty();
++
++  @override
++  Future<bool> openLocationSettings() async => true;
++
++  @override
++  Future<bool> openAppSettings() async => true;
++}
++
++class _FakeRealtimeTransport implements ChatRealtimeTransport {
++  final _states = StreamController<WsConnectionState>.broadcast();
++  final _events = StreamController<WsIncomingEvent>.broadcast();
++  WsConnectionState _state = WsConnectionState.disconnected;
++
++  int connectCalls = 0;
++  int disconnectCalls = 0;
++  final List<int?> connectedGroupIds = <int?>[];
++
++  @override
++  Stream<WsConnectionState> get connectionStates => _states.stream;
++
++  @override
++  Stream<WsIncomingEvent> get events => _events.stream;
++
++  @override
++  WsConnectionState get currentState => _state;
++
++  @override
++  Future<void> connect({required String accessToken, int? groupId}) async {
++    connectCalls++;
++    connectedGroupIds.add(groupId);
++    _emitState(WsConnectionState.connecting);
++  }
++
++  @override
++  Future<void> joinGroup(int groupId) async {
++    connectedGroupIds.add(groupId);
++  }
++
++  @override
++  Future<void> sendChatMessage({
++    required int groupId,
++    required String clientMsgId,
++    required String content,
++  }) async {}
++
++  @override
++  Future<void> disconnect() async {
++    disconnectCalls++;
++    _emitState(WsConnectionState.disconnected);
++  }
++
++  void _emitState(WsConnectionState next) {
++    _state = next;
++    if (!_states.isClosed) _states.add(next);
++  }
++
++  void simulateConnectedAndJoined(int groupId) {
++    _emitState(WsConnectionState.connected);
++    if (!_events.isClosed) {
++      _events.add(
++        WsIncomingEvent(
++          type: 'joined_group',
++          payload: {'type': 'joined_group', 'group_id': groupId},
++        ),
++      );
++    }
++  }
++
++  void simulateEvent(Map<String, dynamic> payload) {
++    if (!_events.isClosed) {
++      _events.add(
++        WsIncomingEvent(
++          type: (payload['type'] as String?) ?? '',
++          payload: payload,
++        ),
++      );
++    }
++  }
++
++  void simulateReconnecting() => _emitState(WsConnectionState.reconnecting);
++
++  Future<void> close() async {
++    await _states.close();
++    await _events.close();
++  }
++}
++
++class _FakeApi implements LocationApiService {
++  Future<GroupLocationsSnapshot> Function(int groupId)? onGetGroupLocations;
++  int fetchCalls = 0;
++
++  @override
++  Future<GroupLocationsSnapshot> getGroupLocations({
++    required int groupId,
++  }) async {
++    fetchCalls++;
++    if (onGetGroupLocations != null) return onGetGroupLocations!(groupId);
++    return GroupLocationsSnapshot(
++      groupId: groupId,
++      serverTimeUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++      locationTtlSeconds: 180,
++      locations: const [],
++    );
++  }
++
++  @override
++  Future<LocationSharingState> getSharingState({required int groupId}) async =>
++      LocationSharingState(
++        groupId: groupId,
++        isEnabled: false,
++        consentVersion: 0,
++        consentUpdatedAtUtc: null,
++      );
++
++  @override
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    String? overrideAccessToken,
++    Duration? timeout,
++  }) async => LocationSharingState(
++    groupId: groupId,
++    isEnabled: isEnabled,
++    consentVersion: isEnabled ? 1 : 0,
++    consentUpdatedAtUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++  );
++
++  @override
++  Future<LocationUpdateResult> updateMyLocation(
++    LocationUpdateRequest request,
++  ) async => throw UnimplementedError();
++}
++
++void main() {
++  const sessionA = AuthSession(
++    userId: 10,
++    fullName: 'Th├ánh vi├¬n A',
++    role: 'user',
++    accessToken: 'tok_a',
++  );
++  const sessionB = AuthSession(
++    userId: 20,
++    fullName: 'Th├ánh vi├¬n B',
++    role: 'user',
++    accessToken: 'tok_b',
++  );
++  final baseNow = DateTime.utc(2026, 12, 16, 6, 0, 0);
++
++  Map<String, dynamic> updatedPayload({
++    required String eventId,
++    int groupId = 10,
++    int userId = 1,
++    int consentVersion = 3,
++    String name = 'Nguyß╗àn Tr╞░ß╗ƒng ─Éo├án',
++    String role = 'leader',
++    double lat = 10.8025,
++    double lng = 106.7155,
++    double accuracyM = 6.0,
++    DateTime? capturedAt,
++    DateTime? receivedAt,
++    DateTime? serverTime,
++  }) => {
++    'type': 'location.updated',
++    'event_id': eventId,
++    'event_seq': 1,
++    'group_id': groupId,
++    'user_id': userId,
++    'consent_version': consentVersion,
++    'server_time_utc': (serverTime ?? baseNow).toIso8601String(),
++    'data': {
++      'display_name': name,
++      'role': role,
++      'latitude': lat,
++      'longitude': lng,
++      'accuracy_m': accuracyM,
++      'captured_at_utc':
++          (capturedAt ?? baseNow.subtract(const Duration(seconds: 2)))
++              .toIso8601String(),
++      'received_at_utc':
++          (receivedAt ?? baseNow.subtract(const Duration(seconds: 1)))
++              .toIso8601String(),
++    },
++  };
++
++  Map<String, dynamic> revokedPayload({
++    required String eventId,
++    int groupId = 10,
++    int userId = 1,
++    int consentVersion = 3,
++    DateTime? serverTime,
++  }) => {
++    'type': 'location.revoked',
++    'event_id': eventId,
++    'event_seq': 2,
++    'group_id': groupId,
++    'user_id': userId,
++    'consent_version': consentVersion,
++    'server_time_utc': (serverTime ?? baseNow).toIso8601String(),
++  };
++
++  group('Nh├│m C ΓÇö Flutter WebSocket event parsing & anti-stale (26ΓÇô39)', () {
++    test('[C26ΓÇôC29] Parse location.updated, location.revoked, bß╗Å qua JSON/tß╗ìa ─æß╗Ö sai m├á kh├┤ng crash', () {
++      final u = LocationRealtimeEvent.tryParse(updatedPayload(eventId: 'e1'));
++      expect(u, isA<LocationUpdatedEvent>());
++      final upd = u! as LocationUpdatedEvent;
++      expect(upd.consentVersion, 3);
++      expect(upd.member.role, GroupMemberRole.leader);
++
++      final r = LocationRealtimeEvent.tryParse(revokedPayload(eventId: 'e2'));
++      expect(r, isA<LocationRevokedEvent>());
++
++      expect(
++        LocationRealtimeEvent.tryParse({
++          'type': 'location.updated',
++          'group_id': 'bad',
++        }),
++        isNull,
++      );
++      expect(
++        LocationRealtimeEvent.tryParse(
++          updatedPayload(eventId: 'bad_coord', lat: 120.0),
++        ),
++        isNull,
++      );
++    });
++
++    test('[C30ΓÇôC38] Chß╗æng tr├╣ng, chß║╖n event c┼⌐, tombstone sau revoke, bß╗Å qua revoke c┼⌐, ─æo├án c┼⌐ & t├ái khoß║ún c┼⌐', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeRealtimeTransport();
++      addTearDown(ws.close);
++      final api = _FakeApi();
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      ws.simulateConnectedAndJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++
++      // C30: Event hß╗úp lß╗ç v3 -> hiß╗ân thß╗ï marker; gß╗¡i tr├╣ng event_id kh├┤ng tß║ío tr├╣ng.
++      ws.simulateEvent(
++        updatedPayload(eventId: 'e-v3-1', consentVersion: 3, lat: 10.8010),
++      );
++      ws.simulateEvent(
++        updatedPayload(eventId: 'e-v3-1', consentVersion: 3, lat: 10.8099),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations.length, 1);
++      expect(controller.locations.first.latitude, closeTo(10.8010, 0.0001));
++
++      // C31 & C32: Event c┼⌐ h╞ín (captured_at c┼⌐ h╞ín hoß║╖c version 2 c┼⌐ h╞ín) kh├┤ng ghi ─æ├¿ v3.
++      ws.simulateEvent(
++        updatedPayload(
++          eventId: 'e-old-time',
++          consentVersion: 3,
++          lat: 10.8099,
++          capturedAt: baseNow.subtract(const Duration(seconds: 20)),
++        ),
++      );
++      ws.simulateEvent(
++        updatedPayload(eventId: 'e-v2-old', consentVersion: 2, lat: 10.8088),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations.first.latitude, closeTo(10.8010, 0.0001));
++
++      // C33: Thu hß╗ôi v3 -> marker biß║┐n mß║Ñt; event update v3 ─æß║┐n muß╗Ön KH├öNG l├ám marker xuß║Ñt hiß╗çn lß║íi!
++      ws.simulateEvent(revokedPayload(eventId: 'e-rev-v3', consentVersion: 3));
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations, isEmpty);
++
++      ws.simulateEvent(
++        updatedPayload(
++          eventId: 'e-late-v3',
++          consentVersion: 3,
++          lat: 10.8055,
++          capturedAt: baseNow.add(const Duration(seconds: 2)),
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations, isEmpty);
++
++      // Bß║¡t lß║íi phi├¬n v4 -> marker v4 hiß╗ân thß╗ï; event revoke c┼⌐ (v3) KH├öNG x├│a marker v4 (C34)!
++      ws.simulateEvent(
++        updatedPayload(
++          eventId: 'e-v4-new',
++          consentVersion: 4,
++          lat: 10.8066,
++          capturedAt: baseNow.add(const Duration(seconds: 3)),
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations.length, 1);
++      expect(controller.locations.first.consentVersion, 4);
++
++      ws.simulateEvent(
++        revokedPayload(eventId: 'e-stale-rev-v3', consentVersion: 3),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations.length, 1);
++
++      // C35: Event tß╗½ ─æo├án kh├íc (group_id=99) bß╗ï bß╗Å qua.
++      ws.simulateEvent(
++        updatedPayload(eventId: 'e-other-group', groupId: 99, userId: 77),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.findByUserId(77), isNull);
++
++      // C36: ─Éß╗òi t├ái khoß║ún -> event c┼⌐ bß╗ï bß╗Å qua.
++      auth.updateMockSession(sessionB);
++      ws.simulateEvent(updatedPayload(eventId: 'e-old-acct', userId: 88));
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.findByUserId(88), isNull);
++    });
++  });
++
++  group('Nh├│m D ΓÇö Snapshot sync, buffer, fallback & reconnect (40ΓÇô53)', () {
++    test('[D40ΓÇôD43, D52ΓÇôD53] Event ─æß║┐n trong l├║c tß║úi snapshot ─æ╞░ß╗úc buffer & ├íp dß╗Ñng ─æ├║ng, snapshot c┼⌐ kh├┤ng phß╗Ñc hß╗ôi marker ─æ├ú thu hß╗ôi', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeRealtimeTransport();
++      addTearDown(ws.close);
++
++      final syncCompleter = Completer<GroupLocationsSnapshot>();
++      var call = 0;
++      final api = _FakeApi()
++        ..onGetGroupLocations = (gid) {
++          call++;
++          if (call == 2) return syncCompleter.future;
++          return Future.value(
++            GroupLocationsSnapshot(
++              groupId: gid,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: const [],
++            ),
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++
++      // WebSocket join -> bß║»t ─æß║ºu synchronizing & gß╗ìi snapshot #2 ─æang chß╗¥.
++      ws.simulateConnectedAndJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.realtimeMode, GroupRealtimeMode.synchronizing);
++
++      // Trong l├║c snapshot #2 ─æang tß║úi: nhß║¡n event thu hß╗ôi user 1 (v3) v├á event cß║¡p nhß║¡t mß╗¢i user 2 (v2).
++      ws.simulateEvent(
++        revokedPayload(eventId: 'buf-rev-1', userId: 1, consentVersion: 3),
++      );
++      ws.simulateEvent(
++        updatedPayload(
++          eventId: 'buf-upd-2',
++          userId: 2,
++          name: 'HDV Mß╗¢i',
++          role: 'guide',
++          consentVersion: 2,
++          lat: 10.8077,
++          capturedAt: baseNow.add(const Duration(seconds: 5)),
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.syncBufferLength, 2);
++
++      // Snapshot #2 c┼⌐ trß║ú vß╗ü vß║½n c├│ user 1 (v3) v├á user 2 (v1 c┼⌐).
++      syncCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [
++            GroupMemberLocation(
++              groupId: 10,
++              userId: 1,
++              displayName: 'Tr╞░ß╗ƒng ─æo├án c┼⌐',
++              role: GroupMemberRole.leader,
++              latitude: 10.801,
++              longitude: 106.714,
++              accuracyM: 5,
++              capturedAtUtc: baseNow.subtract(const Duration(seconds: 5)),
++              receivedAtUtc: baseNow.subtract(const Duration(seconds: 4)),
++              consentVersion: 3,
++            ),
++            GroupMemberLocation(
++              groupId: 10,
++              userId: 2,
++              displayName: 'HDV C┼⌐',
++              role: GroupMemberRole.guide,
++              latitude: 10.800,
++              longitude: 106.710,
++              accuracyM: 5,
++              capturedAtUtc: baseNow.subtract(const Duration(seconds: 10)),
++              receivedAtUtc: baseNow.subtract(const Duration(seconds: 9)),
++              consentVersion: 1,
++            ),
++          ],
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++      // User 1 ─æ├ú bß╗ï thu hß╗ôi trong buffer -> KH├öNG c├▓n tr├¬n bß║ún ─æß╗ô!
++      expect(controller.findByUserId(1), isNull);
++      // User 2 ─æ╞░ß╗úc cß║¡p nhß║¡t l├¬n v2 tß╗½ buffer -> kh├┤ng bß╗ï snapshot v1 ghi ─æ├¿!
++      expect(controller.findByUserId(2)?.consentVersion, 2);
++      expect(controller.findByUserId(2)?.latitude, closeTo(10.8077, 0.0001));
++    });
++
++    test('[D44ΓÇôD51] WS ngß║»t chuyß╗ân REST polling dß╗▒ ph├▓ng, reconnect ─æß╗ông bß╗Ö lß║íi, SESSION_EXPIRED dß╗½ng reconnect ngay', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeRealtimeTransport();
++      addTearDown(ws.close);
++      var expiredCount = 0;
++      final api = _FakeApi();
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        pollingInterval: const Duration(seconds: 10),
++        reconciliationInterval: const Duration(seconds: 60),
++        clockUtc: () => baseNow,
++        onSessionExpired: () => expiredCount++,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      ws.simulateConnectedAndJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++      expect(controller.lastScheduledDelay, const Duration(seconds: 60));
++
++      // D44: WS mß║Ñt kß║┐t nß╗æi -> chuyß╗ân sang reconnecting + REST polling 10s.
++      ws.simulateReconnecting();
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      expect(controller.realtimeMode, GroupRealtimeMode.reconnecting);
++      expect(controller.lastScheduledDelay, const Duration(seconds: 10));
++
++      // D46ΓÇôD48: WS reconnect -> joined_group -> ─æß╗ông bß╗Ö snapshot -> trß╗ƒ lß║íi realtime (60s).
++      ws.simulateConnectedAndJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++      expect(controller.lastScheduledDelay, const Duration(seconds: 60));
++
++      // D51: SESSION_EXPIRED -> x├│a marker, disconnect WS, kh├┤ng reconnect v├┤ hß║ín.
++      ws.simulateEvent({'type': 'error', 'code': 'SESSION_EXPIRED'});
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.realtimeMode, GroupRealtimeMode.sessionExpired);
++      expect(controller.hasActivePollingTimer, isFalse);
++      expect(controller.hasRealtimeSubscriptions, isFalse);
++      expect(ws.disconnectCalls, greaterThanOrEqualTo(1));
++      expect(expiredCount, 1);
++    });
++  });
++
++  group(
++    'Nh├│m E ΓÇö ─Éß╗ông hß╗ô ─æ╞ín ─æiß╗çu & giao diß╗çn trß║íng th├íi realtime (54ΓÇô65)',
++    () {
++      test('[E65] Chß╗ënh l├╣i ─æß╗ông hß╗ô hß╗ç thß╗æng thiß║┐t bß╗ï KH├öNG thß╗â k├⌐o d├ái TTL nhß╗¥ ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu', () async {
++        var wallClock = baseNow;
++        var monoMs = 1000;
++        final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++        final api = _FakeApi()
++          ..onGetGroupLocations = (gid) async => GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow,
++            locationTtlSeconds: 180,
++            locations: [
++              GroupMemberLocation(
++                groupId: gid,
++                userId: 1,
++                displayName: 'Tr╞░ß╗ƒng ─æo├án',
++                role: GroupMemberRole.leader,
++                latitude: 10.8017,
++                longitude: 106.7145,
++                accuracyM: 6.0,
++                capturedAtUtc: baseNow.subtract(const Duration(seconds: 10)),
++                receivedAtUtc: baseNow.subtract(const Duration(seconds: 5)),
++                consentVersion: 1,
++              ),
++            ],
++          );
++
++        final controller = GroupLocationsController(
++          authProvider: auth,
++          apiService: api,
++          initialGroupId: 10,
++          clockUtc: () => wallClock,
++          monotonicMs: () => monoMs,
++        );
++        addTearDown(controller.dispose);
++
++        await controller.startPolling();
++        expect(controller.locations.length, 1);
++
++        // Ng╞░ß╗¥i d├╣ng chß╗ënh l├╣i ─æß╗ông hß╗ô hß╗ç thß╗æng 1 giß╗¥, nh╞░ng ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu ─æ├ú tr├┤i qua 190 gi├óy (> 180s).
++        wallClock = baseNow.subtract(const Duration(hours: 1));
++        monoMs += 190 * 1000;
++
++        final expired = controller.expireLocations();
++        expect(expired, isTrue);
++        expect(controller.locations, isEmpty);
++      });
++
++      testWidgets(
++        '[E62ΓÇôE63, C39] Hiß╗ân thß╗ï ─æ├║ng "Trß╗▒c tiß║┐p" khi WS realtime, chuyß╗ân fallback khi rß╗¢t & ─æ├│ng popup khi nhß║¡n location.revoked',
++        (tester) async {
++          final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++          final ws = _FakeRealtimeTransport();
++          addTearDown(ws.close);
++          final api = _FakeApi()
++            ..onGetGroupLocations = (gid) async => GroupLocationsSnapshot(
++              groupId: gid,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: [
++                GroupMemberLocation(
++                  groupId: gid,
++                  userId: 1,
++                  displayName: 'Tr╞░ß╗ƒng ─æo├án Realtime',
++                  role: GroupMemberRole.leader,
++                  latitude: 10.8025,
++                  longitude: 106.7155,
++                  accuracyM: 5.0,
++                  capturedAtUtc: baseNow.subtract(const Duration(seconds: 2)),
++                  receivedAtUtc: baseNow.subtract(const Duration(seconds: 1)),
++                  consentVersion: 3,
++                ),
++              ],
++            );
++
++          final groupCtrl = GroupLocationsController(
++            authProvider: auth,
++            apiService: api,
++            realtimeTransport: ws,
++            initialGroupId: 10,
++            clockUtc: () => baseNow,
++          );
++          addTearDown(groupCtrl.dispose);
++
++          await tester.pumpWidget(
++            MaterialApp(
++              theme: previewTheme(Brightness.light),
++              home: PersonalMapScreen(
++                groupId: 10,
++                groupName: '─Éo├án Realtime 01',
++                gpsService: _FakeGps(
++                  PersonalLocation(
++                    latitude: 10.8017,
++                    longitude: 106.7145,
++                    accuracyMeters: 6.0,
++                    capturedAt: baseNow,
++                  ),
++                ),
++                tileProvider: _MemoryTileProvider(),
++                groupLocationsController: groupCtrl,
++              ),
++            ),
++          );
++          await tester.pumpAndSettle();
++
++          // Khi ch╞░a kß║┐t nß╗æi xong WS -> KH├öNG hiß╗ân thß╗ï "Trß╗▒c tiß║┐p".
++          expect(find.text('Trß╗▒c tiß║┐p'), findsNothing);
++
++          // Khi WS x├íc thß╗▒c + join + ─æß╗ông bß╗Ö snapshot xong -> hiß╗ân thß╗ï "Trß╗▒c tiß║┐p".
++          ws.simulateConnectedAndJoined(10);
++          await tester.pumpAndSettle();
++          expect(find.text('Trß╗▒c tiß║┐p'), findsOneWidget);
++
++          // Mß╗ƒ MemberLocationSheet cß╗ºa tr╞░ß╗ƒng ─æo├án -> nhß║¡n location.revoked qua WS -> popup tß╗▒ ─æ├│ng & marker biß║┐n mß║Ñt!
++          await tester.tap(find.byKey(const ValueKey('member_marker_1')));
++          await tester.pumpAndSettle();
++          expect(find.text('Tr╞░ß╗ƒng ─æo├án Realtime'), findsOneWidget);
++
++          ws.simulateEvent(
++            revokedPayload(eventId: 'ui-rev-1', userId: 1, consentVersion: 3),
++          );
++          await tester.pumpAndSettle();
++          expect(find.text('Tr╞░ß╗ƒng ─æo├án Realtime'), findsNothing);
++          expect(find.byKey(const ValueKey('member_marker_1')), findsNothing);
++
++          // Rß╗¢t WS -> kh├┤ng c├▓n hiß╗ân thß╗ï "Trß╗▒c tiß║┐p", chuyß╗ân sang "─Éang kß║┐t nß╗æi lß║íi".
++          ws.simulateReconnecting();
++          await tester.pumpAndSettle();
++          expect(find.text('Trß╗▒c tiß║┐p'), findsNothing);
++          expect(find.text('─Éang kß║┐t nß╗æi lß║íi'), findsOneWidget);
++        },
++      );
++    },
++  );
++}
+diff --git a/test/viet/offline_clock_test.dart b/test/viet/offline_clock_test.dart
+new file mode 100644
+index 0000000..292d9ca
+--- /dev/null
++++ b/test/viet/offline_clock_test.dart
+@@ -0,0 +1,33 @@
++import 'package:android_project1/features/viet/services/offline_itinerary_access.dart';
++import 'package:flutter_test/flutter_test.dart';
++
++void main() {
++  final start = DateTime.utc(2026, 12, 16);
++  for (final hours in [1, 12]) {
++    test('Token ${hours}h, expiry and device clock rollback', () {
++      final deadline = OfflineItineraryAccess.deadline(
++        start,
++        start.add(Duration(hours: hours)),
++      );
++      final limit = Duration(hours: hours == 1 ? 1 : 8);
++      expect(deadline, start.add(limit));
++      final grant = OfflineItineraryGrant(
++        server: 'fixture',
++        userId: 1,
++        fingerprint: 'test',
++        expiresAtUtc: deadline,
++        issued: start,
++        elapsed: 100,
++        boot: 2,
++      );
++      expect(grant.accepts(start.toLocal(), [100, 2]), isTrue);
++      expect(grant.accepts(start, [100, 3]), isFalse);
++      expect(
++        grant.accepts(start.subtract(const Duration(hours: 1)), [100, 2]),
++        isFalse,
++      );
++      expect(grant.accepts(deadline, [100, 2]), isFalse);
++      expect(grant.accepts(start, [100 + limit.inMilliseconds, 2]), isFalse);
++    });
++  }
++}

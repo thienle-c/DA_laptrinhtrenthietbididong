@@ -5,8 +5,8 @@ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
 import '../controllers/location_sharing_controller.dart';
 import '../models/personal_location.dart';
 
-/// Khu vực quản lý bật/tắt chia sẻ vị trí theo đoàn trên màn hình bản đồ (Prompt 04).
-class LocationSharingPanel extends StatelessWidget {
+/// Khu vực quản lý bật/tắt chia sẻ vị trí theo đoàn trên màn hình bản đồ (Prompt 04 & 07).
+class LocationSharingPanel extends StatefulWidget {
   const LocationSharingPanel({
     super.key,
     required this.controller,
@@ -18,42 +18,65 @@ class LocationSharingPanel extends StatelessWidget {
   final String? groupName;
   final bool requireConsentDialog;
 
+  @override
+  State<LocationSharingPanel> createState() => _LocationSharingPanelState();
+}
+
+class _LocationSharingPanelState extends State<LocationSharingPanel> {
+  bool _isDialogOpen = false;
+
   Future<void> _handleToggle(BuildContext context, bool nextValue) async {
     if (!nextValue) {
-      await controller.disableSharing();
+      await widget.controller.disableSharing();
       return;
     }
 
-    if (requireConsentDialog) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Bật chia sẻ vị trí'),
-          content: Text(
-            'Vị trí GPS của bạn sẽ được chia sẻ với thành viên đang hoạt động '
-            'trong ${groupName != null && groupName!.trim().isNotEmpty ? 'đoàn "$groupName"' : 'đoàn hiện tại'} '
-            'chỉ khi bạn mở ứng dụng. Bạn có thể tắt bất kỳ lúc nào.',
+    if (widget.requireConsentDialog) {
+      if (_isDialogOpen) return;
+      _isDialogOpen = true;
+      bool? confirmed;
+      try {
+        final targetGroup =
+            widget.groupName != null && widget.groupName!.trim().isNotEmpty
+            ? 'đoàn "${widget.groupName}"'
+            : 'đoàn hiện tại';
+        confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Bật chia sẻ vị trí'),
+            content: SingleChildScrollView(
+              child: Text(
+                '• Ai có thể xem: Trưởng đoàn và các thành viên đang hoạt động trong $targetGroup.\n'
+                '• Mục đích: Hỗ trợ tập trung và bảo đảm an toàn khi di chuyển cùng đoàn.\n'
+                '• Phạm vi: Chỉ gửi vị trí khi ứng dụng đang mở (foreground), không chạy nền.\n'
+                '• Quyền kiểm soát: Bạn có thể tắt chia sẻ bất kỳ lúc nào.\n'
+                '• Lưu ý: Việc chia sẻ bản đồ tách biệt hoàn toàn với quyền GPS dùng khi điểm danh QR.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Hủy'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Đồng ý chia sẻ'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Hủy'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Đồng ý chia sẻ'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
+        );
+      } finally {
+        _isDialogOpen = false;
+      }
+      if (confirmed != true || !mounted) return;
     }
 
-    await controller.enableSharing();
+    await widget.controller.enableSharing();
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     final colorScheme = Theme.of(context).colorScheme;
     final timeFormat = DateFormat('HH:mm:ss');
 
@@ -163,6 +186,7 @@ class LocationSharingPanel extends StatelessWidget {
   }
 
   Widget _buildActionRow(BuildContext context, LocationSharingPhase phase) {
+    final controller = widget.controller;
     final actions = <Widget>[];
 
     if (phase == LocationSharingPhase.noGpsPermission) {

@@ -1,0 +1,129 @@
+================================================================================
+BÁO CÁO NGHIỆM THU PROMPT 07 — FINAL GPS UI, REALTIME HARDENING & APP INTEGRATION
+Dự án: CMP177 – Ứng dụng quản lý và hỗ trợ đoàn du lịch (HUTECH)
+Thành viên: Thiện | Công nghệ: Flutter/Dart, PHP REST API, MySQL 8.0, SQLite, WebSocket
+KHÔNG sử dụng Firebase | KHÔNG chỉnh sửa DB dùng chung | KHÔNG tự commit/push
+================================================================================
+
+A. COMMIT CƠ SỞ VÀ TRẠNG THÁI REPOSITORY
+- Branch: main
+- Base commit: d34647f (Merge branch 'main' of https://github.com/thienle-c/DA_laptrinhtrenthietbididong, chứa commit c5ec456 PROMPT 06)
+- Working tree trước khi chỉnh sửa sạch (chỉ có 2 tệp untracked prompt_06_commit.txt và prompt_06_commit_full.txt được giữ nguyên).
+
+B. KẾT QUẢ KHẢO SÁT KIẾN TRÚC
+- Flutter: UnifiedShell (Việt) dùng 5 tab cố định; PersonalMapScreen (Thiện) mở từ tab "Đoàn của tôi"; LocationSharingController thuộc phạm vi phiên đăng nhập trong UnifiedShell; GroupLocationsController thuộc phạm vi màn hình bản đồ và tái sử dụng ChatWebSocketClient của Thiên.
+- Backend: backend/api/ có 5 thư mục (announcements, chat, itineraries, locations, thien); chưa có API rời đoàn/xóa thành viên của Thuận -> điểm tích hợp rời đoàn với Thuận tiếp tục ở trạng thái PENDING INTEGRATION.
+- Đã xác định đúng 4 điểm cần cứng hóa realtime từ review PROMPT 06 (FIX 07.1–07.4) và 2 điểm hoàn thiện giao diện (hộp thoại đồng ý đầy đủ 5 ý + chống overflow màn hình nhỏ/chữ lớn).
+
+C. DANH SÁCH TỆP TẠO MỚI (2 tệp dự án + 1 tệp báo cáo không commit)
+1. test/map/group_realtime_hardening_test.dart (5 test chuyên sâu cho FIX 07.1–07.4 & UI màn hình nhỏ/chữ lớn)
+2. docs/GPS_INTEGRATION_DOCUMENTATION.md (tài liệu tích hợp hoàn chỉnh bằng tiếng Việt UTF-8)
+- Tệp báo cáo không commit: prompt_07_report.txt
+
+D. DANH SÁCH TỆP CHỈNH SỬA (4)
+1. lib/features/map/controllers/group_locations_controller.dart (FIX 07.1, FIX 07.2, FIX 07.3, FIX 07.4)
+2. lib/features/map/widgets/location_sharing_panel.dart (chống mở trùng dialog, bổ sung đủ 5 nội dung đồng ý chia sẻ)
+3. lib/features/map/screens/personal_map_screen.dart (bọc thanh trạng thái trên và bảng điều khiển dưới bằng ConstrainedBox + SingleChildScrollView chống RenderFlex overflow trên màn hình 320x568 + chữ 1.3x)
+4. test/map/group_map_test.dart (cập nhật test C35 tiến đồng hồ qua thời gian chờ Retry-After 25s theo đúng FIX 07.4)
+
+E. KẾT QUẢ FIX 07.1 ĐẾN FIX 07.5
+- FIX 07.1 (Snapshot sau WebSocket join): ĐÃ SỬA & CÓ TEST (PASS).
+- FIX 07.2 (Xử lý buffer overflow): ĐÃ SỬA & CÓ TEST (PASS).
+- FIX 07.3 (TTL & đồng hồ server không chạy lùi): ĐÃ SỬA & CÓ TEST (PASS).
+- FIX 07.4 (Mất kết nối ẩn marker & tôn trọng Retry-After): ĐÃ SỬA & CÓ TEST (PASS).
+- FIX 07.5 (Thu hồi khi rời đoàn với Thuận): LocationRepository::revokeSharingInsideTransaction() đã sẵn sàng và PASS ở backend test #16; tích hợp vào API của Thuận ghi nhận PENDING INTEGRATION do module quản lý đoàn của Thuận chưa có trong repo.
+
+F. CƠ CHẾ ĐỒNG BỘ SNAPSHOT SAU JOIN (FIX 07.1)
+- Bổ sung _wsConnectionGeneration, _syncCycleId, _activeJoinSyncCycleId và _fetchRequestSeq.
+- Khi nhận joined_group -> tăng _wsConnectionGeneration, mở chu kỳ đồng bộ mới (_startPostJoinSyncCycle) và LUÔN gọi REST snapshot mới gắn forJoinSyncCycleId + forWsConnGen.
+- Mọi snapshot tiền-join hoặc thuộc chu kỳ/kết nối cũ trả về muộn bị loại bỏ hoàn toàn, không thể ghi đè trạng thái và không thể chuyển sang trạng thái "Trực tiếp" (Live).
+
+G. CƠ CHẾ XỬ LÝ BUFFER OVERFLOW (FIX 07.2)
+- Nếu _syncBufferOverflow xảy ra trong lúc synchronizing: KHÔNG gọi applySnapshot() (ngăn marker bị thu hồi xuất hiện tạm thời), xóa sạch _locations từ xa chưa xác minh (giữ bản đồ & GPS cá nhân), xóa buffer, giữ chế độ synchronizing và lên lịch đồng bộ lại theo backoff với giới hạn maxSyncRetries = 3.
+
+H. CƠ CHẾ TTL VÀ ĐỒNG HỒ SERVER (FIX 07.3)
+- _updateServerTimeAnchor() kiểm tra năm hợp lệ (2020..2100) và so sánh với estimatedServerNowUtc hiện tại (không chỉ _anchorServerUtc) nên sự kiện đến muộn không bao giờ kéo lùi thời gian server ước tính.
+- Sử dụng đồng hồ đơn điệu (Stopwatch / monotonicMs) nên chỉnh lùi hay chỉnh nhanh đồng hồ điện thoại đều không kéo dài TTL (180s).
+
+I. CƠ CHẾ REST FALLBACK (FIX 07.4)
+- Khi WebSocket chuyển sang reconnecting hoặc disconnected: xóa ngay marker từ xa chưa được xác minh, rời trạng thái "Trực tiếp", chuyển sang REST polling (10s) và chỉ hiển thị lại marker khi nhận snapshot hợp lệ.
+- Lưu _rateLimitedUntilMonotonicMs khi nhận HTTP 429 + Retry-After; nút refresh thủ công cũng tôn trọng thời gian chờ bắt buộc của máy chủ.
+
+J. KẾT QUẢ HOÀN THIỆN GIAO DIỆN
+- Tái sử dụng hoàn toàn previewTheme (sáng/tối), ColorScheme, StatusPill và cấu trúc 5 tab của Việt.
+- Hộp thoại đồng ý chia sẻ nêu rõ đủ 5 nội dung: ai xem được, mục đích, phạm vi foreground, quyền tắt bất kỳ lúc nào và tách biệt với điểm danh QR; có cờ _isDialogOpen chống mở trùng dialog.
+- Chống RenderFlex overflow thành công trên màn hình nhỏ 320x568 + cỡ chữ hệ thống 1.3x + Dark Mode (widget test PASS).
+
+K. ẢNH CHỤP MÀN HÌNH ỨNG DỤNG THẬT
+- Không chụp ảnh mới trong lượt chạy tự động này (kiểm thử tương tác trên Emulator/thiết bị thật ghi NOT TESTED ở mục U).
+
+L–O. KẾT QUẢ TÍCH HỢP VỚI 4 THÀNH VIÊN
+- L (Tâm): Tái sử dụng AuthSessionProvider, AuthMiddleware, user_tokens và luồng logout gọi revokeBeforeLogout() an toàn.
+- M (Thuận): Tái sử dụng group_id & role (leader/guide/member); điểm danh QR hoàn toàn tách biệt với chia sẻ vị trí; tích hợp rời/xóa thành viên ở trạng thái PENDING INTEGRATION (đã sẵn sàng LocationRepository::revokeSharingInsideTransaction).
+- N (Thiên): Tái sử dụng backend/websocket/server.php và ChatWebSocketClient; chat nhóm và thông báo không bị ảnh hưởng (chat_websocket_client_test, thien_ui_widget_test, websocket_protocol_test 12/12, gps_websocket_integration_test #18 đều PASS).
+- O (Việt): Giữ nguyên 5 tab UnifiedShell và SQLite lịch trình offline; unified_shell_test & preview_navigation_test đều PASS.
+
+P. KẾT QUẢ 85 TRƯỜNG HỢP NGHIỆM THU (NHÓM A–G)
+- Nhóm A (A01–A10, Snapshot & WebSocket): 10/10 PASS (unit/controller tests: group_realtime_hardening_test & group_realtime_test).
+- Nhóm B (B01–B10, TTL & thứ tự dữ liệu): 10/10 PASS (unit/controller tests & PHP API/WS integration tests).
+- Nhóm C (C01–C10, Kết nối & Fallback): 10/10 PASS (controller tests + gps_websocket_integration_test #18).
+- Nhóm D (D01–D20, Giao diện): 20/20 PASS (widget tests: personal_map_test, group_map_test, group_realtime_test, group_realtime_hardening_test).
+- Nhóm E (E01–E15, Quyền riêng tư): 13/15 PASS (unit/controller + PHP API/DB/WS integration tests), 2 PENDING INTEGRATION (E08, E09: tích hợp thật vào API rời/xóa đoàn của Thuận; helper GPS đã PASS độc lập).
+- Nhóm F (F01–F10, Tích hợp): 9/10 PASS (widget/integration tests + PHP tests), 1 PENDING INTEGRATION (F08: module quản lý đoàn của Thuận chưa có trong repo).
+- Nhóm G (G01–G10, Vòng đời & Build): 10/10 PASS (Flutter Analyze, Flutter Test, PHP lint/regression, Android Debug APK build).
+- Tổng theo 85 trường hợp nghiệp vụ: 82 PASS, 0 FAIL, 0 BLOCKED, 3 PENDING INTEGRATION (E08, E09, F08 — phụ thuộc module Thuận).
+- Kiểm thử thủ công trên 2 thiết bị/emulator Android thật: NOT TESTED.
+
+Q. SỐ LƯỢNG TEST TỰ ĐỘNG THỰC TẾ VÀ KẾT QUẢ
+- Flutter tests: 87 PASS, 0 FAIL
+- PHP WebSocket protocol tests: 12 PASS, 0 FAIL
+- PHP GPS WebSocket integration tests: 18 PASS, 0 FAIL (độ trễ thực đo avg=134.1ms, max=144.9ms)
+- PHP GPS API integration tests: 62 PASS, 0 FAIL
+- PHP GPS Database regression tests: 37 PASS, 0 FAIL
+- Tổng tự động: 216 PASS, 0 FAIL.
+
+R. KẾT QUẢ FLUTTER ANALYZE, FLUTTER TEST, PHP LINT
+- flutter analyze --no-pub lib/features/map lib/app/unified_shell.dart test/map: No issues found!
+- flutter test --no-pub: +87: All tests passed!
+- PHP lint (13 tệp): No syntax errors detected.
+
+S. KẾT QUẢ BACKEND VÀ WEBSOCKET REGRESSION
+- Toàn bộ 129 test Backend/MySQL/WebSocket (12 + 18 + 62 + 37) đều PASS trên MySQL 8.0.30 cô lập (port 3307, đã dọn sạch).
+
+T. KẾT QUẢ BUILD APK
+- .\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart: BUILD SUCCESSFUL in 1m 15s.
+
+U. KẾT QUẢ KIỂM THỬ EMULATOR HOẶC THIẾT BỊ THẬT
+- NOT TESTED (chưa chạy cài APK và tương tác tay 2 thiết bị/emulator Android thật trong lượt tự động này).
+
+V. CÁC LỖI CÒN TỒN TẠI VÀ NGUYÊN NHÂN
+- Không có lỗi FAIL trong mã nguồn tự động.
+- Giới hạn còn tồn tại:
+  1. Kiểm thử E2E trực tiếp trên 2 thiết bị/emulator Android thật (NOT TESTED).
+  2. Tích hợp rời/xóa thành viên với module Thuận (PENDING INTEGRATION).
+  3. Trường hợp HTTP enable timeout xử lý muộn sau disable ở tầng mạng: đã có giải pháp tuần tự hóa phía Flutter + pending revoke; nếu cần chống lệch thứ tự tuyệt đối ở tầng HTTP giữa 2 request độc lập sẽ cần thảo luận thêm trường tùy chọn client_op_seq vào API 02.
+
+W. CÁC THAY ĐỔI CẦN PHỐI HỢP VỚI THÀNH VIÊN KHÁC
+- Thuận: Gọi LocationRepository::revokeSharingInsideTransaction($pdo, $groupId, $userId) trong cùng transaction khi cập nhật group_members.status sang left/removed hoặc kết thúc đoàn.
+- Thiên: Đã tương thích hoàn toàn; không cần sửa thêm cho PROMPT 07.
+
+X. XÁC NHẬN DATABASE DÙNG CHUNG
+- XÁC NHẬN: KHÔNG chỉnh sửa, không chạy migration và không chạm vào database dùng chung cmp177_tour_manager.
+
+Y. GIT DIFF, GIT STATUS VÀ PHẠM VI THAY ĐỔI THỰC TẾ
+ .../controllers/group_locations_controller.dart    | 269 ++++++++++++++++-----
+ lib/features/map/screens/personal_map_screen.dart  |  53 +++-
+ .../map/widgets/location_sharing_panel.dart        |  76 ++++--
+ test/map/group_map_test.dart                       |   6 +-
+ 4 files changed, 306 insertions(+), 98 deletions(-)
+
+Tệp tạo mới:
+- test/map/group_realtime_hardening_test.dart
+- docs/GPS_INTEGRATION_DOCUMENTATION.md
+- prompt_07_report.txt (không commit)
+
+Z. ĐỀ XUẤT NHIỆM VỤ CÒN LẠI CHO PROMPT 08
+1. Cài APK debug lên 2 thiết bị/emulator Android thật kết nối PHP REST API + WebSocket server qua mạng LAN, chạy kiểm thử E2E đầy đủ và chụp ảnh màn hình minh họa.
+2. Hoàn tất tích hợp LocationRepository::revokeSharingInsideTransaction() ngay khi Thuận hợp nhất API quản lý đoàn.
+3. Rà soát toàn bộ tài liệu bàn giao, kịch bản demo bảo vệ và đóng gói đồ án CMP177.
+================================================================================

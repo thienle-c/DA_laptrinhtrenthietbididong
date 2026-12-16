@@ -12,8 +12,11 @@ require_once __DIR__ . '/../core/AuthMiddleware.php';
 require_once __DIR__ . '/../core/AuthorizationPolicy.php';
 require_once __DIR__ . '/../core/Validation.php';
 require_once __DIR__ . '/../core/ChatRepository.php';
+require_once __DIR__ . '/../core/LocationConfig.php';
+require_once __DIR__ . '/../core/LocationValidation.php';
 
 $config = Database::loadConfig();
+$gpsConfig = LocationConfig::load($config);
 $limits = ($config['ws']['limits'] ?? []) + [
     'header_bytes' => 8192,
     'frame_bytes' => 16384,
@@ -52,6 +55,14 @@ try {
 } catch (PDOException $e) {
     fwrite(STDERR, "[CMP177-WS] Check MySQL connection and migration 002.\n");
     exit(1);
+}
+
+$hasLocationOutbox = false;
+try {
+    $pdo->query('SELECT event_seq FROM location_ws_outbox LIMIT 0');
+    $hasLocationOutbox = true;
+} catch (PDOException $e) {
+    $hasLocationOutbox = false;
 }
 
 $host = $config['ws']['host'] ?? '0.0.0.0';
@@ -124,8 +135,11 @@ while (true) {
             wsRead($pdo, $clients, (int) $socket, $limits);
         }
         if ($now >= $nextPoll) {
-            $nextPoll = $now + 0.5;
+            $nextPoll = $now + 0.25;
             wsPollAnnouncements($pdo, $clients);
+            if ($hasLocationOutbox) {
+                wsPollLocations($pdo, $clients, $gpsConfig);
+            }
         }
     } catch (PDOException $e) {
         // A failed database check must not leave clients authorized on stale state.
@@ -331,6 +345,18 @@ function wsHandleMessage(PDO $pdo, array &$clients, int $clientId, string $paylo
         return;
     }
 
+    if ($type === 'leave_group') {
+        $groupId = wsGroupId($data['group_id'] ?? null);
+        if ($groupId > 0) {
+            unset($clients[$clientId]['groups'][$groupId]);
+        }
+        wsSendJson($clients[$clientId]['socket'], [
+            'type' => 'left_group',
+            'group_id' => $groupId,
+        ]);
+        return;
+    }
+
     if ($type === 'send_message') {
         $groupId = wsGroupId($data['group_id'] ?? null);
         $clientMsgIdRaw = is_string($data['client_msg_id'] ?? null) ? $data['client_msg_id'] : null;
@@ -424,6 +450,121 @@ function wsPollAnnouncements(PDO $pdo, array &$clients): void
             'announcement' => ['id' => $announcementId],
         ]);
         $delete->execute([$announcementId]);
+    }
+}
+
+function wsPollLocations(PDO $pdo, array &$clients, array $gpsConfig): void
+{
+    $events = $pdo->query(
+        'SELECT group_id, user_id, event_type, consent_version, event_seq
+         FROM location_ws_outbox
+         ORDER BY event_seq ASC
+         LIMIT 64'
+    )->fetchAll();
+    if (empty($events)) {
+        return;
+    }
+
+    $serverTimeRaw = (string) $pdo->query(
+        "SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')"
+    )->fetchColumn();
+    $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
+
+    $ttlSeconds = (int) ($gpsConfig['ttl_seconds'] ?? 180);
+    $maxFutureSkew = (int) ($gpsConfig['max_future_skew_seconds'] ?? 60);
+
+    $verifyStmt = $pdo->prepare(
+        "SELECT gm.user_id,
+                u.full_name AS display_name,
+                gm.role,
+                gl.consent_version,
+                gl.latitude,
+                gl.longitude,
+                gl.accuracy_m,
+                gl.captured_at_utc,
+                gl.received_at_utc
+         FROM location_shares ls
+         INNER JOIN group_members gm
+           ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
+         INNER JOIN tour_groups tg
+           ON tg.id = gm.group_id
+         INNER JOIN users u
+           ON u.id = gm.user_id
+         INNER JOIN group_locations gl
+           ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
+         WHERE ls.group_id = :group_id
+           AND ls.user_id = :user_id
+           AND ls.is_enabled = 1
+           AND gm.status = 'active'
+           AND tg.status = 'active'
+           AND u.status = 'active'
+           AND gl.consent_version = ls.consent_version
+           AND gl.consent_version = :expected_version
+           AND gl.captured_at_utc >= ls.consent_updated_at_utc
+           AND gl.received_at_utc >= ls.consent_updated_at_utc
+           AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
+           AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
+           AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
+         LIMIT 1"
+    );
+    $deleteStmt = $pdo->prepare(
+        'DELETE FROM location_ws_outbox WHERE group_id = ? AND user_id = ? AND event_seq = ?'
+    );
+
+    foreach ($events as $event) {
+        $groupId = (int) $event['group_id'];
+        $userId = (int) $event['user_id'];
+        $eventType = (string) $event['event_type'];
+        $consentVersion = (int) $event['consent_version'];
+        $eventSeq = (int) $event['event_seq'];
+        $eventId = "loc:{$groupId}:{$userId}:{$consentVersion}:{$eventSeq}";
+
+        if ($eventType === 'revoked') {
+            wsBroadcastToGroup($pdo, $clients, $groupId, [
+                'type' => 'location.revoked',
+                'event_id' => $eventId,
+                'event_seq' => $eventSeq,
+                'group_id' => $groupId,
+                'user_id' => $userId,
+                'consent_version' => $consentVersion,
+                'server_time_utc' => $serverTimeIso,
+            ]);
+            $deleteStmt->execute([$groupId, $userId, $eventSeq]);
+            continue;
+        }
+
+        if ($eventType === 'updated') {
+            $verifyStmt->execute([
+                ':group_id' => $groupId,
+                ':user_id' => $userId,
+                ':expected_version' => $consentVersion,
+                ':ttl_received' => $ttlSeconds,
+                ':ttl_captured' => $ttlSeconds,
+                ':max_future_skew' => $maxFutureSkew,
+            ]);
+            $row = $verifyStmt->fetch();
+            if ($row !== false) {
+                wsBroadcastToGroup($pdo, $clients, $groupId, [
+                    'type' => 'location.updated',
+                    'event_id' => $eventId,
+                    'event_seq' => $eventSeq,
+                    'group_id' => $groupId,
+                    'user_id' => $userId,
+                    'consent_version' => (int) $row['consent_version'],
+                    'server_time_utc' => $serverTimeIso,
+                    'data' => [
+                        'display_name' => (string) $row['display_name'],
+                        'role' => (string) $row['role'],
+                        'latitude' => (float) $row['latitude'],
+                        'longitude' => (float) $row['longitude'],
+                        'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
+                        'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
+                        'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
+                    ],
+                ]);
+            }
+            $deleteStmt->execute([$groupId, $userId, $eventSeq]);
+        }
     }
 }
 

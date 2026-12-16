@@ -641,7 +641,7 @@ try {
 
     $tCnt59 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'")->fetchColumn();
     $fkCnt59 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()")->fetchColumn();
-    $check(59, 'Cấu trúc database không thay đổi ngoài phạm vi (16 bảng, 24 FK)', $tCnt59 === 16 && $fkCnt59 === 24);
+    $check(59, 'Cấu trúc database không thay đổi ngoài phạm vi (17 bảng, 25 FK gồm location_ws_outbox)', $tCnt59 === 17 && $fkCnt59 === 25);
 
     $chk60 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('location_shares','group_locations') AND CONSTRAINT_TYPE = 'CHECK'")->fetchColumn();
     $check(60, 'Schema & Migration 005 tương thích 100% với API mới', $chk60 === 5);

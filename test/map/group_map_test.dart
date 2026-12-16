@@ -482,13 +482,14 @@ void main() {
           );
         };
 
+      var fakeNow = baseNow;
       final controller = GroupLocationsController(
         authProvider: auth,
         apiService: api,
         initialGroupId: 10,
         pollingInterval: const Duration(seconds: 10),
         retryBackoffDelays: const [Duration(seconds: 5), Duration(seconds: 12)],
-        clockUtc: () => baseNow,
+        clockUtc: () => fakeNow,
       );
       addTearDown(controller.dispose);
 
@@ -500,7 +501,8 @@ void main() {
       await controller.refresh();
       expect(controller.lastScheduledDelay, const Duration(seconds: 25));
 
-      // C35: HTTP 500 -> backoff theo cấu hình.
+      // Hết thời gian chờ Retry-After (26s) -> C35: HTTP 500 -> backoff theo cấu hình.
+      fakeNow = fakeNow.add(const Duration(seconds: 26));
       mode = '500';
       await controller.refresh();
       expect(controller.lastScheduledDelay, const Duration(seconds: 5));

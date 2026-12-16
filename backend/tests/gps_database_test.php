@@ -980,7 +980,7 @@ try {
           AND TABLE_NAME IN ('location_shares', 'group_locations')
           AND CONSTRAINT_TYPE = 'CHECK'
     ")->fetchColumn();
-    recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 16 && $freshFks === 24 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
+    recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 17 && $freshFks === 25 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
 
     // Don dep toan bo DB kiem thu co lap.
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
