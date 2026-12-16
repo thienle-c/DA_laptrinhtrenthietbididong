@@ -1,0 +1,222 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
+import '../controllers/location_sharing_controller.dart';
+import '../models/personal_location.dart';
+
+/// Khu vực quản lý bật/tắt chia sẻ vị trí theo đoàn trên màn hình bản đồ (Prompt 04).
+class LocationSharingPanel extends StatelessWidget {
+  const LocationSharingPanel({
+    super.key,
+    required this.controller,
+    this.groupName,
+    this.requireConsentDialog = true,
+  });
+
+  final LocationSharingController controller;
+  final String? groupName;
+  final bool requireConsentDialog;
+
+  Future<void> _handleToggle(BuildContext context, bool nextValue) async {
+    if (!nextValue) {
+      await controller.disableSharing();
+      return;
+    }
+
+    if (requireConsentDialog) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Bật chia sẻ vị trí'),
+          content: Text(
+            'Vị trí GPS của bạn sẽ được chia sẻ với thành viên đang hoạt động '
+            'trong ${groupName != null && groupName!.trim().isNotEmpty ? 'đoàn "$groupName"' : 'đoàn hiện tại'} '
+            'chỉ khi bạn mở ứng dụng. Bạn có thể tắt bất kỳ lúc nào.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Đồng ý chia sẻ'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    await controller.enableSharing();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final timeFormat = DateFormat('HH:mm:ss');
+
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final phase = controller.phase;
+        final canToggle =
+            !controller.isBusy &&
+            phase != LocationSharingPhase.noActiveGroup &&
+            phase != LocationSharingPhase.sessionExpired &&
+            phase != LocationSharingPhase.pendingServerDisable;
+
+        final Color pillColor = switch (phase) {
+          LocationSharingPhase.activeSharing => const Color(0xFF16A34A),
+          LocationSharingPhase.activeWaitingGps ||
+          LocationSharingPhase.enabling ||
+          LocationSharingPhase.disabling ||
+          LocationSharingPhase.loading => colorScheme.primary,
+          LocationSharingPhase.pendingServerDisable ||
+          LocationSharingPhase.activeGpsInterrupted => const Color(0xFFD97706),
+          LocationSharingPhase.disabled => colorScheme.onSurfaceVariant,
+          LocationSharingPhase.noGpsPermission ||
+          LocationSharingPhase.noActiveGroup ||
+          LocationSharingPhase.sessionExpired ||
+          LocationSharingPhase.error => colorScheme.error,
+        };
+
+        return Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            border: Border(
+              top: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.share_location_outlined,
+                    size: 20,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Chia sẻ vị trí',
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (controller.isBusy)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  Switch(
+                    value: controller.switchValue,
+                    onChanged: canToggle
+                        ? (value) => _handleToggle(context, value)
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  StatusPill(controller.statusLabel, color: pillColor),
+                  if (controller.lastConfirmedServerAtUtc
+                      case final DateTime syncedUtc)
+                    Text(
+                      'Cập nhật máy chủ: ${timeFormat.format(syncedUtc.toLocal())}',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                ],
+              ),
+              if (controller.statusDetail != null &&
+                  controller.statusDetail != controller.statusLabel) ...[
+                const SizedBox(height: 6),
+                Text(
+                  controller.statusDetail!,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: colorScheme.onSurfaceVariant),
+                ),
+              ],
+              _buildActionRow(context, phase),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildActionRow(BuildContext context, LocationSharingPhase phase) {
+    final actions = <Widget>[];
+
+    if (phase == LocationSharingPhase.noGpsPermission) {
+      if (controller.gpsErrorType == LocationErrorType.serviceDisabled) {
+        actions.add(
+          OutlinedButton.icon(
+            onPressed: controller.openLocationSettings,
+            icon: const Icon(Icons.settings_outlined, size: 16),
+            label: const Text('Mở cài đặt GPS'),
+          ),
+        );
+      } else if (controller.gpsErrorType ==
+          LocationErrorType.permissionDeniedForever) {
+        actions.add(
+          OutlinedButton.icon(
+            onPressed: controller.openAppSettings,
+            icon: const Icon(Icons.app_settings_alt_outlined, size: 16),
+            label: const Text('Mở cài đặt quyền'),
+          ),
+        );
+      }
+      actions.add(
+        FilledButton.tonalIcon(
+          onPressed: controller.enableSharing,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: const Text('Thử lại'),
+        ),
+      );
+    } else if (phase == LocationSharingPhase.pendingServerDisable) {
+      actions.add(
+        FilledButton.tonalIcon(
+          onPressed: controller.initialize,
+          icon: const Icon(Icons.cloud_done_outlined, size: 16),
+          label: const Text('Thử xác nhận tắt'),
+        ),
+      );
+    } else if (phase == LocationSharingPhase.error ||
+        phase == LocationSharingPhase.activeGpsInterrupted) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: controller.initialize,
+          icon: const Icon(Icons.sync, size: 16),
+          label: const Text('Đồng bộ lại'),
+        ),
+      );
+    }
+
+    if (actions.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(spacing: 8, runSpacing: 8, children: actions),
+    );
+  }
+}

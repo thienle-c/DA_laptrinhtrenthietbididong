@@ -1,0 +1,2217 @@
+﻿# BAO CAO REVIEW PROMPT 04.1 — FINAL REVIEW FIXES FOR FLUTTER GPS LOCATION SHARING (THIEN - CMP177)
+Branch: main | Base commit: f1ecd1d | Flutter: 3.50.0 / Dart: 3.14.0 | PHP: 8.1.10 | MySQL: 8.0.30
+Ket qua kiem thu:
+- Backend HTTP API Regression: 62 PASS, 0 FAIL
+- Backend GPS DB Regression: 37 PASS, 0 FAIL
+- Flutter analyze (map + unified_shell + test/map): No issues found!
+- Flutter test (toan repo): 60 PASS, 0 FAIL (bao gom SQLite FFI that)
+- Android Debug APK (lib/main_integration.dart): BUILD SUCCESSFUL
+
+## git diff --stat
+backend/core/LocationRateLimiter.php               |   3 +-
+ lib/app/unified_shell.dart                         |  80 ++-
+ .../controllers/location_sharing_controller.dart   | 683 ++++++++++++++++-----
+ .../map/models/location_sharing_models.dart        |  48 +-
+ lib/features/map/screens/personal_map_screen.dart  |   2 +-
+ .../map/services/location_api_service.dart         |  47 +-
+ test/map/location_sharing_test.dart                | 444 +++++++++++++-
+ 7 files changed, 1129 insertions(+), 178 deletions(-)
+
+## git status --short
+M backend/core/LocationRateLimiter.php
+ M lib/app/unified_shell.dart
+ M lib/features/map/controllers/location_sharing_controller.dart
+ M lib/features/map/models/location_sharing_models.dart
+ M lib/features/map/screens/personal_map_screen.dart
+ M lib/features/map/services/location_api_service.dart
+ M test/map/location_sharing_test.dart
+?? prompt_04_commit.txt
+
+## Backend Test Log
+No syntax errors detected in backend\core\LocationRateLimiter.php
+2026-12-16T06:42:36.512164Z 0 [Warning] [MY-013829] [Server] Missing data directory for ICU regular expressions: 
+C:\laragon\bin\mysql\mysql-8.0.30-winx64\lib\private\.
+2026-12-16T06:42:37.100564Z 6 [Warning] [MY-010453] [Server] root@localhost is created with an empty password ! Please 
+consider switching off the --initialize-insecure option.
+PHP version: 8.1.10 | MySQL version: 8.0.30
+Isolated API test DB: cmp177_gps_api_test_041a2b3c | API base: http://127.0.0.1:8089
+
+[01] PASS Request khÃ´ng cÃ³ token -> 401
+[02] PASS Token khÃ´ng há»£p lá»‡ -> 401
+[03] PASS Token háº¿t háº¡n -> 401
+[04] PASS TÃ i khoáº£n bá»‹ khÃ³a -> 401
+[05] PASS NgÆ°á»i dÃ¹ng khÃ´ng thuá»™c Ä‘oÃ n -> 403
+[06] PASS ThÃ nh viÃªn chÆ°a active (invited) -> 403
+[07] PASS Chá»‰ Ä‘áº·t tour chÆ°a vÃ o Ä‘oÃ n -> 403
+[08] PASS ThÃ nh viÃªn Ä‘oÃ n A truy cáº­p Ä‘oÃ n B -> 403
+[09] PASS Giáº£ máº¡o user_id/role bá»‹ bá» qua, ghi Ä‘Ãºng user_id tá»« token
+[10] PASS ÄoÃ n khÃ´ng cÃ²n hoáº¡t Ä‘á»™ng (completed) -> 403
+[11] PASS Tráº¡ng thÃ¡i máº·c Ä‘á»‹nh lÃ  táº¯t
+[12] PASS Báº­t chia sáº» láº§n Ä‘áº§u -> v=1
+[13] PASS Gá»­i láº¡i yÃªu cáº§u báº­t giá»¯ nguyÃªn phiÃªn
+[14] PASS Táº¯t chia sáº» -> is_enabled=false
+[15] PASS Gá»­i láº¡i yÃªu cáº§u táº¯t khÃ´ng gÃ¢y lá»—i
+[16] PASS Táº¯t chia sáº» xÃ³a tá»a Ä‘á»™ trong DB
+[17] PASS Báº­t láº¡i táº¡o phiÃªn má»›i -> v=2
+[18] PASS Báº­t láº¡i khÃ´ng khÃ´i phá»¥c tá»a Ä‘á»™ cÅ©
+[19] PASS TrÆ°á»Ÿng Ä‘oÃ n chÆ°a Ä‘á»“ng Ã½ chia sáº» khÃ´ng hiá»ƒn thá»‹
+[20] PASS ThÃ nh viÃªn khÃ´ng thá»ƒ thay Ä‘á»•i chia sáº» cá»§a ngÆ°á»i khÃ¡c
+[21] PASS Gá»­i tá»a Ä‘á»™ há»£p lá»‡ -> 200 updated
+[22] PASS Latitude ngoÃ i giá»›i háº¡n -> 422 INVALID_COORDINATES
+[23] PASS Longitude ngoÃ i giá»›i háº¡n -> 422 INVALID_COORDINATES
+[24] PASS Accuracy Ã¢m hoáº·c vÆ°á»£t DECIMAL(8,2) -> 422
+[25] PASS Thiáº¿u trÆ°á»ng báº¯t buá»™c -> 400 INVALID_REQUEST
+[26] PASS Kiá»ƒu dá»¯ liá»‡u khÃ´ng há»£p lá»‡ -> 422
+[27] PASS Timestamp sai Ä‘á»‹nh dáº¡ng (thiáº¿u Z) -> 422
+[28] PASS GPS quÃ¡ cÅ© (-400s) -> 422 INVALID_LOCATION_TIMESTAMP
+[29] PASS GPS á»Ÿ tÆ°Æ¡ng lai vÆ°á»£t ngÆ°á»¡ng (+600s) -> 422
+[30] PASS GPS cÅ© hÆ¡n vá»‹ trÃ­ hiá»‡n táº¡i -> 200 ignored_stale_or_duplicate
+[31] PASS GPS trÃ¹ng timestamp khÃ´ng lÃ m má»›i received_at_utc
+[32] PASS consent_version khÃ´ng há»£p lá»‡ (0) -> 400
+[33] PASS Gá»­i GPS khi chia sáº» Ä‘ang táº¯t -> 409 LOCATION_SHARING_DISABLED
+[34] PASS Gá»­i GPS sau khi rá»i Ä‘oÃ n -> 403 GROUP_ACCESS_DENIED
+[35] PASS Gá»­i GPS thuá»™c phiÃªn chia sáº» cÅ© -> 409 CONSENT_VERSION_MISMATCH
+[36] PASS Gá»­i GPS vÆ°á»£t giá»›i háº¡n táº§n suáº¥t (tÃ­nh cáº£ request lá»—i) -> 429 â€” limit=15/min
+[37] PASS Láº¥y danh sÃ¡ch vá»‹ trÃ­ cÃ¹ng Ä‘oÃ n A
+[38] PASS KhÃ´ng lá»™ dá»¯ liá»‡u Ä‘oÃ n B (user 6)
+[44] PASS PhÃ¢n biá»‡t Ä‘Ãºng role vÃ  sáº¯p xáº¿p leader -> guide -> member â€” leader,guide,member
+[46] PASS KhÃ´ng lá»™ email/phone/password/token trong response
+[39] PASS KhÃ´ng hiá»ƒn thá»‹ ngÆ°á»i Ä‘Ã£ táº¯t chia sáº»
+[40] PASS KhÃ´ng hiá»ƒn thá»‹ GPS háº¿t háº¡n (received > TTL)
+[41] PASS KhÃ´ng hiá»ƒn thá»‹ GPS cÅ© vá»«a Ä‘Æ°á»£c server nháº­n (captured > TTL)
+[42] PASS KhÃ´ng hiá»ƒn thá»‹ ngÆ°á»i Ä‘Ã£ rá»i Ä‘oÃ n
+[43] PASS KhÃ´ng hiá»ƒn thá»‹ tá»a Ä‘á»™ thuá»™c phiÃªn chia sáº» cÅ©
+[45] PASS Danh sÃ¡ch rá»—ng [] khi khÃ´ng cÃ³ ai chia sáº»
+[49] PASS Hai yÃªu cáº§u báº­t chia sáº» Ä‘á»“ng thá»i -> 1 dÃ²ng v=1
+[47] PASS Hai thiáº¿t bá»‹ gá»­i GPS Ä‘á»“ng thá»i -> giá»¯ tá»a Ä‘á»™ má»›i hÆ¡n
+[48] PASS Gá»­i GPS Ä‘á»“ng thá»i táº¯t chia sáº» -> khÃ´ng rÃ² rá»‰ tá»a Ä‘á»™
+[50] PASS GPS phiÃªn cÅ© Ä‘áº¿n sau khi báº­t láº¡i -> 409 CONSENT_VERSION_MISMATCH
+[51] PASS Rá»i Ä‘oÃ n Ä‘á»“ng thá»i ghi GPS -> 403 & 0 dÃ²ng group_locations
+[52] PASS Transaction rollback khi cÃ³ lá»—i -> khÃ´ng lÆ°u thay Ä‘á»•i dá»Ÿ
+[53] PASS Retry deadlock (1213) thÃ nh cÃ´ng á»Ÿ láº§n thá»­ thá»© 2
+[54] PASS Retry vÆ°á»£t giá»›i háº¡n (1205) -> 503 TRANSACTION_RETRY_EXHAUSTED
+[55] PASS KhÃ´ng cÃ³ báº£n ghi vá»‹ trÃ­ trÃ¹ng láº·p
+[57] PASS API xÃ¡c thá»±c hiá»‡n táº¡i (/thien/session_context.php) hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng
+[58] PASS API Ä‘oÃ n hiá»‡n táº¡i (/chat/messages.php) hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng
+[59] PASS Cáº¥u trÃºc database khÃ´ng thay Ä‘á»•i ngoÃ i pháº¡m vi (16 báº£ng, 24 FK)
+[60] PASS Schema & Migration 005 tÆ°Æ¡ng thÃ­ch 100% vá»›i API má»›i
+[61] PASS [P04-4.3] Rate limiter lá»—i lÆ°u trá»¯ -> 503 RATE_LIMITER_UNAVAILABLE khÃ´ng lá»™ Ä‘Æ°á»ng dáº«n
+[62] PASS [P04-4.3] Rate limiter phá»¥c há»“i khi file JSON bá»‹ há»ng vÃ  váº«n giá»›i háº¡n táº§n suáº¥t
+[63] PASS [P04-4.4] Postman Collection dÃ¹ng timestamp Ä‘á»™ng & consent_version tháº­t, khÃ´ng token tháº­t
+
+API INTEGRATION SUMMARY: 62 PASS, 0 FAIL (Test #56 cháº¡y riÃªng báº±ng gps_database_test.php)
+MySQL test server version: 8.0.30
+Isolated test database: cmp177_gps_test_041d5e6f
+
+[01] PASS Migration 004 + 005 chay thanh cong â€” CHECK=5, DATETIME_PRECISION=3
+[02] PASS Khoa chinh location_shares (ma loi 1062) â€” MySQL 1062 ER_DUP_ENTRY
+[03] PASS Khoa ngoai membership & share (ma loi 1452) â€” MySQL 1452 ER_NO_REFERENCED_ROW_2
+[04] PASS Khong tao nhieu ban ghi vi tri (ma loi 1062) â€” status=updated, duplicate=1062
+[05] PASS 5 CHECK constraint (ma loi 3819) â€” MySQL 3819 cho ca 5 rang buoc
+[06] PASS Trang thai chia se mac dinh la tat â€” is_enabled=0, consent_version=0
+[07] PASS Cap nhat vi tri moi nhat â€” status=updated, lat=10.8055000
+[08] PASS Khong de vi tri cu ghi de vi tri moi â€” status=ignored_stale_or_duplicate
+[09] PASS Truy van thanh vien dang chia se trong doan A â€” 2 thanh vien (leader truoc)
+[10] PASS Khong tra ve vi tri nguoi da tat chia se â€” Chi con user_id=1
+[11] PASS Khong tra ve vi tri qua han (received_at_utc > 180s) â€” Loai bo user_id=3
+[12] PASS Khong tron du lieu vi tri giua doan A va doan B â€” Doan A=[1], Doan B=[4]
+[13] PASS Thanh vien roi doan ngung hien thi vi tri â€” 0 ban ghi cho doan A
+[14] PASS Bat lai chia se khong lam xuat hien vi tri cu â€” User 2 bat lai khong lo toa do cu
+[15] PASS Cac bang nghiep vu cu khong bi anh huong â€” tables=16, fks=24
+[17] PASS [FIX 01] GPS cu (captured>180s) vua duoc server nhan khong hien thi â€” Loai user_id=3
+[18] PASS [FIX 02] GPS trung timestamp khong lam moi received_at_utc â€” status=ignored_stale_or_duplicate
+[19] PASS [FIX 01] GPS thoi gian tuong lai (+600s) khong hien thi â€” Chan boi max_future_skew=60s
+[20] PASS [FIX 04] GPS tu phien cu den muon bi tu choi â€” status=rejected_invalid_session
+[21] PASS [FIX 03/04] Bat/tat trong cung 1 giay tang version & ms â€” v2 -> v3
+[22] PASS [FIX 04] Bat chia se lap lai giu nguyen phien hien tai â€” Giu v3
+[23] PASS [FIX 04] Roi doan roi tham gia lai khong tu bat chia se â€” is_enabled=0
+[26] PASS [02.2] Phien moi gap ban ghi cu con sot cap nhat DONG NHAT 6 cot (khong partial update) â€” v=4, lat=10.8088000, acc=5.50
+[27] PASS [02.2] Migration 005 chay lai khong thuc hien ALTER TABLE thua â€” Com_alter_table delta=0
+[28] PASS [02.2] Phuc hoi khi 005 gian doan & khong tu khoi phuc phien chia se cu â€” is_enabled=0, da xoa toa do chua co phien
+[29] PASS [02.2] Migration 005 chan du lieu toa do hong truoc CHECK (ma loi 1644) â€” SIGNAL 45000 (MySQL 1644)
+[31] PASS [02.2] Phan biet 3 trang thai UPSERT â€” rejected + ignored + updated
+[32] PASS [Concurrency #1] 2 ket noi bat chia se dong thoi khi chua co dong share â€” ca 2 thanh cong, 1 dong v=1
+[33] PASS [Concurrency #2] Gui GPS dong thoi voi tat chia se (2 ket noi) â€” worker status=rejected_invalid_session, rows=0
+[34] PASS [Concurrency #3] 2 ket noi gui GPS sai thu tu thoi gian â€” new=updated, old=ignored_stale_or_duplicate
+[35] PASS [Concurrency #4] 2 ket noi: GPS phien cu den sau khi bat lai â€” oldV=2, newV=3, status=rejected_invalid_session
+[36] PASS [Concurrency #5] Roi doan dong thoi voi ghi GPS (khong deadlock) â€” worker status=rejected_invalid_session, gm=left
+[30] PASS [02.2] Rollback 005 go consent_version & ms, giu nguyen dong du lieu â€” precision=0, rows=3
+[16] PASS Rollback migration 005 + 004 an toan tren DB kiem thu â€” CHECK=0, rows=3
+[37] PASS [02.2] Du lieu users va tour_bookings khong doi sau migration/rollback â€” users=6, bookings=1
+[24] PASS [FIX 06] Migration 005 phuc hoi DB chay do 004 & chay lap 0 ALTER â€” CHECK=5, rerun ALTER=0
+[25] PASS [FIX 06] Full schema cai moi + 005 no-op (0 ALTER) â€” tables=16, fks=24, checks=5, rerun ALTER=0
+
+SUMMARY: 37 PASS, 0 FAIL
+
+## Flutter Test Log
+Formatted 1 file (0 changed) in 0.04 seconds.
+00:00 +0: loading D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart
+00:00 +0: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Parse response tráº¡ng thÃ¡i chia sáº» & consent_version
+00:00 +1: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Táº¡o payload GPS há»£p lá»‡ (UTC Z, khÃ´ng gá»­i user_id/role)
+00:00 +2: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Xá»­ lÃ½ JSON khÃ´ng há»£p lá»‡ tá»« mÃ¡y chá»§
+00:00 +3: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Xá»­ lÃ½ API timeout
+00:00 +4: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Xá»­ lÃ½ lá»—i 401, 403, 429 Retry-After vÃ  409 consent_version
+00:00 +5: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) Tráº¡ng thÃ¡i máº·c Ä‘á»‹nh, Ä‘á»“ng bá»™ backend, báº­t/táº¯t thÃ nh cÃ´ng vÃ  1 timer/subscription
+00:00 +6: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) Response báº­t chia sáº» Ä‘áº¿n muá»™n sau khi Ä‘Ã£ táº¯t khÃ´ng ghi Ä‘Ã¨ tráº¡ng thÃ¡i má»›i
+00:00 +7: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) Táº¯t chia sáº» khi máº¥t máº¡ng -> lÆ°u pending revoke vÃ  khÃ´ng tá»± báº­t láº¡i khi cÃ³ máº¡ng
+00:00 +8: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) KhÃ´ng gá»­i tá»a Ä‘á»™ offline Ä‘Ã£ quÃ¡ háº¡n TTL vÃ  há»§y sáº¡ch tÃ¡c vá»¥ khi dispose
+00:00 +9: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:00 +10: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:00 +11: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:00 +12: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:00 +13: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:00 +14: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:01 +15: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:01 +16: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:01 +17: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:02 +18: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:02 +19: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:02 +20: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:02 +21: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:02 +22: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:03 +23: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:03 +24: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:03 +25: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:03 +26: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+00:03 +27: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:04 +28: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:04 +29: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +30: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +31: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +32: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +32: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Xá»­ lÃ½ GPS bá»‹ táº¯t vÃ  má»Ÿ cÃ i Ä‘áº·t GPS
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:05 +33: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +33: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Xá»­ lÃ½ tá»« chá»‘i quyá»n vá»‹ trÃ­ vÃ  cáº¥p quyá»n láº¡i
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:05 +34: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +34: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Xá»­ lÃ½ quyá»n bá»‹ tá»« chá»‘i vÄ©nh viá»…n vÃ  má»Ÿ cÃ i Ä‘áº·t á»©ng dá»¥ng
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:05 +35: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:06 +35: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Hiá»ƒn thá»‹ lá»—i táº£i báº£n Ä‘á»“ khi máº¥t káº¿t ná»‘i Internet
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+00:06 +36: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:06 +36: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: ThoÃ¡t mÃ n hÃ¬nh khi Ä‘ang láº¥y GPS khÃ´ng gÃ¢y crash
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:06 +37: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:06 +38: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:06 +39: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:06 +40: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:08 +41: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:08 +42: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:08 +43: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:08 +44: D:/DA_laptrinhtrenthietbididong/test/viet/unified_shell_test.dart: Giao diá»‡n tÃ­ch há»£p cÃ³ má»™t thanh Ä‘iá»u hÆ°á»›ng trong giao diá»‡n tá»‘i
+00:09 +45: D:/DA_laptrinhtrenthietbididong/test/viet/unified_shell_test.dart: Giao diá»‡n tÃ­ch há»£p cÃ³ má»™t thanh Ä‘iá»u hÆ°á»›ng trong giao diá»‡n tá»‘i
+00:09 +46: D:/DA_laptrinhtrenthietbididong/test/viet/unified_shell_test.dart: Giao diá»‡n tÃ­ch há»£p cÃ³ má»™t thanh Ä‘iá»u hÆ°á»›ng trong giao diá»‡n tá»‘i
+00:09 +47: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: AnnouncementsScreen má»Ÿ form Ä‘Äƒng thÃ´ng bÃ¡o, validate, gá»­i thÃ nh cÃ´ng (Mock) vÃ  khÃ´ng lá»—i dispose controller
+00:09 +48: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Chat exposes sending, failure and retry without a socket
+00:10 +49: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Chat exposes sending, failure and retry without a socket
+00:10 +50: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: Chuá»—i focus tiÃªu Ä‘á» -> nháº­p -> chuyá»ƒn focus ná»™i dung nhiá»u dÃ²ng -> Ä‘Ã³ng bÃ n phÃ­m -> Ä‘Äƒng -> Ä‘Ã³ng dialog khÃ´ng lá»—i
+00:10 +51: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 320.0 in Brightness.dark with large text
+00:10 +52: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: ÄÃ³ng dialog Ä‘Äƒng thÃ´ng bÃ¡o báº±ng Back vÃ  báº¥m ngoÃ i dialog khÃ´ng gÃ¢y lá»—i
+00:11 +53: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 320.0 in Brightness.light with large text
+00:11 +54: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: DepartureRemindersScreen hiá»ƒn thá»‹ giá» khá»Ÿi hÃ nh vÃ  báº­t/táº¯t nháº¯c tháº­t
+00:11 +55: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 412.0 in Brightness.dark with large text
+00:11 +56: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 412.0 in Brightness.dark with large text
+00:11 +57: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: AnnouncementsScreen má»Ÿ Ä‘Ãºng chi tiáº¿t khi nháº­n pendingOpenAnnouncementId vÃ  Ä‘Ã¡nh dáº¥u Ä‘Ã£ Ä‘á»c 1 láº§n
+00:11 +58: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 412.0 in Brightness.light with large text
+00:12 +59: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: ThienHubScreen Ä‘á»“ng bá»™ trÆ°á»›c khi má»Ÿ thÃ´ng bÃ¡o Ä‘Ã­ch vÃ  tá»« chá»‘i Ä‘oÃ n khÃ´ng cÃ³ quyá»n
+00:12 +60: All tests passed!
+
+## git diff
+diff --git a/backend/core/LocationRateLimiter.php b/backend/core/LocationRateLimiter.php
+index c7dd6f8..dc2fcd9 100644
+--- a/backend/core/LocationRateLimiter.php
++++ b/backend/core/LocationRateLimiter.php
+@@ -128,7 +128,8 @@ final class LocationRateLimiter
+             );
+         }
+         rewind($fp);
+-        if (!ftruncate($fp, 0) || fwrite($fp, $encoded) === false || !fflush($fp)) {
++        $written = fwrite($fp, $encoded);
++        if (!ftruncate($fp, strlen($encoded)) || $written === false || $written !== strlen($encoded) || !fflush($fp)) {
+             error_log('[LocationRateLimiter] Unable to persist rate-limit bucket.');
+             throw new LocationApiException(
+                 503,
+diff --git a/lib/app/unified_shell.dart b/lib/app/unified_shell.dart
+index 713fd7a..09118ea 100644
+--- a/lib/app/unified_shell.dart
++++ b/lib/app/unified_shell.dart
+@@ -19,7 +19,11 @@ import '../features/thien/services/chat_websocket_client.dart';
+ import '../features/thien/services/local_notification_gateway.dart';
+ import '../features/thien/services/thien_api_exception.dart';
+ import '../features/thien/services/thien_http_client.dart';
++import '../features/map/controllers/location_sharing_controller.dart';
+ import '../features/map/screens/personal_map_screen.dart';
++import '../features/map/services/location_api_service.dart';
++import '../features/map/services/pending_revoke_store.dart';
++import '../features/map/services/personal_gps_service.dart';
+ import '../features/viet/repositories/itinerary_repository.dart';
+ import '../features/viet/screens/itinerary_screen.dart';
+ import '../ui_preview/widgets/preview_widgets.dart'
+@@ -44,6 +48,7 @@ class UnifiedShell extends StatefulWidget {
+     required this.pending,
+     required this.routeSequence,
+     required this.onRouteConsumed,
++    this.locationSharingController,
+   });
+ 
+   final AuthSession session;
+@@ -60,6 +65,7 @@ class UnifiedShell extends StatefulWidget {
+   final NotificationRoutePayload? pending;
+   final int routeSequence;
+   final ValueChanged<int> onRouteConsumed;
++  final LocationSharingController? locationSharingController;
+ 
+   @override
+   State<UnifiedShell> createState() => _UnifiedShellState();
+@@ -75,6 +81,11 @@ class _UnifiedShellState extends State<UnifiedShell>
+   String? _highlightedItinerary;
+   int? _routingSequence;
+   bool _signingOut = false;
++  late final LocationSharingController _locationSharing;
++  HttpLocationApiService? _ownedLocationApi;
++  SqlitePendingRevokeStore? _ownedRevokeStore;
++  bool _ownsLocationSharing = false;
++  bool _locationSharingInitialized = false;
+ 
+   @override
+   void initState() {
+@@ -82,6 +93,24 @@ class _UnifiedShellState extends State<UnifiedShell>
+     WidgetsBinding.instance.addObserver(this);
+     _groups = widget.groups;
+     _groupId = _groups.firstOrNull?.groupId;
++    if (widget.locationSharingController != null) {
++      _locationSharing = widget.locationSharingController!;
++    } else {
++      _ownedLocationApi = HttpLocationApiService(
++        config: widget.http.config,
++        authProvider: widget.auth,
++      );
++      _ownedRevokeStore = SqlitePendingRevokeStore();
++      _locationSharing = LocationSharingController(
++        authProvider: widget.auth,
++        apiService: _ownedLocationApi!,
++        gpsService: const GeolocatorPersonalGpsService(),
++        pendingRevokeStore: _ownedRevokeStore,
++        initialGroupId: _groupId,
++        onSessionExpired: () => unawaited(widget.onSessionExpired()),
++      );
++      _ownsLocationSharing = true;
++    }
+     _scheduleRoute();
+   }
+ 
+@@ -93,12 +122,28 @@ class _UnifiedShellState extends State<UnifiedShell>
+ 
+   @override
+   void didChangeAppLifecycleState(AppLifecycleState state) {
+-    if (state == AppLifecycleState.resumed) _scheduleRoute();
++    if (state == AppLifecycleState.paused ||
++        state == AppLifecycleState.inactive ||
++        state == AppLifecycleState.detached) {
++      _locationSharing.onAppPaused();
++    } else if (state == AppLifecycleState.resumed) {
++      _scheduleRoute();
++      if (_locationSharingInitialized) {
++        unawaited(_locationSharing.onAppResumed());
++      }
++    }
+   }
+ 
+   @override
+   void dispose() {
+     WidgetsBinding.instance.removeObserver(this);
++    if (_ownsLocationSharing) {
++      _locationSharing.dispose();
++    }
++    _ownedLocationApi?.close();
++    if (_ownedRevokeStore != null) {
++      unawaited(_ownedRevokeStore!.close());
++    }
+     super.dispose();
+   }
+ 
+@@ -118,6 +163,9 @@ class _UnifiedShellState extends State<UnifiedShell>
+     _groupId = id;
+     _targetAnnouncement = null;
+     _highlightedItinerary = null;
++    if (_locationSharingInitialized) {
++      unawaited(_locationSharing.switchGroup(id));
++    }
+   }
+ 
+   Future<void> _routeNotification() async {
+@@ -241,6 +289,7 @@ class _UnifiedShellState extends State<UnifiedShell>
+   Future<void> _logout() async {
+     if (_signingOut) return;
+     setState(() => _signingOut = true);
++    await _locationSharing.revokeBeforeLogout();
+     await widget.onLogout();
+   }
+ 
+@@ -361,17 +410,26 @@ class _UnifiedShellState extends State<UnifiedShell>
+                         title: 'Bản đồ và chia sẻ vị trí',
+                         subtitle: 'Bản đồ OpenStreetMap, GPS cá nhân và chia sẻ theo đoàn',
+                         icon: Icons.map_outlined,
+-                        onTap: () => Navigator.of(context).push(
+-                          MaterialPageRoute<void>(
+-                            builder: (_) => PersonalMapScreen(
+-                              groupId: group?.groupId,
+-                              groupName: group?.groupName,
+-                              apiConfig: widget.http.config,
+-                              authProvider: widget.auth,
+-                              onSessionExpired: _logout,
++                        onTap: () {
++                          if (!_locationSharingInitialized) {
++                            _locationSharingInitialized = true;
++                            unawaited(_locationSharing.initialize());
++                          } else if (_locationSharing.groupId !=
++                              group?.groupId) {
++                            unawaited(
++                              _locationSharing.switchGroup(group?.groupId),
++                            );
++                          }
++                          Navigator.of(context).push(
++                            MaterialPageRoute<void>(
++                              builder: (_) => PersonalMapScreen(
++                                groupId: group?.groupId,
++                                groupName: group?.groupName,
++                                sharingController: _locationSharing,
++                              ),
+                             ),
+-                          ),
+-                        ),
++                          );
++                        },
+                       ),
+                     ]),
+                     if (group == null)
+diff --git a/lib/features/map/controllers/location_sharing_controller.dart b/lib/features/map/controllers/location_sharing_controller.dart
+index b991a58..6e69827 100644
+--- a/lib/features/map/controllers/location_sharing_controller.dart
++++ b/lib/features/map/controllers/location_sharing_controller.dart
+@@ -10,7 +10,7 @@ import '../services/location_api_service.dart';
+ import '../services/pending_revoke_store.dart';
+ import '../services/personal_gps_service.dart';
+ 
+-/// Các trạng thái đầy đủ của luồng chia sẻ vị trí GPS theo đoàn (Prompt 04).
++/// Các trạng thái đầy đủ của luồng chia sẻ vị trí GPS theo đoàn (Prompt 04 / 04.1).
+ enum LocationSharingPhase {
+   loading,
+   disabled,
+@@ -26,8 +26,8 @@ enum LocationSharingPhase {
+   error,
+ }
+ 
+-/// Điều phối toàn bộ trạng thái chia sẻ vị trí, `consent_version`, vòng đời foreground,
+-/// gửi GPS định kỳ và chống race condition cho phân hệ của Thiện.
++/// Điều phối toàn bộ trạng thái chia sẻ vị trí, `consent_version`, tuần tự hóa thao tác,
++/// vòng đời foreground cấp ứng dụng, pending revoke bền vững và chống race condition.
+ class LocationSharingController extends ChangeNotifier {
+   LocationSharingController({
+     required AuthSessionProvider authProvider,
+@@ -39,6 +39,12 @@ class LocationSharingController extends ChangeNotifier {
+     this.minDistanceMeters = 10.0,
+     this.ttlSeconds = 180,
+     this.maxFutureSkewSeconds = 60,
++    this.pendingRevokeRetryDelays = const [
++      Duration(seconds: 5),
++      Duration(seconds: 10),
++      Duration(seconds: 20),
++      Duration(seconds: 40),
++    ],
+     DateTime Function()? clockUtc,
+     VoidCallback? onSessionExpired,
+   }) : _auth = authProvider,
+@@ -57,6 +63,7 @@ class LocationSharingController extends ChangeNotifier {
+   final double minDistanceMeters;
+   final int ttlSeconds;
+   final int maxFutureSkewSeconds;
++  final List<Duration> pendingRevokeRetryDelays;
+   final DateTime Function() _clockUtc;
+   final VoidCallback? _sessionExpiredCallback;
+ 
+@@ -73,11 +80,16 @@ class LocationSharingController extends ChangeNotifier {
+   LocationErrorType? _gpsErrorType;
+ 
+   int _generation = 0;
++  int _sendToken = 0;
+   bool _disposed = false;
+   bool _isSendingLocation = false;
++  bool _isPollingSample = false;
+   bool _isPausedInBackground = false;
++  int _pendingRevokeRetryAttempt = 0;
++  Future<void> _stateQueue = Future<void>.value();
+   StreamSubscription<PersonalLocation>? _gpsSubscription;
+   Timer? _heartbeatTimer;
++  Timer? _pendingRevokeRetryTimer;
+ 
+   int? get groupId => _groupId;
+   LocationSharingPhase get phase => _phase;
+@@ -85,6 +97,7 @@ class LocationSharingController extends ChangeNotifier {
+   int get consentVersion => _serverState?.consentVersion ?? 0;
+   bool get isServerSharingEnabled => _serverState?.isEnabled ?? false;
+   DateTime? get lastConfirmedServerAtUtc => _lastConfirmedServerAtUtc;
++  PersonalLocation? get lastConfirmedLocation => _lastSentLocation;
+   String? get statusDetail => _statusDetail;
+   LocationErrorType? get gpsErrorType => _gpsErrorType;
+   bool get isBusy =>
+@@ -92,7 +105,6 @@ class LocationSharingController extends ChangeNotifier {
+       _phase == LocationSharingPhase.enabling ||
+       _phase == LocationSharingPhase.disabling;
+ 
+-  /// Công tắc chỉ bật khi trạng thái chia sẻ thực sự đang bật hoặc đang bật/tắt chuyển tiếp.
+   bool get switchValue =>
+       _phase == LocationSharingPhase.enabling ||
+       _phase == LocationSharingPhase.activeWaitingGps ||
+@@ -101,6 +113,7 @@ class LocationSharingController extends ChangeNotifier {
+ 
+   bool get hasActiveTimer => _heartbeatTimer != null;
+   bool get hasActiveSubscription => _gpsSubscription != null;
++  bool get hasPendingRevokeRetryTimer => _pendingRevokeRetryTimer != null;
+ 
+   String get statusLabel => switch (_phase) {
+     LocationSharingPhase.loading => 'Đang tải trạng thái chia sẻ...',
+@@ -123,14 +136,29 @@ class LocationSharingController extends ChangeNotifier {
+       _statusDetail ?? 'Không thể kết nối máy chủ chia sẻ vị trí',
+   };
+ 
+-  /// Khởi tạo và đồng bộ trạng thái từ máy chủ (ưu tiên xử lý yêu cầu tắt đang chờ nếu có).
+-  Future<void> initialize() async {
+-    if (_disposed) return;
++  /// Tuần tự hóa mọi thao tác thay đổi trạng thái chia sẻ để tránh race condition.
++  Future<void> _enqueueStateOp(Future<void> Function() action) {
++    final next = _stateQueue.then((_) => action());
++    _stateQueue = next.catchError((_) {});
++    return next;
++  }
++
++  /// Khởi tạo và đồng bộ trạng thái từ máy chủ (ưu tiên xử lý pending revoke trước).
++  Future<void> initialize() {
++    if (_disposed) return Future<void>.value();
+     final gen = ++_generation;
+     _stopGpsTracking();
++    _cancelPendingRevokeRetry();
++
++    return _enqueueStateOp(() => _initializeInternal(gen));
++  }
++
++  Future<void> _initializeInternal(int gen) async {
++    if (_disposed || gen != _generation) return;
+ 
+     final session = _auth.currentSession;
+     if (session == null || session.accessToken.trim().isEmpty) {
++      _serverState = null;
+       _setState(LocationSharingPhase.sessionExpired);
+       return;
+     }
+@@ -144,12 +172,18 @@ class LocationSharingController extends ChangeNotifier {
+ 
+     _setState(LocationSharingPhase.loading);
+ 
+-    // Ưu tiên đẩy yêu cầu tắt chia sẻ đang chờ (từ lúc mất mạng) trước khi đồng bộ.
+-    final hasPending = await _pendingRevokeStore.hasPendingRevoke(
++    final hasPending = await _safeHasPendingRevoke(
+       userId: session.userId,
+       groupId: gid,
+     );
+-    if (!_isGenerationValid(gen)) return;
++    if (!_isValidContext(
++      generation: gen,
++      userId: session.userId,
++      groupId: gid,
++    )) {
++      return;
++    }
++
+     if (hasPending) {
+       await _flushPendingRevoke(
+         userId: session.userId,
+@@ -159,25 +193,41 @@ class LocationSharingController extends ChangeNotifier {
+       return;
+     }
+ 
+-    await _syncFromServer(groupId: gid, generation: gen);
++    await _syncFromServer(
++      userId: session.userId,
++      groupId: gid,
++      generation: gen,
++    );
+   }
+ 
+-  /// Đổi đoàn hiện tại: dừng ngay GPS, hủy phiên cũ, xóa consent_version cũ và đồng bộ đoàn mới.
+-  Future<void> switchGroup(int? newGroupId) async {
+-    if (_disposed || _groupId == newGroupId) return;
++  /// Đổi đoàn hiện tại: dừng ngay GPS, xóa toàn bộ trạng thái/consent_version/rate limit cũ.
++  Future<void> switchGroup(int? newGroupId) {
++    if (_disposed || _groupId == newGroupId) return Future<void>.value();
+     _groupId = newGroupId;
++    final gen = ++_generation;
++    _stopGpsTracking();
++    _cancelPendingRevokeRetry();
+     _serverState = null;
+     _lastConfirmedServerAtUtc = null;
+     _lastSentLocation = null;
++    _lastSendAttemptAtUtc = null;
+     _rateLimitUntilUtc = null;
+     _statusDetail = null;
+     _gpsErrorType = null;
+-    await initialize();
++    _pendingRevokeRetryAttempt = 0;
++
++    return _enqueueStateOp(() => _initializeInternal(gen));
++  }
++
++  /// Bật chia sẻ vị trí theo luồng tuần tự an toàn.
++  Future<void> enableSharing() {
++    if (_disposed) return Future<void>.value();
++    final gen = ++_generation;
++    return _enqueueStateOp(() => _enableSharingInternal(gen));
+   }
+ 
+-  /// Bật chia sẻ vị trí theo đúng luồng 12 bước (Prompt 04 mục VII).
+-  Future<void> enableSharing() async {
+-    if (_disposed || _phase == LocationSharingPhase.enabling) return;
++  Future<void> _enableSharingInternal(int gen) async {
++    if (_disposed || gen != _generation) return;
+ 
+     final session = _auth.currentSession;
+     if (session == null || session.accessToken.trim().isEmpty) {
+@@ -192,34 +242,48 @@ class LocationSharingController extends ChangeNotifier {
+       return;
+     }
+ 
+-    // Không cho bật lại trước khi xử lý xong yêu cầu thu hồi đang chờ.
+-    final hasPending = await _pendingRevokeStore.hasPendingRevoke(
++    // Không tự bật lại chia sẻ nếu vẫn còn yêu cầu thu hồi chưa được máy chủ xác nhận.
++    final hasPending = await _safeHasPendingRevoke(
+       userId: session.userId,
+       groupId: gid,
+     );
+-    if (_disposed) return;
++    if (!_isValidContext(
++      generation: gen,
++      userId: session.userId,
++      groupId: gid,
++    )) {
++      return;
++    }
+     if (hasPending) {
+-      final gen = ++_generation;
+       await _flushPendingRevoke(
+         userId: session.userId,
+         groupId: gid,
+         generation: gen,
+       );
+-      if (!_isGenerationValid(gen) ||
++      if (!_isValidContext(
++            generation: gen,
++            userId: session.userId,
++            groupId: gid,
++          ) ||
+           _phase == LocationSharingPhase.pendingServerDisable) {
+         return;
+       }
+     }
+ 
+-    final gen = ++_generation;
+     _stopGpsTracking();
++    _cancelPendingRevokeRetry();
+     _gpsErrorType = null;
+     _statusDetail = null;
+     _setState(LocationSharingPhase.enabling);
+ 
+-    // Kiểm tra GPS service & quyền truy cập vị trí trước khi bật trên máy chủ.
+     final initialFix = await _gps.getCurrentLocation();
+-    if (!_isGenerationValid(gen)) return;
++    if (!_isValidContext(
++      generation: gen,
++      userId: session.userId,
++      groupId: gid,
++    )) {
++      return;
++    }
+ 
+     if (!initialFix.isSuccess || initialFix.location == null) {
+       _gpsErrorType = initialFix.errorType;
+@@ -236,11 +300,23 @@ class LocationSharingController extends ChangeNotifier {
+ 
+     try {
+       final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
+-      if (!_isGenerationValid(gen)) return;
++      if (!_isValidContext(
++        generation: gen,
++        userId: session.userId,
++        groupId: gid,
++      )) {
++        return;
++      }
++      if (state.groupId != gid) {
++        _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
++        _setState(LocationSharingPhase.error);
++        return;
++      }
+ 
+       _serverState = state;
+       _lastConfirmedServerAtUtc = null;
+       _lastSentLocation = null;
++      _lastSendAttemptAtUtc = null;
+       _rateLimitUntilUtc = null;
+ 
+       if (!state.isEnabled || state.consentVersion < 1) {
+@@ -249,19 +325,28 @@ class LocationSharingController extends ChangeNotifier {
+       }
+ 
+       _setState(LocationSharingPhase.activeWaitingGps);
+-      _startForegroundGpsLoop(groupId: gid, generation: gen);
++      _startForegroundGpsLoop(
++        userId: session.userId,
++        groupId: gid,
++        generation: gen,
++      );
+ 
+-      // Gửi tọa độ hợp lệ đầu tiên (nếu timestamp lấy sau consent_updated_at_utc,
+-      // ngược lại lấy mẫu mới ngay sau khi máy chủ xác nhận bật để khớp quy tắc backend).
+       final firstLoc = initialFix.location!;
+       final consentTime = state.consentUpdatedAtUtc;
+       if (consentTime != null &&
+           firstLoc.capturedAt.toUtc().isBefore(consentTime)) {
+         final freshFix = await _gps.getCurrentLocation();
+-        if (!_isGenerationValid(gen)) return;
++        if (!_isValidContext(
++          generation: gen,
++          userId: session.userId,
++          groupId: gid,
++        )) {
++          return;
++        }
+         if (freshFix.isSuccess && freshFix.location != null) {
+           await _maybeSendLocation(
+             location: freshFix.location!,
++            userId: session.userId,
+             groupId: gid,
+             generation: gen,
+             force: true,
+@@ -275,33 +360,54 @@ class LocationSharingController extends ChangeNotifier {
+       } else {
+         await _maybeSendLocation(
+           location: firstLoc,
++          userId: session.userId,
+           groupId: gid,
+           generation: gen,
+           force: true,
+         );
+       }
+     } on LocationApiException catch (e) {
+-      if (!_isGenerationValid(gen)) return;
++      if (!_isValidContext(
++        generation: gen,
++        userId: session.userId,
++        groupId: gid,
++      )) {
++        return;
++      }
+       if (e.kind == LocationApiErrorKind.timeout) {
+-        // Nếu bật bị timeout, đồng bộ lại trạng thái máy chủ trước khi kết luận.
+-        await _syncFromServer(groupId: gid, generation: gen);
++        // Nếu request bật bị timeout nhưng máy chủ có thể đã thực thi, đồng bộ lại trạng thái thật.
++        await _syncFromServer(
++          userId: session.userId,
++          groupId: gid,
++          generation: gen,
++        );
+         return;
+       }
+       _handleApiError(e, whileSharing: false);
+     }
+   }
+ 
+-  /// Tắt chia sẻ vị trí: dừng GPS cục bộ ngay lập tức, hủy phiên và xác nhận với máy chủ.
+-  Future<void> disableSharing() async {
+-    if (_disposed) return;
+-
++  /// Tắt chia sẻ an toàn (FIX 01):
++  /// 1) Dừng GPS & hủy generation cũ ngay lập tức.
++  /// 2) Lưu pending revoke xuống SQLite TRƯỚC khi gọi API tắt.
++  /// 3) Chỉ xóa pending revoke khi máy chủ xác nhận `is_enabled == false`.
++  Future<void> disableSharing() {
++    if (_disposed) return Future<void>.value();
+     final gen = ++_generation;
+     _stopGpsTracking();
++    _cancelPendingRevokeRetry();
+     _lastConfirmedServerAtUtc = null;
+     _lastSentLocation = null;
++    _lastSendAttemptAtUtc = null;
+     _rateLimitUntilUtc = null;
+-    _statusDetail = null;
+     _gpsErrorType = null;
++    _pendingRevokeRetryAttempt = 0;
++
++    return _enqueueStateOp(() => _disableSharingInternal(gen));
++  }
++
++  Future<void> _disableSharingInternal(int gen) async {
++    if (_disposed || gen != _generation) return;
+ 
+     final session = _auth.currentSession;
+     final gid = _groupId;
+@@ -316,63 +422,76 @@ class LocationSharingController extends ChangeNotifier {
+       return;
+     }
+ 
+-    _setState(LocationSharingPhase.disabling);
+-
+-    try {
+-      final state = await _api.setSharingEnabled(
+-        groupId: gid,
+-        isEnabled: false,
+-      );
+-      if (!_isGenerationValid(gen)) return;
++    // Lưu pending revoke TRƯỚC khi gọi API để bảo vệ cả khi app bị đóng đột ngột.
++    final persisted = await _safeMarkPendingRevoke(
++      userId: session.userId,
++      groupId: gid,
++    );
++    if (!_isValidContext(
++      generation: gen,
++      userId: session.userId,
++      groupId: gid,
++    )) {
++      return;
++    }
+ 
+-      await _pendingRevokeStore.clearPendingRevoke(
+-        userId: session.userId,
+-        groupId: gid,
+-      );
+-      if (!_isGenerationValid(gen)) return;
++    _statusDetail = persisted
++        ? null
++        : 'Không thể lưu trạng thái tắt cục bộ; đã dừng gửi GPS trên thiết bị.';
++    _setState(LocationSharingPhase.disabling);
+ 
+-      _serverState = state;
+-      _setState(LocationSharingPhase.disabled);
+-    } on LocationApiException catch (e) {
+-      if (!_isGenerationValid(gen)) return;
+-      if (e.isNetworkOrTimeout) {
+-        await _pendingRevokeStore.markPendingRevoke(
+-          userId: session.userId,
+-          groupId: gid,
+-        );
+-        if (!_isGenerationValid(gen)) return;
+-        _statusDetail = 'Đã dừng gửi vị trí trên thiết bị. Sẽ xác nhận tắt với máy chủ khi có mạng.';
+-        _setState(LocationSharingPhase.pendingServerDisable);
+-        return;
+-      }
+-      _handleApiError(e, whileSharing: false);
+-    }
++    await _sendDisableAndConfirm(
++      userId: session.userId,
++      groupId: gid,
++      generation: gen,
++      storagePersisted: persisted,
++    );
+   }
+ 
+-  /// Khi ứng dụng chuyển background: dừng ngay GPS và timer, không tuyên bố đang phát trực tiếp.
++  /// Khi ứng dụng xuống nền: dừng GPS & timer retry ngay, không tuyên bố đang phát trực tiếp.
+   void onAppPaused() {
+     if (_disposed) return;
+     _isPausedInBackground = true;
+     _generation++;
+     _stopGpsTracking();
++    _cancelPendingRevokeRetry();
+     if (switchValue) {
+       _statusDetail = 'Tạm dừng cập nhật khi ứng dụng ở nền.';
+       _setState(LocationSharingPhase.activeGpsInterrupted);
+     }
+   }
+ 
+-  /// Khi ứng dụng quay lại foreground: xử lý pending revoke và đồng bộ lại máy chủ.
++  /// Khi ứng dụng quay lại foreground: xử lý pending revoke trước rồi đồng bộ lại máy chủ.
+   Future<void> onAppResumed() async {
+     if (_disposed || !_isPausedInBackground) return;
+     _isPausedInBackground = false;
++    _pendingRevokeRetryAttempt = 0;
+     await initialize();
+   }
+ 
+-  /// Cố gắng thu hồi chia sẻ trước khi đăng xuất với timeout ngắn (không chặn đăng xuất khi offline).
+-  Future<bool> revokeBeforeLogout() async {
++  /// Thu hồi chia sẻ trước khi đăng xuất (FIX 03):
++  /// - Dừng GPS ngay trước khi xóa token.
++  /// - Lưu pending revoke trước khi gọi API tắt bằng token hiện tại (timeout 4s).
++  /// - Không chặn đăng xuất khi mất mạng; không dùng token tài khoản mới cho tài khoản cũ.
++  Future<bool> revokeBeforeLogout() {
++    if (_disposed) return Future<bool>.value(true);
+     _generation++;
+     _stopGpsTracking();
++    _cancelPendingRevokeRetry();
++
++    final completer = Completer<bool>();
++    unawaited(
++      _enqueueStateOp(() async {
++        final ok = await _revokeBeforeLogoutInternal();
++        if (!completer.isCompleted) {
++          completer.complete(ok);
++        }
++      }),
++    );
++    return completer.future;
++  }
+ 
++  Future<bool> _revokeBeforeLogoutInternal() async {
+     final session = _auth.currentSession;
+     final gid = _groupId;
+     if (session == null ||
+@@ -382,40 +501,38 @@ class LocationSharingController extends ChangeNotifier {
+       return true;
+     }
+ 
++    final hasPending = await _safeHasPendingRevoke(
++      userId: session.userId,
++      groupId: gid,
++    );
+     final needsRevoke =
+         isServerSharingEnabled ||
+         _phase == LocationSharingPhase.pendingServerDisable ||
+-        await _pendingRevokeStore.hasPendingRevoke(
+-          userId: session.userId,
+-          groupId: gid,
+-        );
++        hasPending;
+     if (!needsRevoke) {
+       return true;
+     }
+ 
++    await _safeMarkPendingRevoke(userId: session.userId, groupId: gid);
++
+     try {
+-      await _api.setSharingEnabled(
++      final state = await _api.setSharingEnabled(
+         groupId: gid,
+         isEnabled: false,
+         overrideAccessToken: session.accessToken,
+         timeout: const Duration(seconds: 4),
+       );
+-      await _pendingRevokeStore.clearPendingRevoke(
+-        userId: session.userId,
+-        groupId: gid,
+-      );
+-      _serverState = null;
+-      _setState(LocationSharingPhase.disabled);
+-      return true;
+-    } on LocationApiException catch (e) {
+-      if (e.isNetworkOrTimeout) {
+-        await _pendingRevokeStore.markPendingRevoke(
+-          userId: session.userId,
+-          groupId: gid,
+-        );
++      if (state.groupId == gid && !state.isEnabled) {
++        await _safeClearPendingRevoke(userId: session.userId, groupId: gid);
++        _serverState = null;
++        if (!_disposed) {
++          _setState(LocationSharingPhase.disabled);
++        }
++        return true;
+       }
+       return false;
+     } catch (_) {
++      // Giữ nguyên pending revoke cho đúng (userId, groupId) để xử lý khi tài khoản này đăng nhập lại.
+       return false;
+     }
+   }
+@@ -430,45 +547,136 @@ class LocationSharingController extends ChangeNotifier {
+     required int generation,
+   }) async {
+     _setState(LocationSharingPhase.disabling);
++    await _sendDisableAndConfirm(
++      userId: userId,
++      groupId: groupId,
++      generation: generation,
++      storagePersisted: true,
++    );
++  }
++
++  Future<void> _sendDisableAndConfirm({
++    required int userId,
++    required int groupId,
++    required int generation,
++    required bool storagePersisted,
++  }) async {
+     try {
+       final state = await _api.setSharingEnabled(
+         groupId: groupId,
+         isEnabled: false,
+       );
+-      if (!_isGenerationValid(generation)) return;
+-      await _pendingRevokeStore.clearPendingRevoke(
++      if (!_isValidContext(
++        generation: generation,
+         userId: userId,
+         groupId: groupId,
+-      );
+-      if (!_isGenerationValid(generation)) return;
++      )) {
++        return;
++      }
++      if (state.groupId != groupId || state.isEnabled) {
++        // Máy chủ chưa xác nhận is_enabled=false -> giữ pending revoke.
++        _statusDetail =
++            'Máy chủ chưa xác nhận tắt chia sẻ. Đã dừng gửi GPS trên thiết bị.';
++        _setState(LocationSharingPhase.pendingServerDisable);
++        _schedulePendingRevokeRetry(generation);
++        return;
++      }
++
++      await _safeClearPendingRevoke(userId: userId, groupId: groupId);
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
++      _pendingRevokeRetryAttempt = 0;
+       _serverState = state;
+       _statusDetail = null;
+       _setState(LocationSharingPhase.disabled);
+     } on LocationApiException catch (e) {
+-      if (!_isGenerationValid(generation)) return;
+-      if (e.isNetworkOrTimeout) {
+-        _statusDetail = 'Đã dừng gửi vị trí trên thiết bị, chưa liên lạc được máy chủ để xác nhận tắt.';
+-        _setState(LocationSharingPhase.pendingServerDisable);
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
+         return;
+       }
+-      if (e.kind == LocationApiErrorKind.forbidden) {
+-        // Không còn thuộc đoàn thì không cần giữ cờ chờ nữa.
+-        await _pendingRevokeStore.clearPendingRevoke(
+-          userId: userId,
+-          groupId: groupId,
+-        );
++      if (e.kind == LocationApiErrorKind.unauthorized) {
++        // Giữ pending revoke theo (userId, groupId) cho lần đăng nhập lại của đúng tài khoản.
++        _statusDetail = e.message;
++        _setState(LocationSharingPhase.sessionExpired);
++        _sessionExpiredCallback?.call();
++        return;
+       }
+-      _handleApiError(e, whileSharing: false);
++      // Giữ pending revoke khi mất mạng, timeout, 500, 503, 403 chưa rõ nguyên nhân hoặc JSON lỗi.
++      final storageNote = storagePersisted
++          ? ''
++          : ' (Lưu ý: bộ nhớ cục bộ lỗi nên trạng thái chờ không lưu qua lần mở lại.)';
++      _statusDetail =
++          'Đã dừng gửi vị trí trên thiết bị, chưa xác nhận tắt với máy chủ (${e.code}).$storageNote';
++      _setState(LocationSharingPhase.pendingServerDisable);
++      if (e.isNetworkOrTimeout || e.kind == LocationApiErrorKind.server) {
++        _schedulePendingRevokeRetry(generation);
++      }
++    }
++  }
++
++  void _schedulePendingRevokeRetry(int generation) {
++    _cancelPendingRevokeRetry();
++    if (_disposed || _isPausedInBackground) return;
++    if (_pendingRevokeRetryAttempt >= pendingRevokeRetryDelays.length) {
++      return;
+     }
++    final delay = pendingRevokeRetryDelays[_pendingRevokeRetryAttempt];
++    _pendingRevokeRetryAttempt++;
++    _pendingRevokeRetryTimer = Timer(delay, () {
++      _pendingRevokeRetryTimer = null;
++      if (_disposed || _isPausedInBackground || generation != _generation) {
++        return;
++      }
++      if (_phase != LocationSharingPhase.pendingServerDisable) return;
++      final session = _auth.currentSession;
++      final gid = _groupId;
++      if (session == null || gid == null || gid <= 0) return;
++      unawaited(
++        _enqueueStateOp(() async {
++          if (!_isValidContext(
++            generation: generation,
++            userId: session.userId,
++            groupId: gid,
++          )) {
++            return;
++          }
++          await _flushPendingRevoke(
++            userId: session.userId,
++            groupId: gid,
++            generation: generation,
++          );
++        }),
++      );
++    });
+   }
+ 
+   Future<void> _syncFromServer({
++    required int userId,
+     required int groupId,
+     required int generation,
+   }) async {
+     try {
+       final state = await _api.getSharingState(groupId: groupId);
+-      if (!_isGenerationValid(generation)) return;
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
++      if (state.groupId != groupId) {
++        _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
++        _setState(LocationSharingPhase.error);
++        return;
++      }
+       _serverState = state;
+       _statusDetail = null;
+       _gpsErrorType = null;
+@@ -480,9 +688,14 @@ class LocationSharingController extends ChangeNotifier {
+         return;
+       }
+ 
+-      // Máy chủ xác nhận đang bật: kiểm tra lại quyền GPS trước khi phát tiếp ở foreground.
+       final fix = await _gps.getCurrentLocation();
+-      if (!_isGenerationValid(generation)) return;
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
+       if (!fix.isSuccess || fix.location == null) {
+         _gpsErrorType = fix.errorType;
+         _statusDetail = fix.errorMessage;
+@@ -491,80 +704,157 @@ class LocationSharingController extends ChangeNotifier {
+       }
+ 
+       _setState(LocationSharingPhase.activeWaitingGps);
+-      _startForegroundGpsLoop(groupId: groupId, generation: generation);
++      _startForegroundGpsLoop(
++        userId: userId,
++        groupId: groupId,
++        generation: generation,
++      );
+       await _maybeSendLocation(
+         location: fix.location!,
++        userId: userId,
+         groupId: groupId,
+         generation: generation,
+         force: true,
+       );
+     } on LocationApiException catch (e) {
+-      if (!_isGenerationValid(generation)) return;
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
+       _handleApiError(e, whileSharing: false);
+     }
+   }
+ 
+   void _startForegroundGpsLoop({
++    required int userId,
+     required int groupId,
+     required int generation,
+   }) {
+-    // Luôn hủy timer & subscription cũ để đảm bảo không bao giờ rò rỉ hoặc nhân đôi.
+     _stopGpsTracking();
+ 
+     _gpsSubscription = _gps
+         .watchPosition(distanceFilterMeters: minDistanceMeters.round())
+         .listen(
+           (location) {
+-            if (!_isGenerationValid(generation)) return;
++            if (!_isValidContext(
++              generation: generation,
++              userId: userId,
++              groupId: groupId,
++            )) {
++              return;
++            }
+             unawaited(
+               _maybeSendLocation(
+                 location: location,
++                userId: userId,
+                 groupId: groupId,
+                 generation: generation,
+               ),
+             );
+           },
+           onError: (_) {
+-            if (!_isGenerationValid(generation)) return;
++            if (!_isValidContext(
++              generation: generation,
++              userId: userId,
++              groupId: groupId,
++            )) {
++              return;
++            }
+             _statusDetail = 'Tín hiệu GPS tạm gián đoạn.';
+             _setState(LocationSharingPhase.activeGpsInterrupted);
+           },
+         );
+ 
+-    // Timer định kỳ giúp người dùng đứng yên vẫn lấy mẫu GPS mới và không bị hết hạn TTL sai.
+     _heartbeatTimer = Timer.periodic(updateInterval, (_) {
+-      if (!_isGenerationValid(generation)) return;
+-      unawaited(_pollFreshSample(groupId: groupId, generation: generation));
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
++      _checkTtlFreshness();
++      unawaited(
++        _pollFreshSample(
++          userId: userId,
++          groupId: groupId,
++          generation: generation,
++        ),
++      );
+     });
+   }
+ 
++  void _checkTtlFreshness() {
++    final lastServer = _lastConfirmedServerAtUtc;
++    if (lastServer == null || _phase != LocationSharingPhase.activeSharing) {
++      return;
++    }
++    final ageSec = _clockUtc().difference(lastServer).inSeconds;
++    if (ageSec >= ttlSeconds) {
++      _statusDetail = 'Vị trí trên máy chủ đã quá hạn – đang chờ tín hiệu mới.';
++      _setState(LocationSharingPhase.activeGpsInterrupted);
++    }
++  }
++
+   Future<void> _pollFreshSample({
++    required int userId,
+     required int groupId,
+     required int generation,
+   }) async {
+-    if (_isSendingLocation || !_isGenerationValid(generation)) return;
+-    final res = await _gps.getCurrentLocation();
+-    if (!_isGenerationValid(generation)) return;
+-    if (!res.isSuccess || res.location == null) {
+-      _gpsErrorType = res.errorType;
+-      _statusDetail = res.errorMessage ?? 'Không lấy được tín hiệu GPS mới.';
+-      _setState(LocationSharingPhase.activeGpsInterrupted);
++    if (_isPollingSample ||
++        _isSendingLocation ||
++        !_isValidContext(
++          generation: generation,
++          userId: userId,
++          groupId: groupId,
++        )) {
+       return;
+     }
+-    await _maybeSendLocation(
+-      location: res.location!,
+-      groupId: groupId,
+-      generation: generation,
+-    );
++    _isPollingSample = true;
++    try {
++      final res = await _gps.getCurrentLocation();
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
++      if (!res.isSuccess || res.location == null) {
++        _gpsErrorType = res.errorType;
++        _statusDetail = res.errorMessage ?? 'Không lấy được tín hiệu GPS mới.';
++        _setState(LocationSharingPhase.activeGpsInterrupted);
++        return;
++      }
++      await _maybeSendLocation(
++        location: res.location!,
++        userId: userId,
++        groupId: groupId,
++        generation: generation,
++      );
++    } finally {
++      _isPollingSample = false;
++    }
+   }
+ 
+   Future<void> _maybeSendLocation({
+     required PersonalLocation location,
++    required int userId,
+     required int groupId,
+     required int generation,
+     bool force = false,
+   }) async {
+-    if (!_isGenerationValid(generation) || _isSendingLocation) return;
++    if (!_isValidContext(
++          generation: generation,
++          userId: userId,
++          groupId: groupId,
++        ) ||
++        _isSendingLocation) {
++      return;
++    }
+ 
+     final state = _serverState;
+     if (state == null || !state.isEnabled || state.consentVersion < 1) {
+@@ -576,15 +866,19 @@ class LocationSharingController extends ChangeNotifier {
+       return;
+     }
+ 
+-    // Kiểm tra tọa độ, độ chính xác và độ tươi cục bộ trước khi gửi.
+     if (!_isValidCoordinate(location)) {
+       return;
+     }
+ 
+     final capturedUtc = location.capturedAt.toUtc();
++    final consentTime = state.consentUpdatedAtUtc;
++    if (consentTime != null && capturedUtc.isBefore(consentTime)) {
++      // Không gửi tọa độ chụp trước thời điểm cấp consent, không làm giả timestamp.
++      return;
++    }
++
+     final ageSeconds = now.difference(capturedUtc).inSeconds;
+     if (ageSeconds > ttlSeconds || ageSeconds < -maxFutureSkewSeconds) {
+-      // Không gửi lại tọa độ offline đã quá hạn hoặc đồng hồ tương lai bất hợp lý.
+       return;
+     }
+ 
+@@ -602,6 +896,7 @@ class LocationSharingController extends ChangeNotifier {
+       }
+     }
+ 
++    final sendToken = ++_sendToken;
+     _isSendingLocation = true;
+     _lastSendAttemptAtUtc = now;
+ 
+@@ -616,15 +911,51 @@ class LocationSharingController extends ChangeNotifier {
+           consentVersion: state.consentVersion,
+         ),
+       );
+-      if (!_isGenerationValid(generation)) return;
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
+ 
+-      _lastSentLocation = location;
+-      _lastConfirmedServerAtUtc = result.receivedAtUtc;
+-      _gpsErrorType = null;
+-      _statusDetail = null;
+-      _setState(LocationSharingPhase.activeSharing);
++      // Kiểm tra phản hồi khớp đúng group_id, user_id và consent_version hiện tại (FIX 05).
++      if (result.groupId != groupId ||
++          result.userId != userId ||
++          result.consentVersion != state.consentVersion) {
++        _stopGpsTracking();
++        await _syncFromServer(
++          userId: userId,
++          groupId: groupId,
++          generation: generation,
++        );
++        return;
++      }
++
++      // Phân biệt rõ updated và ignored_stale_or_duplicate (FIX 05).
++      if (result.status == LocationUpdateStatus.updated) {
++        _lastSentLocation = PersonalLocation(
++          latitude: result.latitude,
++          longitude: result.longitude,
++          accuracyMeters: result.accuracyM ?? location.accuracyMeters,
++          capturedAt: result.capturedAtUtc,
++        );
++        _lastConfirmedServerAtUtc = result.receivedAtUtc;
++        _gpsErrorType = null;
++        _statusDetail = null;
++        _setState(LocationSharingPhase.activeSharing);
++      } else {
++        // ignored_stale_or_duplicate: không làm mới thời điểm cập nhật và kiểm tra lại TTL.
++        _checkTtlFreshness();
++      }
+     } on LocationApiException catch (e) {
+-      if (!_isGenerationValid(generation)) return;
++      if (!_isValidContext(
++        generation: generation,
++        userId: userId,
++        groupId: groupId,
++      )) {
++        return;
++      }
+       if (e.kind == LocationApiErrorKind.rateLimited) {
+         final waitSec = (e.retryAfterSeconds ?? 15).clamp(1, 120);
+         _rateLimitUntilUtc = _clockUtc().add(Duration(seconds: waitSec));
+@@ -635,14 +966,19 @@ class LocationSharingController extends ChangeNotifier {
+       }
+       if (e.kind == LocationApiErrorKind.sharingDisabled ||
+           e.kind == LocationApiErrorKind.consentVersionMismatch) {
+-        // Dừng gửi GPS ngay và đồng bộ lại trạng thái từ máy chủ.
+         _stopGpsTracking();
+-        await _syncFromServer(groupId: groupId, generation: generation);
++        await _syncFromServer(
++          userId: userId,
++          groupId: groupId,
++          generation: generation,
++        );
+         return;
+       }
+       _handleApiError(e, whileSharing: true);
+     } finally {
+-      _isSendingLocation = false;
++      if (_sendToken == sendToken) {
++        _isSendingLocation = false;
++      }
+     }
+   }
+ 
+@@ -709,10 +1045,65 @@ class LocationSharingController extends ChangeNotifier {
+     }
+   }
+ 
+-  bool _isGenerationValid(int generation) =>
+-      !_disposed && generation == _generation;
++  Future<bool> _safeHasPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    try {
++      return await _pendingRevokeStore.hasPendingRevoke(
++        userId: userId,
++        groupId: groupId,
++      );
++    } catch (_) {
++      return false;
++    }
++  }
++
++  Future<bool> _safeMarkPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    try {
++      await _pendingRevokeStore.markPendingRevoke(
++        userId: userId,
++        groupId: groupId,
++      );
++      return true;
++    } catch (_) {
++      return false;
++    }
++  }
++
++  Future<void> _safeClearPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    try {
++      await _pendingRevokeStore.clearPendingRevoke(
++        userId: userId,
++        groupId: groupId,
++      );
++    } catch (_) {
++      // Bỏ qua lỗi xóa cục bộ sau khi máy chủ đã xác nhận tắt.
++    }
++  }
++
++  bool _isValidContext({
++    required int generation,
++    required int userId,
++    required int groupId,
++  }) {
++    if (_disposed || generation != _generation || _groupId != groupId) {
++      return false;
++    }
++    final currentUser = _auth.currentSession;
++    return currentUser != null && currentUser.userId == userId;
++  }
+ 
+   void _stopGpsTracking() {
++    _sendToken++;
++    _isSendingLocation = false;
++    _isPollingSample = false;
+     _heartbeatTimer?.cancel();
+     _heartbeatTimer = null;
+     final sub = _gpsSubscription;
+@@ -722,6 +1113,11 @@ class LocationSharingController extends ChangeNotifier {
+     }
+   }
+ 
++  void _cancelPendingRevokeRetry() {
++    _pendingRevokeRetryTimer?.cancel();
++    _pendingRevokeRetryTimer = null;
++  }
++
+   void _setState(LocationSharingPhase next) {
+     _phase = next;
+     if (!_disposed) {
+@@ -734,6 +1130,7 @@ class LocationSharingController extends ChangeNotifier {
+     _disposed = true;
+     _generation++;
+     _stopGpsTracking();
++    _cancelPendingRevokeRetry();
+     super.dispose();
+   }
+ }
+diff --git a/lib/features/map/models/location_sharing_models.dart b/lib/features/map/models/location_sharing_models.dart
+index d887df1..1959db2 100644
+--- a/lib/features/map/models/location_sharing_models.dart
++++ b/lib/features/map/models/location_sharing_models.dart
+@@ -21,6 +21,15 @@ class LocationSharingState {
+     if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
+       throw const FormatException('Dữ liệu trạng thái chia sẻ không hợp lệ.');
+     }
++    final groupId = rawGroupId.toInt();
++    final consentVersion = rawVersion.toInt();
++    if (groupId < 1 ||
++        consentVersion < 0 ||
++        (rawEnabled && consentVersion < 1)) {
++      throw const FormatException(
++        'group_id hoặc consent_version trong phản hồi không hợp lệ.',
++      );
++    }
+ 
+     DateTime? parsedUpdated;
+     if (rawUpdated != null) {
+@@ -33,9 +42,9 @@ class LocationSharingState {
+     }
+ 
+     return LocationSharingState(
+-      groupId: rawGroupId.toInt(),
++      groupId: groupId,
+       isEnabled: rawEnabled,
+-      consentVersion: rawVersion.toInt(),
++      consentVersion: consentVersion,
+       consentUpdatedAtUtc: parsedUpdated,
+     );
+   }
+@@ -145,14 +154,37 @@ class LocationUpdateResult {
+       throw FormatException('Trạng thái cập nhật GPS không hợp lệ: $rawStatus');
+     }
+ 
++    final groupId = rawGroupId.toInt();
++    final userId = rawUserId.toInt();
++    final consentVersion = rawVersion.toInt();
++    final lat = rawLat.toDouble();
++    final lng = rawLng.toDouble();
++    final acc = rawAcc is num ? rawAcc.toDouble() : null;
++    if (groupId < 1 ||
++        userId < 1 ||
++        consentVersion < 1 ||
++        lat.isNaN ||
++        lat.isInfinite ||
++        lat < -90 ||
++        lat > 90 ||
++        lng.isNaN ||
++        lng.isInfinite ||
++        lng < -180 ||
++        lng > 180 ||
++        (acc != null && (acc.isNaN || acc.isInfinite || acc < 0))) {
++      throw const FormatException(
++        'Giá trị phản hồi cập nhật GPS không hợp lệ.',
++      );
++    }
++
+     return LocationUpdateResult(
+       status: status,
+-      groupId: rawGroupId.toInt(),
+-      userId: rawUserId.toInt(),
+-      consentVersion: rawVersion.toInt(),
+-      latitude: rawLat.toDouble(),
+-      longitude: rawLng.toDouble(),
+-      accuracyM: rawAcc is num ? rawAcc.toDouble() : null,
++      groupId: groupId,
++      userId: userId,
++      consentVersion: consentVersion,
++      latitude: lat,
++      longitude: lng,
++      accuracyM: acc,
+       capturedAtUtc: DateTime.parse(rawCap).toUtc(),
+       receivedAtUtc: DateTime.parse(rawRec).toUtc(),
+     );
+diff --git a/lib/features/map/screens/personal_map_screen.dart b/lib/features/map/screens/personal_map_screen.dart
+index d81ddd3..3eea7c9 100644
+--- a/lib/features/map/screens/personal_map_screen.dart
++++ b/lib/features/map/screens/personal_map_screen.dart
+@@ -106,7 +106,7 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+   @override
+   void didChangeAppLifecycleState(AppLifecycleState state) {
+     final sharing = _sharingController;
+-    if (sharing == null) return;
++    if (sharing == null || !_ownsSharingController) return;
+     if (state == AppLifecycleState.paused ||
+         state == AppLifecycleState.inactive ||
+         state == AppLifecycleState.detached) {
+diff --git a/lib/features/map/services/location_api_service.dart b/lib/features/map/services/location_api_service.dart
+index aa36324..636aa98 100644
+--- a/lib/features/map/services/location_api_service.dart
++++ b/lib/features/map/services/location_api_service.dart
+@@ -166,6 +166,11 @@ class HttpLocationApiService implements LocationApiService {
+   }
+ 
+   Map<String, dynamic> _parseHttpResponse(http.Response response) {
++    final retryAfterHeader = response.headers['retry-after'];
++    final retryAfterSeconds = retryAfterHeader == null
++        ? null
++        : int.tryParse(retryAfterHeader.trim());
++
+     Map<String, dynamic> decoded;
+     try {
+       final raw = jsonDecode(utf8.decode(response.bodyBytes));
+@@ -174,6 +179,31 @@ class HttpLocationApiService implements LocationApiService {
+       }
+       decoded = raw;
+     } catch (_) {
++      if (response.statusCode == 401) {
++        throw const LocationApiException(
++          kind: LocationApiErrorKind.unauthorized,
++          code: 'HTTP_401_NON_JSON',
++          message: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.',
++          statusCode: 401,
++        );
++      }
++      if (response.statusCode == 403) {
++        throw const LocationApiException(
++          kind: LocationApiErrorKind.forbidden,
++          code: 'HTTP_403_NON_JSON',
++          message: 'Bạn không có quyền truy cập chức năng này.',
++          statusCode: 403,
++        );
++      }
++      if (response.statusCode == 429) {
++        throw LocationApiException(
++          kind: LocationApiErrorKind.rateLimited,
++          code: 'HTTP_429_NON_JSON',
++          message: 'Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau.',
++          statusCode: 429,
++          retryAfterSeconds: retryAfterSeconds,
++        );
++      }
+       throw LocationApiException(
+         kind: LocationApiErrorKind.server,
+         code: 'INVALID_JSON_RESPONSE',
+@@ -198,18 +228,17 @@ class HttpLocationApiService implements LocationApiService {
+     }
+ 
+     final errorObj = decoded['error'];
+-    final code = errorObj is Map<String, dynamic>
+-        ? (errorObj['code'] as String?) ?? 'HTTP_${response.statusCode}'
++    final rawCode = errorObj is Map<String, dynamic> ? errorObj['code'] : null;
++    final rawMessage = errorObj is Map<String, dynamic>
++        ? errorObj['message']
++        : null;
++    final code = rawCode is String && rawCode.trim().isNotEmpty
++        ? rawCode.trim()
+         : 'HTTP_${response.statusCode}';
+-    final message = errorObj is Map<String, dynamic>
+-        ? (errorObj['message'] as String?) ?? 'Yêu cầu thất bại.'
++    final message = rawMessage is String && rawMessage.trim().isNotEmpty
++        ? rawMessage.trim()
+         : 'Yêu cầu thất bại (HTTP ${response.statusCode}).';
+ 
+-    final retryAfterHeader = response.headers['retry-after'];
+-    final retryAfterSeconds = retryAfterHeader == null
+-        ? null
+-        : int.tryParse(retryAfterHeader.trim());
+-
+     final LocationApiErrorKind kind;
+     if (response.statusCode == 401) {
+       kind = LocationApiErrorKind.unauthorized;
+diff --git a/test/map/location_sharing_test.dart b/test/map/location_sharing_test.dart
+index b4c211d..4cbcd16 100644
+--- a/test/map/location_sharing_test.dart
++++ b/test/map/location_sharing_test.dart
+@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
+ import 'package:http/http.dart' as http;
+ import 'package:http/testing.dart';
+ import 'package:material_ui/material_ui.dart';
++import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+ 
+ class _FakeGpsService implements PersonalGpsService {
+   _FakeGpsService({required this.onGetCurrent});
+@@ -395,11 +396,10 @@ void main() {
+       final enableFuture = controller.enableSharing();
+       await Future<void>.delayed(Duration.zero);
+ 
+-      // Người dùng bấm tắt trong lúc request bật chưa trả về.
+-      await controller.disableSharing();
+-      expect(controller.phase, LocationSharingPhase.disabled);
++      // Người dùng bấm tắt trong lúc request bật chưa trả về -> tuần tự hóa chạy tắt SAU bật.
++      final disableFuture = controller.disableSharing();
+ 
+-      // Response bật cũ đến muộn -> phải bị bỏ qua.
++      // Response bật cũ hoàn tất -> bị bỏ qua ở UI và ngay sau đó request tắt được gửi lên server.
+       enableCompleter.complete(
+         LocationSharingState(
+           groupId: 10,
+@@ -408,7 +408,8 @@ void main() {
+           consentUpdatedAtUtc: nowUtc,
+         ),
+       );
+-      await enableFuture;
++      await Future.wait([enableFuture, disableFuture]);
++      expect(api.toggleCalls, [true, false]);
+       expect(controller.phase, LocationSharingPhase.disabled);
+       expect(controller.hasActiveSubscription, isFalse);
+       expect(api.sentUpdates, isEmpty);
+@@ -612,4 +613,437 @@ void main() {
+       },
+     );
+   });
++
++  group('Prompt 04.1 Final Review Fixes (FIX 01 - FIX 07)', () {
++    test('[FIX 07] Xử lý 401/403 non-JSON, error sai kiểu và JSON thiếu/sai trường', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++
++      final api401 = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: MockClient(
++          (_) async => http.Response('<html>401</html>', 401),
++        ),
++      );
++      await expectLater(
++        () => api401.getSharingState(groupId: 10),
++        throwsA(
++          isA<LocationApiException>().having(
++            (e) => e.kind,
++            'kind',
++            LocationApiErrorKind.unauthorized,
++          ),
++        ),
++      );
++
++      final api403 = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: MockClient((_) async => http.Response('Forbidden', 403)),
++      );
++      await expectLater(
++        () => api403.getSharingState(groupId: 10),
++        throwsA(
++          isA<LocationApiException>().having(
++            (e) => e.kind,
++            'kind',
++            LocationApiErrorKind.forbidden,
++          ),
++        ),
++      );
++
++      final apiBadErr = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: MockClient(
++          (_) async => http.Response(
++            jsonEncode({
++              'ok': false,
++              'error': {
++                'code': 12345,
++                'message': ['not_string'],
++              },
++            }),
++            500,
++          ),
++        ),
++      );
++      await expectLater(
++        () => apiBadErr.getSharingState(groupId: 10),
++        throwsA(
++          isA<LocationApiException>().having((e) => e.code, 'code', 'HTTP_500'),
++        ),
++      );
++
++      final apiBadConsent = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: MockClient(
++          (_) async => http.Response(
++            jsonEncode({
++              'ok': true,
++              'data': {
++                'group_id': 10,
++                'is_enabled': true,
++                'consent_version': 0,
++                'consent_updated_at_utc': null,
++              },
++            }),
++            200,
++          ),
++        ),
++      );
++      await expectLater(
++        () => apiBadConsent.getSharingState(groupId: 10),
++        throwsA(
++          isA<LocationApiException>().having(
++            (e) => e.code,
++            'code',
++            'INVALID_RESPONSE_FORMAT',
++          ),
++        ),
++      );
++    });
++
++    test('[FIX 01/06] Tắt khi HTTP 500/503 giữ pending revoke và tự retry theo backoff thành công', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final store = InMemoryPendingRevokeStore();
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      var disableAttempts = 0;
++      final api = _FakeLocationApiService()
++        ..onSetSharingEnabled = (gid, enabled) async {
++          if (!enabled) {
++            disableAttempts++;
++            if (disableAttempts == 1) {
++              throw const LocationApiException(
++                kind: LocationApiErrorKind.server,
++                code: 'INTERNAL_SERVER_ERROR',
++                message: 'HTTP 500',
++                statusCode: 500,
++              );
++            }
++          }
++          return LocationSharingState(
++            groupId: gid,
++            isEnabled: enabled,
++            consentVersion: 1,
++            consentUpdatedAtUtc: nowUtc,
++          );
++        };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        pendingRevokeStore: store,
++        initialGroupId: 10,
++        pendingRevokeRetryDelays: const [Duration(milliseconds: 30)],
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      await controller.enableSharing();
++      await controller.disableSharing();
++
++      // Lần 1 gặp HTTP 500 -> giữ pending revoke và lên lịch backoff retry.
++      expect(controller.phase, LocationSharingPhase.pendingServerDisable);
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isTrue);
++      expect(controller.hasPendingRevokeRetryTimer, isTrue);
++
++      // Chờ backoff retry tự động chạy ở foreground -> máy chủ xác nhận tắt.
++      await Future<void>.delayed(const Duration(milliseconds: 80));
++      expect(controller.phase, LocationSharingPhase.disabled);
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 10), isFalse);
++      expect(disableAttempts, 2);
++    });
++
++    test('[FIX 01] Đóng app khi đang tắt + khởi động lại đọc pending revoke từ SQLite thật (FFI)', () async {
++      sqfliteFfiInit();
++      final sqliteStore = SqlitePendingRevokeStore(
++        databaseFactoryOverride: databaseFactoryFfi,
++      );
++      addTearDown(sqliteStore.close);
++      await sqliteStore.clearPendingRevoke(userId: 77, groupId: 55);
++
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      const session77 = AuthSession(
++        userId: 77,
++        fullName: 'SQLite User',
++        role: 'user',
++        accessToken: 'tok_77',
++      );
++      final auth = DevMockAuthSessionProvider(initialSession: session77);
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc,
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final stuckDisable = Completer<LocationSharingState>();
++      final api1 = _FakeLocationApiService()
++        ..onSetSharingEnabled = (_, _) => stuckDisable.future;
++
++      final c1 = LocationSharingController(
++        authProvider: auth,
++        apiService: api1,
++        gpsService: gps,
++        pendingRevokeStore: sqliteStore,
++        initialGroupId: 55,
++      );
++      final disableFut = c1.disableSharing();
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      // Đóng app (dispose) trước khi API tắt hoàn tất -> SQLite đã lưu pending revoke trước đó!
++      c1.dispose();
++      expect(
++        await sqliteStore.hasPendingRevoke(userId: 77, groupId: 55),
++        isTrue,
++      );
++      stuckDisable.completeError(
++        const LocationApiException(
++          kind: LocationApiErrorKind.network,
++          code: 'ABORTED',
++          message: 'aborted',
++        ),
++      );
++      await disableFut;
++
++      // Mở lại ứng dụng với controller mới -> đọc SQLite thật và đẩy tắt lên máy chủ.
++      final api2 = _FakeLocationApiService();
++      final c2 = LocationSharingController(
++        authProvider: auth,
++        apiService: api2,
++        gpsService: gps,
++        pendingRevokeStore: sqliteStore,
++        initialGroupId: 55,
++      );
++      addTearDown(c2.dispose);
++      await c2.initialize();
++
++      expect(api2.toggleCalls, [false]);
++      expect(c2.phase, LocationSharingPhase.disabled);
++      expect(
++        await sqliteStore.hasPendingRevoke(userId: 77, groupId: 55),
++        isFalse,
++      );
++    });
++
++    test('[FIX 05] ignored_stale_or_duplicate không làm mới thời điểm cập nhật & kiểm tra TTL', () async {
++      var nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final firstConfirmedAt = nowUtc.add(const Duration(seconds: 2));
++      var updateCalls = 0;
++      final api = _FakeLocationApiService();
++      api.onSetSharingEnabled = (gid, enabled) async => LocationSharingState(
++        groupId: gid,
++        isEnabled: enabled,
++        consentVersion: 1,
++        consentUpdatedAtUtc: nowUtc,
++      );
++      api.onUpdateMyLocation = (req) async {
++        updateCalls++;
++        return LocationUpdateResult(
++          status: updateCalls == 1
++              ? LocationUpdateStatus.updated
++              : LocationUpdateStatus.ignoredStaleOrDuplicate,
++          groupId: req.groupId,
++          userId: testSession.userId,
++          consentVersion: req.consentVersion,
++          latitude: req.latitude,
++          longitude: req.longitude,
++          accuracyM: req.accuracyM,
++          capturedAtUtc: req.capturedAtUtc,
++          receivedAtUtc: updateCalls == 1
++              ? firstConfirmedAt
++              : firstConfirmedAt.add(const Duration(seconds: 30)),
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        initialGroupId: 10,
++        updateInterval: const Duration(seconds: 5),
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      await controller.enableSharing();
++      expect(controller.lastConfirmedServerAtUtc, firstConfirmedAt);
++
++      // Gửi mẫu trùng -> backend trả ignored_stale_or_duplicate -> không làm mới lastConfirmedServerAtUtc.
++      nowUtc = nowUtc.add(const Duration(seconds: 10));
++      gps.emitPosition(
++        PersonalLocation(
++          latitude: 10.8050,
++          longitude: 106.7190,
++          accuracyMeters: 6.0,
++          capturedAt: nowUtc,
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      expect(controller.lastConfirmedServerAtUtc, firstConfirmedAt);
++    });
++
++    test('[FIX 03] Đổi đoàn dừng GPS đoàn cũ & Logout online/offline hoạt động an toàn', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final store = InMemoryPendingRevokeStore();
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      var offline = false;
++      final api = _FakeLocationApiService();
++      api.onGetSharingState = (gid) async => LocationSharingState(
++        groupId: gid,
++        isEnabled: false,
++        consentVersion: 0,
++        consentUpdatedAtUtc: null,
++      );
++      api.onSetSharingEnabled = (gid, enabled) async {
++        if (offline) {
++          throw const LocationApiException(
++            kind: LocationApiErrorKind.network,
++            code: 'NETWORK_ERROR',
++            message: 'offline',
++          );
++        }
++        return LocationSharingState(
++          groupId: gid,
++          isEnabled: enabled,
++          consentVersion: enabled ? 2 : 2,
++          consentUpdatedAtUtc: nowUtc,
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        pendingRevokeStore: store,
++        initialGroupId: 10,
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      await controller.enableSharing();
++      expect(controller.groupId, 10);
++      expect(controller.consentVersion, 2);
++
++      // Đổi sang đoàn 20 -> dừng GPS đoàn 10, xóa consent_version cũ.
++      await controller.switchGroup(20);
++      expect(controller.groupId, 20);
++      expect(controller.consentVersion, 0);
++      expect(controller.hasActiveSubscription, isFalse);
++
++      // Bật ở đoàn 20 rồi logout khi offline -> không chặn logout và lưu pending revoke cho (10, 20).
++      await controller.enableSharing();
++      offline = true;
++      final revokedOk = await controller.revokeBeforeLogout();
++      expect(revokedOk, isFalse);
++      expect(controller.hasActiveSubscription, isFalse);
++      expect(await store.hasPendingRevoke(userId: 10, groupId: 20), isTrue);
++    });
++
++    test('[FIX 04/06] Background/resume nhiều lần không rò rỉ timer hay subscription', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      var serverEnabled = false;
++      final api = _FakeLocationApiService();
++      api.onGetSharingState = (gid) async => LocationSharingState(
++        groupId: gid,
++        isEnabled: serverEnabled,
++        consentVersion: serverEnabled ? 1 : 0,
++        consentUpdatedAtUtc: serverEnabled ? nowUtc : null,
++      );
++      api.onSetSharingEnabled = (gid, enabled) async {
++        serverEnabled = enabled;
++        return LocationSharingState(
++          groupId: gid,
++          isEnabled: enabled,
++          consentVersion: 1,
++          consentUpdatedAtUtc: nowUtc,
++        );
++      };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        initialGroupId: 10,
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      await controller.enableSharing();
++      expect(gps.activeListeners, 1);
++
++      for (var i = 0; i < 3; i++) {
++        controller.onAppPaused();
++        expect(controller.hasActiveSubscription, isFalse);
++        expect(controller.hasActiveTimer, isFalse);
++        expect(gps.activeListeners, 0);
++
++        await controller.onAppResumed();
++        expect(controller.hasActiveSubscription, isTrue);
++        expect(controller.hasActiveTimer, isTrue);
++        expect(gps.activeListeners, 1);
++      }
++    });
++  });
+ }
+
+

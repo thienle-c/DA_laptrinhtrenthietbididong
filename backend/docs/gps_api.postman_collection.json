@@ -1,0 +1,150 @@
+{
+  "info": {
+    "name": "CMP177 - GPS & Location Sharing API (Thiện)",
+    "description": "Postman Collection cho 4 REST API phân hệ GPS (Prompt 03/04). Tự động tạo timestamp UTC hiện tại và đồng bộ consent_version từ response. Không chứa token hay mật khẩu thật.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8080" },
+    { "key": "bearer_token", "value": "YOUR_ACCESS_TOKEN" },
+    { "key": "group_id", "value": "10" },
+    { "key": "consent_version", "value": "1" },
+    { "key": "captured_at_utc", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "API 01 - Lấy trạng thái chia sẻ vị trí",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
+              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["locations", "sharing.php"],
+          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
+        }
+      }
+    },
+    {
+      "name": "API 02a - Bật chia sẻ vị trí",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number') {",
+              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"is_enabled\": true\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["locations", "sharing.php"],
+          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
+        }
+      }
+    },
+    {
+      "name": "API 02b - Tắt chia sẻ vị trí",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"is_enabled\": false\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["locations", "sharing.php"],
+          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
+        }
+      }
+    },
+    {
+      "name": "API 03 - Gửi vị trí GPS cá nhân",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('captured_at_utc', new Date().toISOString());"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"latitude\": 10.8017000,\n  \"longitude\": 106.7145000,\n  \"accuracy_m\": 8.5,\n  \"captured_at_utc\": \"{{captured_at_utc}}\",\n  \"consent_version\": {{consent_version}}\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/locations/me.php?group_id={{group_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["locations", "me.php"],
+          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
+        }
+      }
+    },
+    {
+      "name": "API 04 - Lấy danh sách vị trí trong đoàn",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/locations/index.php?group_id={{group_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["locations", "index.php"],
+          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
+        }
+      }
+    }
+  ]
+}

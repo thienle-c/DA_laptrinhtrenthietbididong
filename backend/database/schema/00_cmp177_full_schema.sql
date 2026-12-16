@@ -233,8 +233,11 @@ CREATE TABLE location_shares (
   group_id BIGINT UNSIGNED NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
   is_enabled TINYINT(1) NOT NULL DEFAULT 0,
-  consent_updated_at_utc DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  consent_updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (group_id, user_id),
+  KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id),
+  CONSTRAINT chk_location_shares_is_enabled CHECK (is_enabled IN (0, 1)),
   CONSTRAINT fk_location_shares_membership FOREIGN KEY (group_id, user_id)
     REFERENCES group_members(group_id, user_id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -242,13 +245,19 @@ CREATE TABLE location_shares (
 CREATE TABLE group_locations (
   group_id BIGINT UNSIGNED NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
+  consent_version BIGINT UNSIGNED NOT NULL DEFAULT 1,
   latitude DECIMAL(10,7) NOT NULL,
   longitude DECIMAL(10,7) NOT NULL,
   accuracy_m DECIMAL(8,2) NULL,
-  captured_at_utc DATETIME NOT NULL,
-  received_at_utc DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  captured_at_utc DATETIME(3) NOT NULL,
+  received_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (group_id, user_id),
   KEY idx_group_locations_captured (group_id, captured_at_utc),
+  KEY idx_group_locations_group_received (group_id, received_at_utc),
+  CONSTRAINT chk_group_locations_latitude CHECK (latitude >= -90.0000000 AND latitude <= 90.0000000),
+  CONSTRAINT chk_group_locations_longitude CHECK (longitude >= -180.0000000 AND longitude <= 180.0000000),
+  CONSTRAINT chk_group_locations_accuracy CHECK (accuracy_m IS NULL OR accuracy_m >= 0.00),
+  CONSTRAINT chk_group_locations_consent_version CHECK (consent_version >= 1),
   CONSTRAINT fk_group_locations_share FOREIGN KEY (group_id, user_id)
     REFERENCES location_shares(group_id, user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
