@@ -405,69 +405,94 @@ final class LocationRepository
         int $ttlSeconds,
         int $maxFutureSkewSeconds
     ): array {
-        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
-
-        $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
-        $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
-
-        $stmt = $pdo->prepare(
-            "SELECT gm.user_id,
-                    u.full_name AS display_name,
-                    gm.role,
-                    gl.latitude,
-                    gl.longitude,
-                    gl.accuracy_m,
-                    gl.captured_at_utc,
-                    gl.received_at_utc
-             FROM location_shares ls
-             INNER JOIN group_members gm
-               ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
-             INNER JOIN tour_groups tg
-               ON tg.id = gm.group_id
-             INNER JOIN users u
-               ON u.id = gm.user_id
-             INNER JOIN group_locations gl
-               ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
-             WHERE ls.group_id = :group_id
-               AND ls.is_enabled = 1
-               AND gm.status = 'active'
-               AND tg.status = 'active'
-               AND u.status = 'active'
-               AND gl.consent_version = ls.consent_version
-               AND gl.captured_at_utc >= ls.consent_updated_at_utc
-               AND gl.received_at_utc >= ls.consent_updated_at_utc
-               AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
-               AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
-               AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
-             ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
-        );
-        $stmt->execute([
-            ':group_id' => $groupId,
-            ':ttl_received' => $ttlSeconds,
-            ':ttl_captured' => $ttlSeconds,
-            ':max_future_skew' => $maxFutureSkewSeconds,
-        ]);
-
-        $locations = [];
-        foreach ($stmt->fetchAll() as $row) {
-            $locations[] = [
-                'user_id' => (int) $row['user_id'],
-                'display_name' => (string) $row['display_name'],
-                'role' => (string) $row['role'],
-                'latitude' => (float) $row['latitude'],
-                'longitude' => (float) $row['longitude'],
-                'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
-                'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
-                'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
-            ];
+        // Đọc trong cùng một snapshot transaction (REPEATABLE READ) và kiểm tra quyền người xem
+        // trực tiếp trong cùng câu truy vấn vị trí để tránh chênh lệch quyền giữa hai bước.
+        $startedTx = !$pdo->inTransaction();
+        if ($startedTx) {
+            $pdo->beginTransaction();
         }
+        try {
+            self::requireActiveGroupMember($pdo, $groupId, $userId, false);
 
-        return [
-            'group_id' => $groupId,
-            'server_time_utc' => $serverTimeIso,
-            'location_ttl_seconds' => $ttlSeconds,
-            'locations' => $locations,
-        ];
+            $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
+            $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
+
+            $stmt = $pdo->prepare(
+                "SELECT gm.user_id,
+                        u.full_name AS display_name,
+                        gm.role,
+                        gl.latitude,
+                        gl.longitude,
+                        gl.accuracy_m,
+                        gl.captured_at_utc,
+                        gl.received_at_utc
+                 FROM location_shares ls
+                 INNER JOIN group_members gm
+                   ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
+                 INNER JOIN tour_groups tg
+                   ON tg.id = gm.group_id
+                 INNER JOIN users u
+                   ON u.id = gm.user_id
+                 INNER JOIN group_locations gl
+                   ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
+                 INNER JOIN group_members viewer_gm
+                   ON viewer_gm.group_id = tg.id
+                  AND viewer_gm.user_id = :viewer_user_id
+                  AND viewer_gm.status = 'active'
+                 INNER JOIN users viewer_u
+                   ON viewer_u.id = viewer_gm.user_id
+                  AND viewer_u.status = 'active'
+                 WHERE ls.group_id = :group_id
+                   AND ls.is_enabled = 1
+                   AND gm.status = 'active'
+                   AND tg.status = 'active'
+                   AND u.status = 'active'
+                   AND gl.consent_version = ls.consent_version
+                   AND gl.captured_at_utc >= ls.consent_updated_at_utc
+                   AND gl.received_at_utc >= ls.consent_updated_at_utc
+                   AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
+                   AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
+                   AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
+                 ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
+            );
+            $stmt->execute([
+                ':viewer_user_id' => $userId,
+                ':group_id' => $groupId,
+                ':ttl_received' => $ttlSeconds,
+                ':ttl_captured' => $ttlSeconds,
+                ':max_future_skew' => $maxFutureSkewSeconds,
+            ]);
+
+            $locations = [];
+            foreach ($stmt->fetchAll() as $row) {
+                $locations[] = [
+                    'user_id' => (int) $row['user_id'],
+                    'display_name' => (string) $row['display_name'],
+                    'role' => (string) $row['role'],
+                    'latitude' => (float) $row['latitude'],
+                    'longitude' => (float) $row['longitude'],
+                    'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
+                    'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
+                    'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
+                ];
+            }
+
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->commit();
+            }
+
+            return [
+                'group_id' => $groupId,
+                'server_time_utc' => $serverTimeIso,
+                'location_ttl_seconds' => $ttlSeconds,
+                'locations' => $locations,
+            ];
+        } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**

@@ -1,0 +1,928 @@
+﻿# BAO CAO REVIEW PROMPT 04 — FLUTTER GPS LOCATION SHARING (THIEN - CMP177)
+Branch: main | Base commit: 8d91405 | Flutter: 3.50.0 / Dart: 3.14.0 | PHP: 8.1.10 | MySQL: 8.0.30
+Trang thai: IMPLEMENTED - PENDING LIVE ANDROID E2E VERIFICATION (chua co thiet bi Android ket noi truc tiep trong phien nay)
+Ket qua kiem thu tu dong:
+- Backend HTTP API Regression: 62 PASS, 0 FAIL
+- Backend GPS DB Regression: 37 PASS, 0 FAIL
+- Flutter analyze (map + unified_shell + test/map): No issues found!
+- Flutter test (toan du an): 54 PASS, 0 FAIL
+- Android Debug APK (lib/main_integration.dart): BUILD SUCCESSFUL
+
+## git diff --stat
+backend/core/LocationRateLimiter.php              |   64 +-
+ backend/core/LocationRepository.php               |  143 +-
+ backend/docs/gps_api.postman_collection.json      |   46 +-
+ backend/tests/gps_api_integration_test.php        |   40 +
+ lib/app/unified_shell.dart                        |   13 +-
+ lib/features/map/screens/personal_map_screen.dart |   90 +-
+ prompt_03_review.txt                              | 3644 +++++++++++++--------
+ 7 files changed, 2587 insertions(+), 1453 deletions(-)
+
+## git status --short
+M backend/core/LocationRateLimiter.php
+ M backend/core/LocationRepository.php
+ M backend/docs/gps_api.postman_collection.json
+ M backend/tests/gps_api_integration_test.php
+ M lib/app/unified_shell.dart
+ M lib/features/map/screens/personal_map_screen.dart
+ M prompt_03_review.txt
+?? docs/GPS_FLUTTER_SHARING.md
+?? lib/features/map/controllers/location_sharing_controller.dart
+?? lib/features/map/models/location_sharing_models.dart
+?? lib/features/map/services/location_api_service.dart
+?? lib/features/map/services/pending_revoke_store.dart
+?? lib/features/map/widgets/
+?? test/map/location_sharing_test.dart
+
+## Backend Test Log (MySQL 8.0.30 co lap)
+No syntax errors detected in backend\core\LocationRateLimiter.php
+No syntax errors detected in backend\core\LocationRepository.php
+No syntax errors detected in backend\tests\gps_api_integration_test.php
+2026-12-16T06:19:34.994337Z 0 [Warning] [MY-013829] [Server] Missing data directory for ICU regular expressions: 
+C:\laragon\bin\mysql\mysql-8.0.30-winx64\lib\private\.
+2026-12-16T06:19:35.282427Z 6 [Warning] [MY-010453] [Server] root@localhost is created with an empty password ! Please 
+consider switching off the --initialize-insecure option.
+=== BACKEND HTTP API REGRESSION (62 CASES) ===
+PHP version: 8.1.10 | MySQL version: 8.0.30
+Isolated API test DB: cmp177_gps_api_test_4a5b6c7d | API base: http://127.0.0.1:8089
+
+[01] PASS Request khÃ´ng cÃ³ token -> 401
+[02] PASS Token khÃ´ng há»£p lá»‡ -> 401
+[03] PASS Token háº¿t háº¡n -> 401
+[04] PASS TÃ i khoáº£n bá»‹ khÃ³a -> 401
+[05] PASS NgÆ°á»i dÃ¹ng khÃ´ng thuá»™c Ä‘oÃ n -> 403
+[06] PASS ThÃ nh viÃªn chÆ°a active (invited) -> 403
+[07] PASS Chá»‰ Ä‘áº·t tour chÆ°a vÃ o Ä‘oÃ n -> 403
+[08] PASS ThÃ nh viÃªn Ä‘oÃ n A truy cáº­p Ä‘oÃ n B -> 403
+[09] PASS Giáº£ máº¡o user_id/role bá»‹ bá» qua, ghi Ä‘Ãºng user_id tá»« token
+[10] PASS ÄoÃ n khÃ´ng cÃ²n hoáº¡t Ä‘á»™ng (completed) -> 403
+[11] PASS Tráº¡ng thÃ¡i máº·c Ä‘á»‹nh lÃ  táº¯t
+[12] PASS Báº­t chia sáº» láº§n Ä‘áº§u -> v=1
+[13] PASS Gá»­i láº¡i yÃªu cáº§u báº­t giá»¯ nguyÃªn phiÃªn
+[14] PASS Táº¯t chia sáº» -> is_enabled=false
+[15] PASS Gá»­i láº¡i yÃªu cáº§u táº¯t khÃ´ng gÃ¢y lá»—i
+[16] PASS Táº¯t chia sáº» xÃ³a tá»a Ä‘á»™ trong DB
+[17] PASS Báº­t láº¡i táº¡o phiÃªn má»›i -> v=2
+[18] PASS Báº­t láº¡i khÃ´ng khÃ´i phá»¥c tá»a Ä‘á»™ cÅ©
+[19] PASS TrÆ°á»Ÿng Ä‘oÃ n chÆ°a Ä‘á»“ng Ã½ chia sáº» khÃ´ng hiá»ƒn thá»‹
+[20] PASS ThÃ nh viÃªn khÃ´ng thá»ƒ thay Ä‘á»•i chia sáº» cá»§a ngÆ°á»i khÃ¡c
+[21] PASS Gá»­i tá»a Ä‘á»™ há»£p lá»‡ -> 200 updated
+[22] PASS Latitude ngoÃ i giá»›i háº¡n -> 422 INVALID_COORDINATES
+[23] PASS Longitude ngoÃ i giá»›i háº¡n -> 422 INVALID_COORDINATES
+[24] PASS Accuracy Ã¢m hoáº·c vÆ°á»£t DECIMAL(8,2) -> 422
+[25] PASS Thiáº¿u trÆ°á»ng báº¯t buá»™c -> 400 INVALID_REQUEST
+[26] PASS Kiá»ƒu dá»¯ liá»‡u khÃ´ng há»£p lá»‡ -> 422
+[27] PASS Timestamp sai Ä‘á»‹nh dáº¡ng (thiáº¿u Z) -> 422
+[28] PASS GPS quÃ¡ cÅ© (-400s) -> 422 INVALID_LOCATION_TIMESTAMP
+[29] PASS GPS á»Ÿ tÆ°Æ¡ng lai vÆ°á»£t ngÆ°á»¡ng (+600s) -> 422
+[30] PASS GPS cÅ© hÆ¡n vá»‹ trÃ­ hiá»‡n táº¡i -> 200 ignored_stale_or_duplicate
+[31] PASS GPS trÃ¹ng timestamp khÃ´ng lÃ m má»›i received_at_utc
+[32] PASS consent_version khÃ´ng há»£p lá»‡ (0) -> 400
+[33] PASS Gá»­i GPS khi chia sáº» Ä‘ang táº¯t -> 409 LOCATION_SHARING_DISABLED
+[34] PASS Gá»­i GPS sau khi rá»i Ä‘oÃ n -> 403 GROUP_ACCESS_DENIED
+[35] PASS Gá»­i GPS thuá»™c phiÃªn chia sáº» cÅ© -> 409 CONSENT_VERSION_MISMATCH
+[36] PASS Gá»­i GPS vÆ°á»£t giá»›i háº¡n táº§n suáº¥t (tÃ­nh cáº£ request lá»—i) -> 429 â€” limit=15/min
+[37] PASS Láº¥y danh sÃ¡ch vá»‹ trÃ­ cÃ¹ng Ä‘oÃ n A
+[38] PASS KhÃ´ng lá»™ dá»¯ liá»‡u Ä‘oÃ n B (user 6)
+[44] PASS PhÃ¢n biá»‡t Ä‘Ãºng role vÃ  sáº¯p xáº¿p leader -> guide -> member â€” leader,guide,member
+[46] PASS KhÃ´ng lá»™ email/phone/password/token trong response
+[39] PASS KhÃ´ng hiá»ƒn thá»‹ ngÆ°á»i Ä‘Ã£ táº¯t chia sáº»
+[40] PASS KhÃ´ng hiá»ƒn thá»‹ GPS háº¿t háº¡n (received > TTL)
+[41] PASS KhÃ´ng hiá»ƒn thá»‹ GPS cÅ© vá»«a Ä‘Æ°á»£c server nháº­n (captured > TTL)
+[42] PASS KhÃ´ng hiá»ƒn thá»‹ ngÆ°á»i Ä‘Ã£ rá»i Ä‘oÃ n
+[43] PASS KhÃ´ng hiá»ƒn thá»‹ tá»a Ä‘á»™ thuá»™c phiÃªn chia sáº» cÅ©
+[45] PASS Danh sÃ¡ch rá»—ng [] khi khÃ´ng cÃ³ ai chia sáº»
+[49] PASS Hai yÃªu cáº§u báº­t chia sáº» Ä‘á»“ng thá»i -> 1 dÃ²ng v=1
+[47] PASS Hai thiáº¿t bá»‹ gá»­i GPS Ä‘á»“ng thá»i -> giá»¯ tá»a Ä‘á»™ má»›i hÆ¡n
+[48] PASS Gá»­i GPS Ä‘á»“ng thá»i táº¯t chia sáº» -> khÃ´ng rÃ² rá»‰ tá»a Ä‘á»™
+[50] PASS GPS phiÃªn cÅ© Ä‘áº¿n sau khi báº­t láº¡i -> 409 CONSENT_VERSION_MISMATCH
+[51] PASS Rá»i Ä‘oÃ n Ä‘á»“ng thá»i ghi GPS -> 403 & 0 dÃ²ng group_locations
+[52] PASS Transaction rollback khi cÃ³ lá»—i -> khÃ´ng lÆ°u thay Ä‘á»•i dá»Ÿ
+[53] PASS Retry deadlock (1213) thÃ nh cÃ´ng á»Ÿ láº§n thá»­ thá»© 2
+[54] PASS Retry vÆ°á»£t giá»›i háº¡n (1205) -> 503 TRANSACTION_RETRY_EXHAUSTED
+[55] PASS KhÃ´ng cÃ³ báº£n ghi vá»‹ trÃ­ trÃ¹ng láº·p
+[57] PASS API xÃ¡c thá»±c hiá»‡n táº¡i (/thien/session_context.php) hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng
+[58] PASS API Ä‘oÃ n hiá»‡n táº¡i (/chat/messages.php) hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng
+[59] PASS Cáº¥u trÃºc database khÃ´ng thay Ä‘á»•i ngoÃ i pháº¡m vi (16 báº£ng, 24 FK)
+[60] PASS Schema & Migration 005 tÆ°Æ¡ng thÃ­ch 100% vá»›i API má»›i
+[61] PASS [P04-4.3] Rate limiter lá»—i lÆ°u trá»¯ -> 503 RATE_LIMITER_UNAVAILABLE khÃ´ng lá»™ Ä‘Æ°á»ng dáº«n
+[62] PASS [P04-4.3] Rate limiter phá»¥c há»“i khi file JSON bá»‹ há»ng vÃ  váº«n giá»›i háº¡n táº§n suáº¥t
+[63] PASS [P04-4.4] Postman Collection dÃ¹ng timestamp Ä‘á»™ng & consent_version tháº­t, khÃ´ng token tháº­t
+
+API INTEGRATION SUMMARY: 62 PASS, 0 FAIL (Test #56 cháº¡y riÃªng báº±ng gps_database_test.php)
+=== BACKEND GPS DB REGRESSION (37 CASES) ===
+MySQL test server version: 8.0.30
+Isolated test database: cmp177_gps_test_4e5f6a7b
+
+[01] PASS Migration 004 + 005 chay thanh cong â€” CHECK=5, DATETIME_PRECISION=3
+[02] PASS Khoa chinh location_shares (ma loi 1062) â€” MySQL 1062 ER_DUP_ENTRY
+[03] PASS Khoa ngoai membership & share (ma loi 1452) â€” MySQL 1452 ER_NO_REFERENCED_ROW_2
+[04] PASS Khong tao nhieu ban ghi vi tri (ma loi 1062) â€” status=updated, duplicate=1062
+[05] PASS 5 CHECK constraint (ma loi 3819) â€” MySQL 3819 cho ca 5 rang buoc
+[06] PASS Trang thai chia se mac dinh la tat â€” is_enabled=0, consent_version=0
+[07] PASS Cap nhat vi tri moi nhat â€” status=updated, lat=10.8055000
+[08] PASS Khong de vi tri cu ghi de vi tri moi â€” status=ignored_stale_or_duplicate
+[09] PASS Truy van thanh vien dang chia se trong doan A â€” 2 thanh vien (leader truoc)
+[10] PASS Khong tra ve vi tri nguoi da tat chia se â€” Chi con user_id=1
+[11] PASS Khong tra ve vi tri qua han (received_at_utc > 180s) â€” Loai bo user_id=3
+[12] PASS Khong tron du lieu vi tri giua doan A va doan B â€” Doan A=[1], Doan B=[4]
+[13] PASS Thanh vien roi doan ngung hien thi vi tri â€” 0 ban ghi cho doan A
+[14] PASS Bat lai chia se khong lam xuat hien vi tri cu â€” User 2 bat lai khong lo toa do cu
+[15] PASS Cac bang nghiep vu cu khong bi anh huong â€” tables=16, fks=24
+[17] PASS [FIX 01] GPS cu (captured>180s) vua duoc server nhan khong hien thi â€” Loai user_id=3
+[18] PASS [FIX 02] GPS trung timestamp khong lam moi received_at_utc â€” status=ignored_stale_or_duplicate
+[19] PASS [FIX 01] GPS thoi gian tuong lai (+600s) khong hien thi â€” Chan boi max_future_skew=60s
+[20] PASS [FIX 04] GPS tu phien cu den muon bi tu choi â€” status=rejected_invalid_session
+[21] PASS [FIX 03/04] Bat/tat trong cung 1 giay tang version & ms â€” v2 -> v3
+[22] PASS [FIX 04] Bat chia se lap lai giu nguyen phien hien tai â€” Giu v3
+[23] PASS [FIX 04] Roi doan roi tham gia lai khong tu bat chia se â€” is_enabled=0
+[26] PASS [02.2] Phien moi gap ban ghi cu con sot cap nhat DONG NHAT 6 cot (khong partial update) â€” v=4, lat=10.8088000, acc=5.50
+[27] PASS [02.2] Migration 005 chay lai khong thuc hien ALTER TABLE thua â€” Com_alter_table delta=0
+[28] PASS [02.2] Phuc hoi khi 005 gian doan & khong tu khoi phuc phien chia se cu â€” is_enabled=0, da xoa toa do chua co phien
+[29] PASS [02.2] Migration 005 chan du lieu toa do hong truoc CHECK (ma loi 1644) â€” SIGNAL 45000 (MySQL 1644)
+[31] PASS [02.2] Phan biet 3 trang thai UPSERT â€” rejected + ignored + updated
+[32] PASS [Concurrency #1] 2 ket noi bat chia se dong thoi khi chua co dong share â€” ca 2 thanh cong, 1 dong v=1
+[33] PASS [Concurrency #2] Gui GPS dong thoi voi tat chia se (2 ket noi) â€” worker status=rejected_invalid_session, rows=0
+[34] PASS [Concurrency #3] 2 ket noi gui GPS sai thu tu thoi gian â€” new=updated, old=ignored_stale_or_duplicate
+[35] PASS [Concurrency #4] 2 ket noi: GPS phien cu den sau khi bat lai â€” oldV=2, newV=3, status=rejected_invalid_session
+[36] PASS [Concurrency #5] Roi doan dong thoi voi ghi GPS (khong deadlock) â€” worker status=rejected_invalid_session, gm=left
+[30] PASS [02.2] Rollback 005 go consent_version & ms, giu nguyen dong du lieu â€” precision=0, rows=3
+[16] PASS Rollback migration 005 + 004 an toan tren DB kiem thu â€” CHECK=0, rows=3
+[37] PASS [02.2] Du lieu users va tour_bookings khong doi sau migration/rollback â€” users=6, bookings=1
+[24] PASS [FIX 06] Migration 005 phuc hoi DB chay do 004 & chay lap 0 ALTER â€” CHECK=5, rerun ALTER=0
+[25] PASS [FIX 06] Full schema cai moi + 005 no-op (0 ALTER) â€” tables=16, fks=24, checks=5, rerun ALTER=0
+
+SUMMARY: 37 PASS, 0 FAIL
+
+## Flutter Test Log
+00:00 +0: loading D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart
+00:00 +0: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Parse response tráº¡ng thÃ¡i chia sáº» & consent_version
+00:00 +1: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Táº¡o payload GPS há»£p lá»‡ (UTC Z, khÃ´ng gá»­i user_id/role)
+00:00 +2: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Xá»­ lÃ½ JSON khÃ´ng há»£p lá»‡ tá»« mÃ¡y chá»§
+00:00 +3: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Xá»­ lÃ½ API timeout
+00:00 +4: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Flutter Unit Tests (API Service & Models) Xá»­ lÃ½ lá»—i 401, 403, 429 Retry-After vÃ  409 consent_version
+00:00 +5: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) Tráº¡ng thÃ¡i máº·c Ä‘á»‹nh, Ä‘á»“ng bá»™ backend, báº­t/táº¯t thÃ nh cÃ´ng vÃ  1 timer/subscription
+00:00 +6: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) Response báº­t chia sáº» Ä‘áº¿n muá»™n sau khi Ä‘Ã£ táº¯t khÃ´ng ghi Ä‘Ã¨ tráº¡ng thÃ¡i má»›i
+00:00 +7: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) Táº¯t chia sáº» khi máº¥t máº¡ng -> lÆ°u pending revoke vÃ  khÃ´ng tá»± báº­t láº¡i khi cÃ³ máº¡ng
+00:00 +8: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) KhÃ´ng gá»­i tá»a Ä‘á»™ offline Ä‘Ã£ quÃ¡ háº¡n TTL vÃ  há»§y sáº¡ch tÃ¡c vá»¥ khi dispose
+00:00 +9: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:00 +10: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:00 +11: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:01 +12: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:01 +13: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:01 +14: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:01 +15: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:02 +16: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:02 +17: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:02 +18: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:02 +19: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:02 +20: D:/DA_laptrinhtrenthietbididong/test/map/location_sharing_test.dart: Controller & Widget Tests (LocationSharingController) LocationSharingPanel hiá»ƒn thá»‹ dialog Ä‘á»“ng Ã½ vÃ  tráº¡ng thÃ¡i chá» xÃ¡c nháº­n táº¯t
+00:03 +21: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Má»Ÿ báº£n Ä‘á»“, hiá»ƒn thá»‹ báº£n quyá»n OSM, userAgent vÃ  marker cÃ¡ nhÃ¢n
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:04 +22: D:/DA_laptrinhtrenthietbididong/test/thien/chat_websocket_client_test.dart: A stalled handshake cannot block the next connection
+00:04 +23: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:04 +24: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:04 +24: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Xá»­ lÃ½ GPS bá»‹ táº¯t vÃ  má»Ÿ cÃ i Ä‘áº·t GPS
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:04 +25: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:04 +25: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Xá»­ lÃ½ tá»« chá»‘i quyá»n vá»‹ trÃ­ vÃ  cáº¥p quyá»n láº¡i
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:04 +26: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:04 +27: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +28: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +28: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Xá»­ lÃ½ quyá»n bá»‹ tá»« chá»‘i vÄ©nh viá»…n vÃ  má»Ÿ cÃ i Ä‘áº·t á»©ng dá»¥ng
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:05 +29: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +29: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: Hiá»ƒn thá»‹ lá»—i táº£i báº£n Ä‘á»“ khi máº¥t káº¿t ná»‘i Internet
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+Exception: Invalid image data
+00:05 +30: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +30: D:/DA_laptrinhtrenthietbididong/test/map/personal_map_test.dart: ThoÃ¡t mÃ n hÃ¬nh khi Ä‘ang láº¥y GPS khÃ´ng gÃ¢y crash
+  [flutter_map]
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:05 +31: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +32: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:05 +33: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:06 +34: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: GroupChatScreen hiá»ƒn thá»‹ á»•n Ä‘á»‹nh á»Ÿ mÃ n hÃ¬nh nhá» 360x640, chá»¯ lá»›n 1.3x, tin dÃ i vÃ  nÃºt thá»­ láº¡i >= 48dp
+00:07 +35: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:08 +36: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:08 +37: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:09 +38: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:09 +39: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:09 +40: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:10 +41: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Five tabs, detail routes, Back and state retention
+00:10 +42: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: ÄÃ³ng dialog Ä‘Äƒng thÃ´ng bÃ¡o báº±ng Back vÃ  báº¥m ngoÃ i dialog khÃ´ng gÃ¢y lá»—i
+00:10 +43: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: ÄÃ³ng dialog Ä‘Äƒng thÃ´ng bÃ¡o báº±ng Back vÃ  báº¥m ngoÃ i dialog khÃ´ng gÃ¢y lá»—i
+00:10 +44: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Attendance permission does not opt into location sharing
+00:11 +45: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Attendance permission does not opt into location sharing
+00:11 +46: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: IntegrationLoginScreen kiá»ƒm tra token rá»—ng, bÃ¡o lá»—i tá»« server vÃ  gá»­i xÃ¡c thá»±c
+00:11 +47: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Chat exposes sending, failure and retry without a socket
+00:11 +48: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Chat exposes sending, failure and retry without a socket
+00:11 +49: D:/DA_laptrinhtrenthietbididong/test/thien/thien_ui_widget_test.dart: ThienHubScreen Ä‘á»“ng bá»™ trÆ°á»›c khi má»Ÿ thÃ´ng bÃ¡o Ä‘Ã­ch vÃ  tá»« chá»‘i Ä‘oÃ n khÃ´ng cÃ³ quyá»n
+00:12 +50: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 320.0 in Brightness.dark with large text
+00:12 +51: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 320.0 in Brightness.light with large text
+00:12 +52: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 412.0 in Brightness.dark with large text
+00:13 +53: D:/DA_laptrinhtrenthietbididong/test/ui_preview/preview_navigation_test.dart: Home and map fit width 412.0 in Brightness.light with large text
+00:13 +54: All tests passed!
+
+## git diff (backend/ & lib/)
+diff --git a/backend/core/LocationRateLimiter.php b/backend/core/LocationRateLimiter.php
+index 4c2af24..c7dd6f8 100644
+--- a/backend/core/LocationRateLimiter.php
++++ b/backend/core/LocationRateLimiter.php
+@@ -1,12 +1,20 @@
+ <?php
+ declare(strict_types=1);
+ 
++require_once __DIR__ . '/LocationApiException.php';
++
+ /**
+  * Bộ giới hạn tần suất gửi GPS phía máy chủ (sliding window 60 giây) dùng tệp khóa `flock`.
+  * Không cần Redis hay dịch vụ ngoài; tính cả các request bị từ chối để chống spam liên tục.
+  *
+- * Giới hạn kiến trúc: phù hợp triển khai 1 máy chủ PHP (Laragon / Apache / PHP-FPM cục bộ);
+- * nếu mở rộng đa máy chủ cần thay bằng kho lưu trạng thái dùng chung.
++ * Lưu ý an toàn (Prompt 04 / 4.3):
++ * - Thư mục lưu trữ mặc định nằm trong `sys_get_temp_dir()`, ngoài document root `backend/api/` nên
++ *   không thể truy cập công khai qua HTTP.
++ * - Không âm thầm bỏ qua lỗi lưu trữ/khóa tệp: nếu không tạo được thư mục, không mở được tệp hoặc
++ *   không lấy được `flock`, ném `LocationApiException(503, 'RATE_LIMITER_UNAVAILABLE', ...)` mà không
++ *   tiết lộ đường dẫn nội bộ máy chủ.
++ * - Chỉ áp dụng cho endpoint gửi tọa độ (`me.php`), KHÔNG áp dụng cho `sharing.php` để lỗi lưu trữ
++ *   không bao giờ ngăn người dùng thu hồi quyền chia sẻ vị trí.
+  */
+ final class LocationRateLimiter
+ {
+@@ -29,7 +37,14 @@ final class LocationRateLimiter
+         }
+ 
+         if (!is_dir($storageDir)) {
+-            @mkdir($storageDir, 0775, true);
++            if (!@mkdir($storageDir, 0775, true) && !is_dir($storageDir)) {
++                error_log('[LocationRateLimiter] Unable to initialize rate-limit storage directory.');
++                throw new LocationApiException(
++                    503,
++                    'RATE_LIMITER_UNAVAILABLE',
++                    'Dịch vụ kiểm soát tần suất tạm thời không khả dụng. Vui lòng thử lại sau.'
++                );
++            }
+         }
+ 
+         $key = hash('sha256', sprintf('gps_rl:%d:%d', $userId, $groupId));
+@@ -39,22 +54,34 @@ final class LocationRateLimiter
+ 
+         $fp = @fopen($filePath, 'c+');
+         if ($fp === false) {
+-            // Không chặn cứng nếu hệ thống tệp tạm gặp lỗi quyền đột xuất.
+-            return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
++            error_log('[LocationRateLimiter] Unable to open rate-limit bucket file.');
++            throw new LocationApiException(
++                503,
++                'RATE_LIMITER_UNAVAILABLE',
++                'Dịch vụ kiểm soát tần suất tạm thời không khả dụng. Vui lòng thử lại sau.'
++            );
+         }
+ 
++        $locked = false;
+         try {
+             if (!flock($fp, LOCK_EX)) {
+-                return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
++                error_log('[LocationRateLimiter] Unable to acquire exclusive lock on rate-limit bucket.');
++                throw new LocationApiException(
++                    503,
++                    'RATE_LIMITER_UNAVAILABLE',
++                    'Dịch vụ kiểm soát tần suất tạm thời không khả dụng. Vui lòng thử lại sau.'
++                );
+             }
++            $locked = true;
+ 
+             rewind($fp);
+             $raw = stream_get_contents($fp);
+             $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
++            // Nếu file JSON bị hỏng, tự đặt lại cửa sổ rỗng an toàn thay vì crash hoặc bỏ qua rate limit.
+             $timestamps = [];
+             if (is_array($decoded)) {
+                 foreach ($decoded as $ts) {
+-                    if ((is_int($ts) || is_float($ts)) && (float) $ts > $cutoff) {
++                    if ((is_int($ts) || is_float($ts)) && (float) $ts > $cutoff && (float) $ts <= ($now + 5.0)) {
+                         $timestamps[] = (float) $ts;
+                     }
+                 }
+@@ -79,7 +106,9 @@ final class LocationRateLimiter
+                 'retry_after_seconds' => 0,
+             ];
+         } finally {
+-            flock($fp, LOCK_UN);
++            if ($locked) {
++                flock($fp, LOCK_UN);
++            }
+             fclose($fp);
+         }
+     }
+@@ -90,9 +119,22 @@ final class LocationRateLimiter
+      */
+     private static function writeTimestamps($fp, array $timestamps): void
+     {
++        $encoded = json_encode(array_values($timestamps));
++        if ($encoded === false) {
++            throw new LocationApiException(
++                503,
++                'RATE_LIMITER_UNAVAILABLE',
++                'Dịch vụ kiểm soát tần suất tạm thời không khả dụng. Vui lòng thử lại sau.'
++            );
++        }
+         rewind($fp);
+-        ftruncate($fp, 0);
+-        fwrite($fp, json_encode(array_values($timestamps)));
+-        fflush($fp);
++        if (!ftruncate($fp, 0) || fwrite($fp, $encoded) === false || !fflush($fp)) {
++            error_log('[LocationRateLimiter] Unable to persist rate-limit bucket.');
++            throw new LocationApiException(
++                503,
++                'RATE_LIMITER_UNAVAILABLE',
++                'Dịch vụ kiểm soát tần suất tạm thời không khả dụng. Vui lòng thử lại sau.'
++            );
++        }
+     }
+ }
+diff --git a/backend/core/LocationRepository.php b/backend/core/LocationRepository.php
+index 9424e77..8c8c489 100644
+--- a/backend/core/LocationRepository.php
++++ b/backend/core/LocationRepository.php
+@@ -405,69 +405,94 @@ final class LocationRepository
+         int $ttlSeconds,
+         int $maxFutureSkewSeconds
+     ): array {
+-        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
++        // Đọc trong cùng một snapshot transaction (REPEATABLE READ) và kiểm tra quyền người xem
++        // trực tiếp trong cùng câu truy vấn vị trí để tránh chênh lệch quyền giữa hai bước.
++        $startedTx = !$pdo->inTransaction();
++        if ($startedTx) {
++            $pdo->beginTransaction();
++        }
++        try {
++            self::requireActiveGroupMember($pdo, $groupId, $userId, false);
++
++            $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
++            $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
++
++            $stmt = $pdo->prepare(
++                "SELECT gm.user_id,
++                        u.full_name AS display_name,
++                        gm.role,
++                        gl.latitude,
++                        gl.longitude,
++                        gl.accuracy_m,
++                        gl.captured_at_utc,
++                        gl.received_at_utc
++                 FROM location_shares ls
++                 INNER JOIN group_members gm
++                   ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
++                 INNER JOIN tour_groups tg
++                   ON tg.id = gm.group_id
++                 INNER JOIN users u
++                   ON u.id = gm.user_id
++                 INNER JOIN group_locations gl
++                   ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
++                 INNER JOIN group_members viewer_gm
++                   ON viewer_gm.group_id = tg.id
++                  AND viewer_gm.user_id = :viewer_user_id
++                  AND viewer_gm.status = 'active'
++                 INNER JOIN users viewer_u
++                   ON viewer_u.id = viewer_gm.user_id
++                  AND viewer_u.status = 'active'
++                 WHERE ls.group_id = :group_id
++                   AND ls.is_enabled = 1
++                   AND gm.status = 'active'
++                   AND tg.status = 'active'
++                   AND u.status = 'active'
++                   AND gl.consent_version = ls.consent_version
++                   AND gl.captured_at_utc >= ls.consent_updated_at_utc
++                   AND gl.received_at_utc >= ls.consent_updated_at_utc
++                   AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
++                   AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
++                   AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
++                 ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
++            );
++            $stmt->execute([
++                ':viewer_user_id' => $userId,
++                ':group_id' => $groupId,
++                ':ttl_received' => $ttlSeconds,
++                ':ttl_captured' => $ttlSeconds,
++                ':max_future_skew' => $maxFutureSkewSeconds,
++            ]);
++
++            $locations = [];
++            foreach ($stmt->fetchAll() as $row) {
++                $locations[] = [
++                    'user_id' => (int) $row['user_id'],
++                    'display_name' => (string) $row['display_name'],
++                    'role' => (string) $row['role'],
++                    'latitude' => (float) $row['latitude'],
++                    'longitude' => (float) $row['longitude'],
++                    'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
++                    'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
++                    'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
++                ];
++            }
+ 
+-        $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
+-        $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
++            if ($startedTx && $pdo->inTransaction()) {
++                $pdo->commit();
++            }
+ 
+-        $stmt = $pdo->prepare(
+-            "SELECT gm.user_id,
+-                    u.full_name AS display_name,
+-                    gm.role,
+-                    gl.latitude,
+-                    gl.longitude,
+-                    gl.accuracy_m,
+-                    gl.captured_at_utc,
+-                    gl.received_at_utc
+-             FROM location_shares ls
+-             INNER JOIN group_members gm
+-               ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
+-             INNER JOIN tour_groups tg
+-               ON tg.id = gm.group_id
+-             INNER JOIN users u
+-               ON u.id = gm.user_id
+-             INNER JOIN group_locations gl
+-               ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
+-             WHERE ls.group_id = :group_id
+-               AND ls.is_enabled = 1
+-               AND gm.status = 'active'
+-               AND tg.status = 'active'
+-               AND u.status = 'active'
+-               AND gl.consent_version = ls.consent_version
+-               AND gl.captured_at_utc >= ls.consent_updated_at_utc
+-               AND gl.received_at_utc >= ls.consent_updated_at_utc
+-               AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
+-               AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
+-               AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
+-             ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
+-        );
+-        $stmt->execute([
+-            ':group_id' => $groupId,
+-            ':ttl_received' => $ttlSeconds,
+-            ':ttl_captured' => $ttlSeconds,
+-            ':max_future_skew' => $maxFutureSkewSeconds,
+-        ]);
+-
+-        $locations = [];
+-        foreach ($stmt->fetchAll() as $row) {
+-            $locations[] = [
+-                'user_id' => (int) $row['user_id'],
+-                'display_name' => (string) $row['display_name'],
+-                'role' => (string) $row['role'],
+-                'latitude' => (float) $row['latitude'],
+-                'longitude' => (float) $row['longitude'],
+-                'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
+-                'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
+-                'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
++            return [
++                'group_id' => $groupId,
++                'server_time_utc' => $serverTimeIso,
++                'location_ttl_seconds' => $ttlSeconds,
++                'locations' => $locations,
+             ];
++        } catch (Throwable $e) {
++            if ($startedTx && $pdo->inTransaction()) {
++                $pdo->rollBack();
++            }
++            throw $e;
+         }
+-
+-        return [
+-            'group_id' => $groupId,
+-            'server_time_utc' => $serverTimeIso,
+-            'location_ttl_seconds' => $ttlSeconds,
+-            'locations' => $locations,
+-        ];
+     }
+ 
+     /**
+diff --git a/backend/docs/gps_api.postman_collection.json b/backend/docs/gps_api.postman_collection.json
+index 8cb264a..aea5107 100644
+--- a/backend/docs/gps_api.postman_collection.json
++++ b/backend/docs/gps_api.postman_collection.json
+@@ -1,18 +1,33 @@
+ {
+   "info": {
+     "name": "CMP177 - GPS & Location Sharing API (Thiện)",
+-    "description": "Postman Collection cho 4 REST API phân hệ GPS (Prompt 03). Sử dụng biến môi trường, không chứa token hay mật khẩu thật.",
++    "description": "Postman Collection cho 4 REST API phân hệ GPS (Prompt 03/04). Tự động tạo timestamp UTC hiện tại và đồng bộ consent_version từ response. Không chứa token hay mật khẩu thật.",
+     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+   },
+   "variable": [
+     { "key": "base_url", "value": "http://127.0.0.1:8080" },
+     { "key": "bearer_token", "value": "YOUR_ACCESS_TOKEN" },
+     { "key": "group_id", "value": "10" },
+-    { "key": "consent_version", "value": "1" }
++    { "key": "consent_version", "value": "1" },
++    { "key": "captured_at_utc", "value": "" }
+   ],
+   "item": [
+     {
+       "name": "API 01 - Lấy trạng thái chia sẻ vị trí",
++      "event": [
++        {
++          "listen": "test",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "const json = pm.response.json();",
++              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
++              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "}"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "GET",
+         "header": [
+@@ -29,6 +44,20 @@
+     },
+     {
+       "name": "API 02a - Bật chia sẻ vị trí",
++      "event": [
++        {
++          "listen": "test",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "const json = pm.response.json();",
++              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number') {",
++              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "}"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "PUT",
+         "header": [
+@@ -71,6 +100,17 @@
+     },
+     {
+       "name": "API 03 - Gửi vị trí GPS cá nhân",
++      "event": [
++        {
++          "listen": "prerequest",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "pm.collectionVariables.set('captured_at_utc', new Date().toISOString());"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "PUT",
+         "header": [
+@@ -80,7 +120,7 @@
+         ],
+         "body": {
+           "mode": "raw",
+-          "raw": "{\n  \"latitude\": 10.8017000,\n  \"longitude\": 106.7145000,\n  \"accuracy_m\": 8.5,\n  \"captured_at_utc\": \"2026-12-16T05:30:00.123Z\",\n  \"consent_version\": {{consent_version}}\n}"
++          "raw": "{\n  \"latitude\": 10.8017000,\n  \"longitude\": 106.7145000,\n  \"accuracy_m\": 8.5,\n  \"captured_at_utc\": \"{{captured_at_utc}}\",\n  \"consent_version\": {{consent_version}}\n}"
+         },
+         "url": {
+           "raw": "{{base_url}}/locations/me.php?group_id={{group_id}}",
+diff --git a/backend/tests/gps_api_integration_test.php b/backend/tests/gps_api_integration_test.php
+index 0c2804d..48f19a0 100644
+--- a/backend/tests/gps_api_integration_test.php
++++ b/backend/tests/gps_api_integration_test.php
+@@ -26,6 +26,7 @@ if (!preg_match('/^cmp177_gps_api_test_[a-f0-9]{8}$/', $dbName)) {
+ 
+ $rootDir = dirname(__DIR__, 2);
+ require_once $rootDir . '/backend/core/LocationRepository.php';
++require_once $rootDir . '/backend/core/LocationRateLimiter.php';
+ require_once $rootDir . '/backend/core/LocationApiException.php';
+ 
+ /**
+@@ -645,6 +646,45 @@ try {
+     $chk60 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('location_shares','group_locations') AND CONSTRAINT_TYPE = 'CHECK'")->fetchColumn();
+     $check(60, 'Schema & Migration 005 tương thích 100% với API mới', $chk60 === 5);
+ 
++    // 61: Prompt 04 (4.3) - Rate limiter gặp lỗi lưu trữ ném 503 RATE_LIMITER_UNAVAILABLE và không lộ đường dẫn máy chủ.
++    $badFileAsDir = tempnam(sys_get_temp_dir(), 'cmp177_rl_bad_');
++    $rl503Code = '';
++    $rl503Status = 0;
++    $rl503NoPathLeak = false;
++    try {
++        LocationRateLimiter::consume($badFileAsDir . DIRECTORY_SEPARATOR . 'sub', 1, 10, 5);
++    } catch (LocationApiException $e) {
++        $rl503Status = $e->getHttpStatus();
++        $rl503Code = $e->getErrorCode();
++        $rl503NoPathLeak = !str_contains($e->getMessage(), $badFileAsDir) && !str_contains($e->getMessage(), ':\\');
++    } finally {
++        if (is_string($badFileAsDir) && is_file($badFileAsDir)) {
++            @unlink($badFileAsDir);
++        }
++    }
++    $check(61, '[P04-4.3] Rate limiter lỗi lưu trữ -> 503 RATE_LIMITER_UNAVAILABLE không lộ đường dẫn', $rl503Status === 503 && $rl503Code === 'RATE_LIMITER_UNAVAILABLE' && $rl503NoPathLeak);
++
++    // 62: Prompt 04 (4.3) - Rate limiter tự phục hồi an toàn khi file JSON bị hỏng.
++    $corruptRlDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cmp177_rl_corrupt_' . bin2hex(random_bytes(4));
++    mkdir($corruptRlDir, 0775, true);
++    $corruptKey = hash('sha256', 'gps_rl:99:10');
++    file_put_contents($corruptRlDir . DIRECTORY_SEPARATOR . $corruptKey . '.json', '{BROKEN_JSON');
++    $rlRec1 = LocationRateLimiter::consume($corruptRlDir, 99, 10, 1);
++    $rlRec2 = LocationRateLimiter::consume($corruptRlDir, 99, 10, 1);
++    @unlink($corruptRlDir . DIRECTORY_SEPARATOR . $corruptKey . '.json');
++    @rmdir($corruptRlDir);
++    $check(62, '[P04-4.3] Rate limiter phục hồi khi file JSON bị hỏng và vẫn giới hạn tần suất', $rlRec1['allowed'] === true && $rlRec2['allowed'] === false);
++
++    // 63: Prompt 04 (4.4) - Postman Collection dùng timestamp động & đồng bộ consent_version, không chứa token thật.
++    $postmanRaw = file_get_contents($rootDir . '/backend/docs/gps_api.postman_collection.json') ?: '';
++    $postmanJson = json_decode($postmanRaw, true);
++    $okPostman = is_array($postmanJson)
++        && str_contains($postmanRaw, 'new Date().toISOString()')
++        && str_contains($postmanRaw, '{{captured_at_utc}}')
++        && str_contains($postmanRaw, "pm.collectionVariables.set('consent_version'")
++        && str_contains($postmanRaw, 'YOUR_ACCESS_TOKEN');
++    $check(63, '[P04-4.4] Postman Collection dùng timestamp động & consent_version thật, không token thật', $okPostman);
++
+     // Dọn dẹp DB kiểm thử cô lập.
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+ 
+diff --git a/lib/app/unified_shell.dart b/lib/app/unified_shell.dart
+index ad74508..713fd7a 100644
+--- a/lib/app/unified_shell.dart
++++ b/lib/app/unified_shell.dart
+@@ -358,13 +358,18 @@ class _UnifiedShellState extends State<UnifiedShell>
+                         subtitle: 'Chờ tích hợp từ Thuận',
+                       ),
+                       InfoCard(
+-                        title: 'Bản đồ và vị trí cá nhân',
+-                        subtitle: 'Xem bản đồ OpenStreetMap và định vị GPS',
++                        title: 'Bản đồ và chia sẻ vị trí',
++                        subtitle: 'Bản đồ OpenStreetMap, GPS cá nhân và chia sẻ theo đoàn',
+                         icon: Icons.map_outlined,
+                         onTap: () => Navigator.of(context).push(
+                           MaterialPageRoute<void>(
+-                            builder: (_) =>
+-                                PersonalMapScreen(groupName: group?.groupName),
++                            builder: (_) => PersonalMapScreen(
++                              groupId: group?.groupId,
++                              groupName: group?.groupName,
++                              apiConfig: widget.http.config,
++                              authProvider: widget.auth,
++                              onSessionExpired: _logout,
++                            ),
+                           ),
+                         ),
+                       ),
+diff --git a/lib/features/map/screens/personal_map_screen.dart b/lib/features/map/screens/personal_map_screen.dart
+index 00c9838..d81ddd3 100644
+--- a/lib/features/map/screens/personal_map_screen.dart
++++ b/lib/features/map/screens/personal_map_screen.dart
+@@ -5,19 +5,30 @@ import 'package:intl/intl.dart';
+ import 'package:latlong2/latlong.dart';
+ import 'package:material_ui/material_ui.dart';
+ 
++import '../../thien/contracts/thien_integrations.dart';
++import '../../thien/services/thien_api_config.dart';
+ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
++import '../controllers/location_sharing_controller.dart';
+ import '../controllers/personal_map_controller.dart';
+ import '../models/personal_location.dart';
++import '../services/location_api_service.dart';
++import '../services/pending_revoke_store.dart';
+ import '../services/personal_gps_service.dart';
++import '../widgets/location_sharing_panel.dart';
+ 
+-/// Màn hình bản đồ OpenStreetMap và định vị GPS cá nhân (Giai đoạn 1).
++/// Màn hình bản đồ OpenStreetMap, định vị GPS cá nhân và chia sẻ vị trí theo đoàn (Giai đoạn 1 & 4).
+ class PersonalMapScreen extends StatefulWidget {
+   const PersonalMapScreen({
+     super.key,
++    this.groupId,
+     this.groupName,
+     this.gpsService,
+     this.tileProvider,
+     this.autoLocateOnStart = true,
++    this.sharingController,
++    this.apiConfig,
++    this.authProvider,
++    this.onSessionExpired,
+   });
+ 
+   static const String osmTileUrl =
+@@ -29,36 +40,92 @@ class PersonalMapScreen extends StatefulWidget {
+   static const double minZoom = 3.0;
+   static const double maxZoom = 19.0;
+ 
++  final int? groupId;
+   final String? groupName;
+   final PersonalGpsService? gpsService;
+   final TileProvider? tileProvider;
+   final bool autoLocateOnStart;
++  final LocationSharingController? sharingController;
++  final ThienApiConfig? apiConfig;
++  final AuthSessionProvider? authProvider;
++  final VoidCallback? onSessionExpired;
+ 
+   @override
+   State<PersonalMapScreen> createState() => _PersonalMapScreenState();
+ }
+ 
+-class _PersonalMapScreenState extends State<PersonalMapScreen> {
++class _PersonalMapScreenState extends State<PersonalMapScreen>
++    with WidgetsBindingObserver {
++  late final PersonalGpsService _gpsService;
+   late final PersonalMapController _controller;
+   late final MapController _mapController;
++  LocationSharingController? _sharingController;
++  HttpLocationApiService? _ownedApiService;
++  SqlitePendingRevokeStore? _ownedRevokeStore;
++  bool _ownsSharingController = false;
+   int _tileReloadVersion = 0;
+ 
+   @override
+   void initState() {
+     super.initState();
+-    _controller = PersonalMapController(gpsService: widget.gpsService);
++    WidgetsBinding.instance.addObserver(this);
++    _gpsService = widget.gpsService ?? const GeolocatorPersonalGpsService();
++    _controller = PersonalMapController(gpsService: _gpsService);
+     _mapController = MapController();
+-    if (widget.autoLocateOnStart) {
+-      WidgetsBinding.instance.addPostFrameCallback((_) {
+-        if (mounted) {
+-          unawaited(_locateAndCenter());
+-        }
+-      });
++
++    if (widget.sharingController != null) {
++      _sharingController = widget.sharingController;
++    } else if (widget.apiConfig != null && widget.authProvider != null) {
++      _ownedApiService = HttpLocationApiService(
++        config: widget.apiConfig!,
++        authProvider: widget.authProvider!,
++      );
++      _ownedRevokeStore = SqlitePendingRevokeStore();
++      _sharingController = LocationSharingController(
++        authProvider: widget.authProvider!,
++        apiService: _ownedApiService!,
++        gpsService: _gpsService,
++        pendingRevokeStore: _ownedRevokeStore,
++        initialGroupId: widget.groupId,
++        onSessionExpired: widget.onSessionExpired,
++      );
++      _ownsSharingController = true;
++    }
++
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (!mounted) return;
++      if (widget.autoLocateOnStart) {
++        unawaited(_locateAndCenter());
++      }
++      if (_ownsSharingController && _sharingController != null) {
++        unawaited(_sharingController!.initialize());
++      }
++    });
++  }
++
++  @override
++  void didChangeAppLifecycleState(AppLifecycleState state) {
++    final sharing = _sharingController;
++    if (sharing == null) return;
++    if (state == AppLifecycleState.paused ||
++        state == AppLifecycleState.inactive ||
++        state == AppLifecycleState.detached) {
++      sharing.onAppPaused();
++    } else if (state == AppLifecycleState.resumed) {
++      unawaited(sharing.onAppResumed());
+     }
+   }
+ 
+   @override
+   void dispose() {
++    WidgetsBinding.instance.removeObserver(this);
++    if (_ownsSharingController) {
++      _sharingController?.dispose();
++    }
++    _ownedApiService?.close();
++    if (_ownedRevokeStore != null) {
++      unawaited(_ownedRevokeStore!.close());
++    }
+     _controller.dispose();
+     _mapController.dispose();
+     super.dispose();
+@@ -287,6 +354,11 @@ class _PersonalMapScreenState extends State<PersonalMapScreen> {
+                     ],
+                   ),
+                 ),
++                if (_sharingController case final sharing?)
++                  LocationSharingPanel(
++                    controller: sharing,
++                    groupName: widget.groupName,
++                  ),
+                 _buildBottomStatusCard(context, location),
+               ],
+             );
+
+

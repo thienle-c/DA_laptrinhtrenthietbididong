@@ -26,6 +26,7 @@ if (!preg_match('/^cmp177_gps_api_test_[a-f0-9]{8}$/', $dbName)) {
 
 $rootDir = dirname(__DIR__, 2);
 require_once $rootDir . '/backend/core/LocationRepository.php';
+require_once $rootDir . '/backend/core/LocationRateLimiter.php';
 require_once $rootDir . '/backend/core/LocationApiException.php';
 
 /**
@@ -644,6 +645,45 @@ try {
 
     $chk60 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('location_shares','group_locations') AND CONSTRAINT_TYPE = 'CHECK'")->fetchColumn();
     $check(60, 'Schema & Migration 005 tương thích 100% với API mới', $chk60 === 5);
+
+    // 61: Prompt 04 (4.3) - Rate limiter gặp lỗi lưu trữ ném 503 RATE_LIMITER_UNAVAILABLE và không lộ đường dẫn máy chủ.
+    $badFileAsDir = tempnam(sys_get_temp_dir(), 'cmp177_rl_bad_');
+    $rl503Code = '';
+    $rl503Status = 0;
+    $rl503NoPathLeak = false;
+    try {
+        LocationRateLimiter::consume($badFileAsDir . DIRECTORY_SEPARATOR . 'sub', 1, 10, 5);
+    } catch (LocationApiException $e) {
+        $rl503Status = $e->getHttpStatus();
+        $rl503Code = $e->getErrorCode();
+        $rl503NoPathLeak = !str_contains($e->getMessage(), $badFileAsDir) && !str_contains($e->getMessage(), ':\\');
+    } finally {
+        if (is_string($badFileAsDir) && is_file($badFileAsDir)) {
+            @unlink($badFileAsDir);
+        }
+    }
+    $check(61, '[P04-4.3] Rate limiter lỗi lưu trữ -> 503 RATE_LIMITER_UNAVAILABLE không lộ đường dẫn', $rl503Status === 503 && $rl503Code === 'RATE_LIMITER_UNAVAILABLE' && $rl503NoPathLeak);
+
+    // 62: Prompt 04 (4.3) - Rate limiter tự phục hồi an toàn khi file JSON bị hỏng.
+    $corruptRlDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cmp177_rl_corrupt_' . bin2hex(random_bytes(4));
+    mkdir($corruptRlDir, 0775, true);
+    $corruptKey = hash('sha256', 'gps_rl:99:10');
+    file_put_contents($corruptRlDir . DIRECTORY_SEPARATOR . $corruptKey . '.json', '{BROKEN_JSON');
+    $rlRec1 = LocationRateLimiter::consume($corruptRlDir, 99, 10, 1);
+    $rlRec2 = LocationRateLimiter::consume($corruptRlDir, 99, 10, 1);
+    @unlink($corruptRlDir . DIRECTORY_SEPARATOR . $corruptKey . '.json');
+    @rmdir($corruptRlDir);
+    $check(62, '[P04-4.3] Rate limiter phục hồi khi file JSON bị hỏng và vẫn giới hạn tần suất', $rlRec1['allowed'] === true && $rlRec2['allowed'] === false);
+
+    // 63: Prompt 04 (4.4) - Postman Collection dùng timestamp động & đồng bộ consent_version, không chứa token thật.
+    $postmanRaw = file_get_contents($rootDir . '/backend/docs/gps_api.postman_collection.json') ?: '';
+    $postmanJson = json_decode($postmanRaw, true);
+    $okPostman = is_array($postmanJson)
+        && str_contains($postmanRaw, 'new Date().toISOString()')
+        && str_contains($postmanRaw, '{{captured_at_utc}}')
+        && str_contains($postmanRaw, "pm.collectionVariables.set('consent_version'")
+        && str_contains($postmanRaw, 'YOUR_ACCESS_TOKEN');
+    $check(63, '[P04-4.4] Postman Collection dùng timestamp động & consent_version thật, không token thật', $okPostman);
 
     // Dọn dẹp DB kiểm thử cô lập.
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");

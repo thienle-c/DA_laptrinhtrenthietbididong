@@ -5,19 +5,30 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../thien/contracts/thien_integrations.dart';
+import '../../thien/services/thien_api_config.dart';
 import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
+import '../controllers/location_sharing_controller.dart';
 import '../controllers/personal_map_controller.dart';
 import '../models/personal_location.dart';
+import '../services/location_api_service.dart';
+import '../services/pending_revoke_store.dart';
 import '../services/personal_gps_service.dart';
+import '../widgets/location_sharing_panel.dart';
 
-/// Màn hình bản đồ OpenStreetMap và định vị GPS cá nhân (Giai đoạn 1).
+/// Màn hình bản đồ OpenStreetMap, định vị GPS cá nhân và chia sẻ vị trí theo đoàn (Giai đoạn 1 & 4).
 class PersonalMapScreen extends StatefulWidget {
   const PersonalMapScreen({
     super.key,
+    this.groupId,
     this.groupName,
     this.gpsService,
     this.tileProvider,
     this.autoLocateOnStart = true,
+    this.sharingController,
+    this.apiConfig,
+    this.authProvider,
+    this.onSessionExpired,
   });
 
   static const String osmTileUrl =
@@ -29,36 +40,92 @@ class PersonalMapScreen extends StatefulWidget {
   static const double minZoom = 3.0;
   static const double maxZoom = 19.0;
 
+  final int? groupId;
   final String? groupName;
   final PersonalGpsService? gpsService;
   final TileProvider? tileProvider;
   final bool autoLocateOnStart;
+  final LocationSharingController? sharingController;
+  final ThienApiConfig? apiConfig;
+  final AuthSessionProvider? authProvider;
+  final VoidCallback? onSessionExpired;
 
   @override
   State<PersonalMapScreen> createState() => _PersonalMapScreenState();
 }
 
-class _PersonalMapScreenState extends State<PersonalMapScreen> {
+class _PersonalMapScreenState extends State<PersonalMapScreen>
+    with WidgetsBindingObserver {
+  late final PersonalGpsService _gpsService;
   late final PersonalMapController _controller;
   late final MapController _mapController;
+  LocationSharingController? _sharingController;
+  HttpLocationApiService? _ownedApiService;
+  SqlitePendingRevokeStore? _ownedRevokeStore;
+  bool _ownsSharingController = false;
   int _tileReloadVersion = 0;
 
   @override
   void initState() {
     super.initState();
-    _controller = PersonalMapController(gpsService: widget.gpsService);
+    WidgetsBinding.instance.addObserver(this);
+    _gpsService = widget.gpsService ?? const GeolocatorPersonalGpsService();
+    _controller = PersonalMapController(gpsService: _gpsService);
     _mapController = MapController();
-    if (widget.autoLocateOnStart) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          unawaited(_locateAndCenter());
-        }
-      });
+
+    if (widget.sharingController != null) {
+      _sharingController = widget.sharingController;
+    } else if (widget.apiConfig != null && widget.authProvider != null) {
+      _ownedApiService = HttpLocationApiService(
+        config: widget.apiConfig!,
+        authProvider: widget.authProvider!,
+      );
+      _ownedRevokeStore = SqlitePendingRevokeStore();
+      _sharingController = LocationSharingController(
+        authProvider: widget.authProvider!,
+        apiService: _ownedApiService!,
+        gpsService: _gpsService,
+        pendingRevokeStore: _ownedRevokeStore,
+        initialGroupId: widget.groupId,
+        onSessionExpired: widget.onSessionExpired,
+      );
+      _ownsSharingController = true;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.autoLocateOnStart) {
+        unawaited(_locateAndCenter());
+      }
+      if (_ownsSharingController && _sharingController != null) {
+        unawaited(_sharingController!.initialize());
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final sharing = _sharingController;
+    if (sharing == null) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      sharing.onAppPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(sharing.onAppResumed());
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_ownsSharingController) {
+      _sharingController?.dispose();
+    }
+    _ownedApiService?.close();
+    if (_ownedRevokeStore != null) {
+      unawaited(_ownedRevokeStore!.close());
+    }
     _controller.dispose();
     _mapController.dispose();
     super.dispose();
@@ -287,6 +354,11 @@ class _PersonalMapScreenState extends State<PersonalMapScreen> {
                     ],
                   ),
                 ),
+                if (_sharingController case final sharing?)
+                  LocationSharingPanel(
+                    controller: sharing,
+                    groupName: widget.groupName,
+                  ),
                 _buildBottomStatusCard(context, location),
               ],
             );

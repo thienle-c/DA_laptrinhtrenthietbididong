@@ -358,13 +358,18 @@ class _UnifiedShellState extends State<UnifiedShell>
                         subtitle: 'Chờ tích hợp từ Thuận',
                       ),
                       InfoCard(
-                        title: 'Bản đồ và vị trí cá nhân',
-                        subtitle: 'Xem bản đồ OpenStreetMap và định vị GPS',
+                        title: 'Bản đồ và chia sẻ vị trí',
+                        subtitle: 'Bản đồ OpenStreetMap, GPS cá nhân và chia sẻ theo đoàn',
                         icon: Icons.map_outlined,
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) =>
-                                PersonalMapScreen(groupName: group?.groupName),
+                            builder: (_) => PersonalMapScreen(
+                              groupId: group?.groupId,
+                              groupName: group?.groupName,
+                              apiConfig: widget.http.config,
+                              authProvider: widget.auth,
+                              onSessionExpired: _logout,
+                            ),
                           ),
                         ),
                       ),

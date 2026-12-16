@@ -1,1367 +1,2277 @@
-﻿# BAO CAO REVIEW PROMPT 03 — PHP REST API GPS & CHIA SE VI TRI (THIEN - CMP177)
-Branch: main | Base commit: 75bfe3c | PHP: 8.1.10 | MySQL: 8.0.30
-Ket qua kiem thu: 59/59 HTTP API Integration PASS + 37/37 GPS DB Regression PASS = 60/60 hang muc PASS, 0 FAIL.
-
-## Danh sach tep moi tao
-- backend/core/LocationApiException.php
-- backend/core/LocationConfig.php
-- backend/core/LocationValidation.php
-- backend/core/LocationRateLimiter.php
-- backend/core/LocationRepository.php
-- backend/api/locations/sharing.php
-- backend/api/locations/me.php
-- backend/api/locations/index.php
-- backend/tests/gps_api_integration_test.php
-- backend/docs/GPS_API_DOCUMENTATION.md
-- backend/docs/gps_api.postman_collection.json
-
-## Log kiem thu thuc te (MySQL 8.0.30 + PHP 8.1.10 co lap)
-2026-12-16T06:03:37.619509Z 0 [Warning] [MY-013829] [Server] Missing data directory for ICU regular expressions: 
-C:\laragon\bin\mysql\mysql-8.0.30-winx64\lib\private\.
-2026-12-16T06:03:37.954324Z 6 [Warning] [MY-010453] [Server] root@localhost is created with an empty password ! Please 
-consider switching off the --initialize-insecure option.
-=== RUNNING GPS HTTP API INTEGRATION TESTS ===
-PHP version: 8.1.10 | MySQL version: 8.0.30
-Isolated API test DB: cmp177_gps_api_test_1a2b3c4d | API base: http://127.0.0.1:8089
-
-[01] PASS Request khÃ´ng cÃ³ token -> 401
-[02] PASS Token khÃ´ng há»£p lá»‡ -> 401
-[03] PASS Token háº¿t háº¡n -> 401
-[04] PASS TÃ i khoáº£n bá»‹ khÃ³a -> 401
-[05] PASS NgÆ°á»i dÃ¹ng khÃ´ng thuá»™c Ä‘oÃ n -> 403
-[06] PASS ThÃ nh viÃªn chÆ°a active (invited) -> 403
-[07] PASS Chá»‰ Ä‘áº·t tour chÆ°a vÃ o Ä‘oÃ n -> 403
-[08] PASS ThÃ nh viÃªn Ä‘oÃ n A truy cáº­p Ä‘oÃ n B -> 403
-[09] PASS Giáº£ máº¡o user_id/role bá»‹ bá» qua, ghi Ä‘Ãºng user_id tá»« token
-[10] PASS ÄoÃ n khÃ´ng cÃ²n hoáº¡t Ä‘á»™ng (completed) -> 403
-[11] PASS Tráº¡ng thÃ¡i máº·c Ä‘á»‹nh lÃ  táº¯t
-[12] PASS Báº­t chia sáº» láº§n Ä‘áº§u -> v=1
-[13] PASS Gá»­i láº¡i yÃªu cáº§u báº­t giá»¯ nguyÃªn phiÃªn
-[14] PASS Táº¯t chia sáº» -> is_enabled=false
-[15] PASS Gá»­i láº¡i yÃªu cáº§u táº¯t khÃ´ng gÃ¢y lá»—i
-[16] PASS Táº¯t chia sáº» xÃ³a tá»a Ä‘á»™ trong DB
-[17] PASS Báº­t láº¡i táº¡o phiÃªn má»›i -> v=2
-[18] PASS Báº­t láº¡i khÃ´ng khÃ´i phá»¥c tá»a Ä‘á»™ cÅ©
-[19] PASS TrÆ°á»Ÿng Ä‘oÃ n chÆ°a Ä‘á»“ng Ã½ chia sáº» khÃ´ng hiá»ƒn thá»‹
-[20] PASS ThÃ nh viÃªn khÃ´ng thá»ƒ thay Ä‘á»•i chia sáº» cá»§a ngÆ°á»i khÃ¡c
-[21] PASS Gá»­i tá»a Ä‘á»™ há»£p lá»‡ -> 200 updated
-[22] PASS Latitude ngoÃ i giá»›i háº¡n -> 422 INVALID_COORDINATES
-[23] PASS Longitude ngoÃ i giá»›i háº¡n -> 422 INVALID_COORDINATES
-[24] PASS Accuracy Ã¢m hoáº·c vÆ°á»£t DECIMAL(8,2) -> 422
-[25] PASS Thiáº¿u trÆ°á»ng báº¯t buá»™c -> 400 INVALID_REQUEST
-[26] PASS Kiá»ƒu dá»¯ liá»‡u khÃ´ng há»£p lá»‡ -> 422
-[27] PASS Timestamp sai Ä‘á»‹nh dáº¡ng (thiáº¿u Z) -> 422
-[28] PASS GPS quÃ¡ cÅ© (-400s) -> 422 INVALID_LOCATION_TIMESTAMP
-[29] PASS GPS á»Ÿ tÆ°Æ¡ng lai vÆ°á»£t ngÆ°á»¡ng (+600s) -> 422
-[30] PASS GPS cÅ© hÆ¡n vá»‹ trÃ­ hiá»‡n táº¡i -> 200 ignored_stale_or_duplicate
-[31] PASS GPS trÃ¹ng timestamp khÃ´ng lÃ m má»›i received_at_utc
-[32] PASS consent_version khÃ´ng há»£p lá»‡ (0) -> 400
-[33] PASS Gá»­i GPS khi chia sáº» Ä‘ang táº¯t -> 409 LOCATION_SHARING_DISABLED
-[34] PASS Gá»­i GPS sau khi rá»i Ä‘oÃ n -> 403 GROUP_ACCESS_DENIED
-[35] PASS Gá»­i GPS thuá»™c phiÃªn chia sáº» cÅ© -> 409 CONSENT_VERSION_MISMATCH
-[36] PASS Gá»­i GPS vÆ°á»£t giá»›i háº¡n táº§n suáº¥t (tÃ­nh cáº£ request lá»—i) -> 429 â€” limit=15/min
-[37] PASS Láº¥y danh sÃ¡ch vá»‹ trÃ­ cÃ¹ng Ä‘oÃ n A
-[38] PASS KhÃ´ng lá»™ dá»¯ liá»‡u Ä‘oÃ n B (user 6)
-[44] PASS PhÃ¢n biá»‡t Ä‘Ãºng role vÃ  sáº¯p xáº¿p leader -> guide -> member â€” leader,guide,member
-[46] PASS KhÃ´ng lá»™ email/phone/password/token trong response
-[39] PASS KhÃ´ng hiá»ƒn thá»‹ ngÆ°á»i Ä‘Ã£ táº¯t chia sáº»
-[40] PASS KhÃ´ng hiá»ƒn thá»‹ GPS háº¿t háº¡n (received > TTL)
-[41] PASS KhÃ´ng hiá»ƒn thá»‹ GPS cÅ© vá»«a Ä‘Æ°á»£c server nháº­n (captured > TTL)
-[42] PASS KhÃ´ng hiá»ƒn thá»‹ ngÆ°á»i Ä‘Ã£ rá»i Ä‘oÃ n
-[43] PASS KhÃ´ng hiá»ƒn thá»‹ tá»a Ä‘á»™ thuá»™c phiÃªn chia sáº» cÅ©
-[45] PASS Danh sÃ¡ch rá»—ng [] khi khÃ´ng cÃ³ ai chia sáº»
-[49] PASS Hai yÃªu cáº§u báº­t chia sáº» Ä‘á»“ng thá»i -> 1 dÃ²ng v=1
-[47] PASS Hai thiáº¿t bá»‹ gá»­i GPS Ä‘á»“ng thá»i -> giá»¯ tá»a Ä‘á»™ má»›i hÆ¡n
-[48] PASS Gá»­i GPS Ä‘á»“ng thá»i táº¯t chia sáº» -> khÃ´ng rÃ² rá»‰ tá»a Ä‘á»™
-[50] PASS GPS phiÃªn cÅ© Ä‘áº¿n sau khi báº­t láº¡i -> 409 CONSENT_VERSION_MISMATCH
-[51] PASS Rá»i Ä‘oÃ n Ä‘á»“ng thá»i ghi GPS -> 403 & 0 dÃ²ng group_locations
-[52] PASS Transaction rollback khi cÃ³ lá»—i -> khÃ´ng lÆ°u thay Ä‘á»•i dá»Ÿ
-[53] PASS Retry deadlock (1213) thÃ nh cÃ´ng á»Ÿ láº§n thá»­ thá»© 2
-[54] PASS Retry vÆ°á»£t giá»›i háº¡n (1205) -> 503 TRANSACTION_RETRY_EXHAUSTED
-[55] PASS KhÃ´ng cÃ³ báº£n ghi vá»‹ trÃ­ trÃ¹ng láº·p
-[57] PASS API xÃ¡c thá»±c hiá»‡n táº¡i (/thien/session_context.php) hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng
-[58] PASS API Ä‘oÃ n hiá»‡n táº¡i (/chat/messages.php) hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng
-[59] PASS Cáº¥u trÃºc database khÃ´ng thay Ä‘á»•i ngoÃ i pháº¡m vi (16 báº£ng, 24 FK)
-[60] PASS Schema & Migration 005 tÆ°Æ¡ng thÃ­ch 100% vá»›i API má»›i
-
-API INTEGRATION SUMMARY: 59 PASS, 0 FAIL (Test #56 cháº¡y riÃªng báº±ng gps_database_test.php)
-=== RUNNING GPS DATABASE REGRESSION TESTS (#56) ===
-MySQL test server version: 8.0.30
-Isolated test database: cmp177_gps_test_9e8d7c6b
-
-[01] PASS Migration 004 + 005 chay thanh cong â€” CHECK=5, DATETIME_PRECISION=3
-[02] PASS Khoa chinh location_shares (ma loi 1062) â€” MySQL 1062 ER_DUP_ENTRY
-[03] PASS Khoa ngoai membership & share (ma loi 1452) â€” MySQL 1452 ER_NO_REFERENCED_ROW_2
-[04] PASS Khong tao nhieu ban ghi vi tri (ma loi 1062) â€” status=updated, duplicate=1062
-[05] PASS 5 CHECK constraint (ma loi 3819) â€” MySQL 3819 cho ca 5 rang buoc
-[06] PASS Trang thai chia se mac dinh la tat â€” is_enabled=0, consent_version=0
-[07] PASS Cap nhat vi tri moi nhat â€” status=updated, lat=10.8055000
-[08] PASS Khong de vi tri cu ghi de vi tri moi â€” status=ignored_stale_or_duplicate
-[09] PASS Truy van thanh vien dang chia se trong doan A â€” 2 thanh vien (leader truoc)
-[10] PASS Khong tra ve vi tri nguoi da tat chia se â€” Chi con user_id=1
-[11] PASS Khong tra ve vi tri qua han (received_at_utc > 180s) â€” Loai bo user_id=3
-[12] PASS Khong tron du lieu vi tri giua doan A va doan B â€” Doan A=[1], Doan B=[4]
-[13] PASS Thanh vien roi doan ngung hien thi vi tri â€” 0 ban ghi cho doan A
-[14] PASS Bat lai chia se khong lam xuat hien vi tri cu â€” User 2 bat lai khong lo toa do cu
-[15] PASS Cac bang nghiep vu cu khong bi anh huong â€” tables=16, fks=24
-[17] PASS [FIX 01] GPS cu (captured>180s) vua duoc server nhan khong hien thi â€” Loai user_id=3
-[18] PASS [FIX 02] GPS trung timestamp khong lam moi received_at_utc â€” status=ignored_stale_or_duplicate
-[19] PASS [FIX 01] GPS thoi gian tuong lai (+600s) khong hien thi â€” Chan boi max_future_skew=60s
-[20] PASS [FIX 04] GPS tu phien cu den muon bi tu choi â€” status=rejected_invalid_session
-[21] PASS [FIX 03/04] Bat/tat trong cung 1 giay tang version & ms â€” v2 -> v3
-[22] PASS [FIX 04] Bat chia se lap lai giu nguyen phien hien tai â€” Giu v3
-[23] PASS [FIX 04] Roi doan roi tham gia lai khong tu bat chia se â€” is_enabled=0
-[26] PASS [02.2] Phien moi gap ban ghi cu con sot cap nhat DONG NHAT 6 cot (khong partial update) â€” v=4, lat=10.8088000, acc=5.50
-[27] PASS [02.2] Migration 005 chay lai khong thuc hien ALTER TABLE thua â€” Com_alter_table delta=0
-[28] PASS [02.2] Phuc hoi khi 005 gian doan & khong tu khoi phuc phien chia se cu â€” is_enabled=0, da xoa toa do chua co phien
-[29] PASS [02.2] Migration 005 chan du lieu toa do hong truoc CHECK (ma loi 1644) â€” SIGNAL 45000 (MySQL 1644)
-[31] PASS [02.2] Phan biet 3 trang thai UPSERT â€” rejected + ignored + updated
-[32] PASS [Concurrency #1] 2 ket noi bat chia se dong thoi khi chua co dong share â€” ca 2 thanh cong, 1 dong v=1
-[33] PASS [Concurrency #2] Gui GPS dong thoi voi tat chia se (2 ket noi) â€” worker status=rejected_invalid_session, rows=0
-[34] PASS [Concurrency #3] 2 ket noi gui GPS sai thu tu thoi gian â€” new=updated, old=ignored_stale_or_duplicate
-[35] PASS [Concurrency #4] 2 ket noi: GPS phien cu den sau khi bat lai â€” oldV=2, newV=3, status=rejected_invalid_session
-[36] PASS [Concurrency #5] Roi doan dong thoi voi ghi GPS (khong deadlock) â€” worker status=rejected_invalid_session, gm=left
-[30] PASS [02.2] Rollback 005 go consent_version & ms, giu nguyen dong du lieu â€” precision=0, rows=3
-[16] PASS Rollback migration 005 + 004 an toan tren DB kiem thu â€” CHECK=0, rows=3
-[37] PASS [02.2] Du lieu users va tour_bookings khong doi sau migration/rollback â€” users=6, bookings=1
-[24] PASS [FIX 06] Migration 005 phuc hoi DB chay do 004 & chay lap 0 ALTER â€” CHECK=5, rerun ALTER=0
-[25] PASS [FIX 06] Full schema cai moi + 005 no-op (0 ALTER) â€” tables=16, fks=24, checks=5, rerun ALTER=0
-
-SUMMARY: 37 PASS, 0 FAIL
-
-## Ma nguon cac tep PHP API & Core moi tao
-===== FILE: backend/core/LocationApiException.php =====
-<?php
-declare(strict_types=1);
-
-/**
- * Ngoáº¡i lá»‡ nghiá»‡p vá»¥ cÃ³ kiá»ƒm soÃ¡t cho cÃ¡c API GPS, khÃ´ng lÃ m rÃ² rá»‰ SQL hay stack trace.
- */
-final class LocationApiException extends RuntimeException
-{
-    public function __construct(
-        private readonly int $httpStatus,
-        private readonly string $errorCode,
-        string $message
-    ) {
-        parent::__construct($message);
-    }
-
-    public function getHttpStatus(): int
-    {
-        return $this->httpStatus;
-    }
-
-    public function getErrorCode(): string
-    {
-        return $this->errorCode;
-    }
-}
-
-
-===== FILE: backend/core/LocationConfig.php =====
-<?php
-declare(strict_types=1);
-
-/**
- * Cáº¥u hÃ¬nh táº­p trung cho phÃ¢n há»‡ GPS & chia sáº» vá»‹ trÃ­ (Thiá»‡n).
- * CÃ¡c giÃ¡ trá»‹ máº·c Ä‘á»‹nh lÃ  Ä‘á» xuáº¥t cÃ³ thá»ƒ cáº¥u hÃ¬nh qua `config['gps']` hoáº·c biáº¿n mÃ´i trÆ°á»ng,
- * khÃ´ng hardcode ráº£i rÃ¡c á»Ÿ nhiá»u tá»‡p.
- */
-final class LocationConfig
-{
-    public const DEFAULT_TTL_SECONDS = 180;
-    public const DEFAULT_MAX_FUTURE_SKEW_SECONDS = 60;
-    public const DEFAULT_UPDATE_INTERVAL_SECONDS = 15;
-    public const DEFAULT_MIN_DISTANCE_METERS = 10;
-    public const DEFAULT_RATE_LIMIT_PER_MINUTE = 30;
-    public const DEFAULT_TRANSACTION_MAX_ATTEMPTS = 3;
-    public const MAX_ACCURACY_METERS = 999999.99; // TÆ°Æ¡ng á»©ng DECIMAL(8,2)
-
-    /**
-     * @param array<string, mixed>|null $appConfig
-     * @return array{
-     *   ttl_seconds:int,
-     *   max_future_skew_seconds:int,
-     *   update_interval_seconds:int,
-     *   min_distance_meters:int,
-     *   rate_limit_per_minute:int,
-     *   transaction_max_attempts:int,
-     *   rate_limit_dir:string
-     * }
-     */
-    public static function load(?array $appConfig = null): array
-    {
-        $gps = is_array($appConfig['gps'] ?? null) ? $appConfig['gps'] : [];
-
-        return [
-            'ttl_seconds' => self::positiveInt(
-                getenv('CMP177_LOCATION_TTL_SECONDS'),
-                $gps['ttl_seconds'] ?? null,
-                self::DEFAULT_TTL_SECONDS
-            ),
-            'max_future_skew_seconds' => self::positiveInt(
-                getenv('CMP177_LOCATION_MAX_FUTURE_SKEW_SECONDS'),
-                $gps['max_future_skew_seconds'] ?? null,
-                self::DEFAULT_MAX_FUTURE_SKEW_SECONDS
-            ),
-            'update_interval_seconds' => self::positiveInt(
-                getenv('CMP177_LOCATION_UPDATE_INTERVAL_SECONDS'),
-                $gps['update_interval_seconds'] ?? null,
-                self::DEFAULT_UPDATE_INTERVAL_SECONDS
-            ),
-            'min_distance_meters' => self::positiveInt(
-                getenv('CMP177_LOCATION_MIN_DISTANCE_METERS'),
-                $gps['min_distance_meters'] ?? null,
-                self::DEFAULT_MIN_DISTANCE_METERS
-            ),
-            'rate_limit_per_minute' => self::positiveInt(
-                getenv('CMP177_LOCATION_RATE_LIMIT_PER_MINUTE'),
-                $gps['rate_limit_per_minute'] ?? null,
-                self::DEFAULT_RATE_LIMIT_PER_MINUTE
-            ),
-            'transaction_max_attempts' => self::positiveInt(
-                getenv('CMP177_LOCATION_TRANSACTION_MAX_ATTEMPTS'),
-                $gps['transaction_max_attempts'] ?? null,
-                self::DEFAULT_TRANSACTION_MAX_ATTEMPTS
-            ),
-            'rate_limit_dir' => self::resolveRateLimitDir($gps['rate_limit_dir'] ?? null),
-        ];
-    }
-
-    private static function positiveInt(string|false $envVal, mixed $cfgVal, int $default): int
-    {
-        if ($envVal !== false && $envVal !== '') {
-            $parsed = filter_var($envVal, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-            if ($parsed !== false) {
-                return (int) $parsed;
-            }
-        }
-        if (is_int($cfgVal) && $cfgVal >= 1) {
-            return $cfgVal;
-        }
-        return $default;
-    }
-
-    private static function resolveRateLimitDir(mixed $cfgDir): string
-    {
-        $envDir = getenv('CMP177_LOCATION_RATE_LIMIT_DIR');
-        if ($envDir !== false && trim($envDir) !== '') {
-            return trim($envDir);
-        }
-        if (is_string($cfgDir) && trim($cfgDir) !== '') {
-            return trim($cfgDir);
-        }
-        return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'cmp177_gps_ratelimit';
-    }
-}
-
-
-===== FILE: backend/core/LocationValidation.php =====
-<?php
-declare(strict_types=1);
-
-require_once __DIR__ . '/LocationConfig.php';
-
-/**
- * Kiá»ƒm tra cháº·t cháº½ dá»¯ liá»‡u Ä‘áº§u vÃ o cho cÃ¡c API GPS vÃ  chia sáº» vá»‹ trÃ­.
- */
-final class LocationValidation
-{
-    public static function parsePositiveInt(mixed $raw): ?int
-    {
-        if (is_bool($raw) || is_float($raw) || is_array($raw) || is_object($raw) || $raw === null) {
-            return null;
-        }
-        if (is_int($raw)) {
-            return $raw >= 1 ? $raw : null;
-        }
-        if (is_string($raw)) {
-            $trimmed = trim($raw);
-            if ($trimmed === '' || !ctype_digit($trimmed)) {
-                return null;
-            }
-            $val = filter_var($trimmed, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-            return $val === false ? null : (int) $val;
-        }
-        return null;
-    }
-
-    public static function parseStrictBool(mixed $raw): ?bool
-    {
-        return is_bool($raw) ? $raw : null;
-    }
-
-    /**
-     * Äá»c group_id tá»« query hoáº·c body; náº¿u cáº£ hai Ä‘á»u cÃ³ thÃ¬ pháº£i trÃ¹ng nhau.
-     *
-     * @param array<string, mixed> $query
-     * @param array<string, mixed>|null $body
-     * @return array{valid:bool, value?:int, error?:string}
-     */
-    public static function resolveGroupId(array $query, ?array $body = null): array
-    {
-        $hasQuery = array_key_exists('group_id', $query) && $query['group_id'] !== '';
-        $hasBody = $body !== null && array_key_exists('group_id', $body);
-
-        if (!$hasQuery && !$hasBody) {
-            return ['valid' => false, 'error' => 'Thiáº¿u mÃ£ Ä‘oÃ n group_id.'];
-        }
-
-        $qVal = $hasQuery ? self::parsePositiveInt($query['group_id']) : null;
-        $bVal = $hasBody ? self::parsePositiveInt($body['group_id']) : null;
-
-        if ($hasQuery && $qVal === null) {
-            return ['valid' => false, 'error' => 'MÃ£ Ä‘oÃ n group_id trÃªn query khÃ´ng há»£p lá»‡.'];
-        }
-        if ($hasBody && $bVal === null) {
-            return ['valid' => false, 'error' => 'MÃ£ Ä‘oÃ n group_id trong body khÃ´ng há»£p lá»‡.'];
-        }
-        if ($qVal !== null && $bVal !== null && $qVal !== $bVal) {
-            return ['valid' => false, 'error' => 'MÃ£ Ä‘oÃ n group_id giá»¯a query vÃ  body khÃ´ng khá»›p.'];
-        }
-
-        return ['valid' => true, 'value' => $qVal ?? $bVal];
-    }
-
-    /**
-     * Validate toÃ n bá»™ payload gá»­i vá»‹ trÃ­ GPS (API 03).
-     *
-     * @param array<string, mixed> $body
-     * @param array{ttl_seconds:int, max_future_skew_seconds:int} $config
-     * @return array{
-     *   valid:bool,
-     *   error_code?:string,
-     *   error?:string,
-     *   latitude?:float,
-     *   longitude?:float,
-     *   accuracy_m?:?float,
-     *   captured_at_mysql?:string,
-     *   captured_at_iso?:string,
-     *   consent_version?:int
-     * }
-     */
-    public static function validateLocationPayload(
-        array $body,
-        array $config,
-        ?DateTimeImmutable $serverNowUtc = null
-    ): array {
-        foreach (['latitude', 'longitude', 'captured_at_utc', 'consent_version'] as $field) {
-            if (!array_key_exists($field, $body)) {
-                return [
-                    'valid' => false,
-                    'error_code' => 'INVALID_REQUEST',
-                    'error' => "Thiáº¿u trÆ°á»ng báº¯t buá»™c {$field}.",
-                ];
-            }
-        }
-
-        $lat = self::parseFiniteFloat($body['latitude']);
-        if ($lat === null || $lat < -90.0 || $lat > 90.0) {
-            return [
-                'valid' => false,
-                'error_code' => 'INVALID_COORDINATES',
-                'error' => 'VÄ© Ä‘á»™ latitude pháº£i lÃ  sá»‘ thá»±c há»£p lá»‡ trong khoáº£ng -90 Ä‘áº¿n 90.',
-            ];
-        }
-
-        $lng = self::parseFiniteFloat($body['longitude']);
-        if ($lng === null || $lng < -180.0 || $lng > 180.0) {
-            return [
-                'valid' => false,
-                'error_code' => 'INVALID_COORDINATES',
-                'error' => 'Kinh Ä‘á»™ longitude pháº£i lÃ  sá»‘ thá»±c há»£p lá»‡ trong khoáº£ng -180 Ä‘áº¿n 180.',
-            ];
-        }
-
-        $accuracy = null;
-        if (array_key_exists('accuracy_m', $body) && $body['accuracy_m'] !== null) {
-            $accuracy = self::parseFiniteFloat($body['accuracy_m']);
-            if ($accuracy === null || $accuracy < 0.0 || $accuracy > LocationConfig::MAX_ACCURACY_METERS) {
-                return [
-                    'valid' => false,
-                    'error_code' => 'INVALID_COORDINATES',
-                    'error' => 'Äá»™ chÃ­nh xÃ¡c accuracy_m pháº£i khÃ´ng Ã¢m vÃ  khÃ´ng vÆ°á»£t quÃ¡ 999999.99 mÃ©t.',
-                ];
-            }
-        }
-
-        $consentVersion = self::parsePositiveInt($body['consent_version']);
-        if ($consentVersion === null) {
-            return [
-                'valid' => false,
-                'error_code' => 'INVALID_REQUEST',
-                'error' => 'TrÆ°á»ng consent_version pháº£i lÃ  sá»‘ nguyÃªn dÆ°Æ¡ng >= 1.',
-            ];
-        }
-
-        $parsedTime = self::parseIsoUtcTimestamp($body['captured_at_utc']);
-        if ($parsedTime === null) {
-            return [
-                'valid' => false,
-                'error_code' => 'INVALID_LOCATION_TIMESTAMP',
-                'error' => 'TrÆ°á»ng captured_at_utc pháº£i theo Ä‘á»‹nh dáº¡ng UTC ISO-8601 cÃ³ háº­u tá»‘ Z (vÃ­ dá»¥ 2026-12-16T05:30:00.123Z).',
-            ];
-        }
-
-        $now = $serverNowUtc ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $nowMs = self::toEpochMilliseconds($now);
-        $capturedMs = self::toEpochMilliseconds($parsedTime);
-        $ttlMs = $config['ttl_seconds'] * 1000;
-        $skewMs = $config['max_future_skew_seconds'] * 1000;
-
-        if ($capturedMs < ($nowMs - $ttlMs)) {
-            return [
-                'valid' => false,
-                'error_code' => 'INVALID_LOCATION_TIMESTAMP',
-                'error' => 'Dá»¯ liá»‡u GPS Ä‘Ã£ quÃ¡ háº¡n so vá»›i thá»i gian mÃ¡y chá»§ vÃ  khÃ´ng Ä‘Æ°á»£c ghi nháº­n.',
-            ];
-        }
-        if ($capturedMs > ($nowMs + $skewMs)) {
-            return [
-                'valid' => false,
-                'error_code' => 'INVALID_LOCATION_TIMESTAMP',
-                'error' => 'Thá»i Ä‘iá»ƒm captured_at_utc vÆ°á»£t quÃ¡ ngÆ°á»¡ng tÆ°Æ¡ng lai cho phÃ©p so vá»›i mÃ¡y chá»§.',
-            ];
-        }
-
-        return [
-            'valid' => true,
-            'latitude' => round($lat, 7),
-            'longitude' => round($lng, 7),
-            'accuracy_m' => $accuracy === null ? null : round($accuracy, 2),
-            'captured_at_mysql' => $parsedTime->format('Y-m-d H:i:s.v'),
-            'captured_at_iso' => $parsedTime->format('Y-m-d\TH:i:s.v\Z'),
-            'consent_version' => $consentVersion,
-        ];
-    }
-
-    public static function formatMysqlUtcToIso(?string $mysqlDatetime): ?string
-    {
-        if ($mysqlDatetime === null || trim($mysqlDatetime) === '') {
-            return null;
-        }
-        $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s.u', $mysqlDatetime, new DateTimeZone('UTC'))
-            ?: DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $mysqlDatetime, new DateTimeZone('UTC'));
-        if ($dt === false) {
-            return null;
-        }
-        return $dt->format('Y-m-d\TH:i:s.v\Z');
-    }
-
-    private static function parseFiniteFloat(mixed $raw): ?float
-    {
-        if (is_bool($raw) || is_string($raw) || is_array($raw) || is_object($raw) || $raw === null) {
-            return null;
-        }
-        if (!is_int($raw) && !is_float($raw)) {
-            return null;
-        }
-        $val = (float) $raw;
-        if (is_nan($val) || is_infinite($val)) {
-            return null;
-        }
-        return $val;
-    }
-
-    private static function parseIsoUtcTimestamp(mixed $raw): ?DateTimeImmutable
-    {
-        if (!is_string($raw)) {
-            return null;
-        }
-        $trimmed = trim($raw);
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/', $trimmed, $m)) {
-            return null;
-        }
-        $year = (int) $m[1];
-        $month = (int) $m[2];
-        $day = (int) $m[3];
-        $hour = (int) $m[4];
-        $minute = (int) $m[5];
-        $second = (int) $m[6];
-        if (!checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
-            return null;
-        }
-        $frac = isset($m[7]) ? str_pad(substr($m[7], 0, 3), 3, '0') . '000' : '000000';
-        $normalized = sprintf('%04d-%02d-%02d %02d:%02d:%02d.%s', $year, $month, $day, $hour, $minute, $second, $frac);
-        $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s.u', $normalized, new DateTimeZone('UTC'));
-        return $dt === false ? null : $dt;
-    }
-
-    private static function toEpochMilliseconds(DateTimeImmutable $dt): int
-    {
-        $seconds = (int) $dt->format('U');
-        $ms = (int) $dt->format('v');
-        return ($seconds * 1000) + $ms;
-    }
-}
-
-
-===== FILE: backend/core/LocationRateLimiter.php =====
-<?php
-declare(strict_types=1);
-
-/**
- * Bá»™ giá»›i háº¡n táº§n suáº¥t gá»­i GPS phÃ­a mÃ¡y chá»§ (sliding window 60 giÃ¢y) dÃ¹ng tá»‡p khÃ³a `flock`.
- * KhÃ´ng cáº§n Redis hay dá»‹ch vá»¥ ngoÃ i; tÃ­nh cáº£ cÃ¡c request bá»‹ tá»« chá»‘i Ä‘á»ƒ chá»‘ng spam liÃªn tá»¥c.
- *
- * Giá»›i háº¡n kiáº¿n trÃºc: phÃ¹ há»£p triá»ƒn khai 1 mÃ¡y chá»§ PHP (Laragon / Apache / PHP-FPM cá»¥c bá»™);
- * náº¿u má»Ÿ rá»™ng Ä‘a mÃ¡y chá»§ cáº§n thay báº±ng kho lÆ°u tráº¡ng thÃ¡i dÃ¹ng chung.
- */
-final class LocationRateLimiter
-{
-    public const WINDOW_SECONDS = 60.0;
-
-    /**
-     * Kiá»ƒm tra vÃ  ghi nháº­n má»™t lÆ°á»£t gá»i API cho (user_id, group_id).
-     *
-     * @return array{allowed:bool, remaining:int, retry_after_seconds:int}
-     */
-    public static function consume(
-        string $storageDir,
-        int $userId,
-        int $groupId,
-        int $limitPerMinute,
-        ?float $nowUnix = null
-    ): array {
-        if ($limitPerMinute < 1) {
-            return ['allowed' => true, 'remaining' => 1, 'retry_after_seconds' => 0];
-        }
-
-        if (!is_dir($storageDir)) {
-            @mkdir($storageDir, 0775, true);
-        }
-
-        $key = hash('sha256', sprintf('gps_rl:%d:%d', $userId, $groupId));
-        $filePath = rtrim($storageDir, '/\\') . DIRECTORY_SEPARATOR . $key . '.json';
-        $now = $nowUnix ?? microtime(true);
-        $cutoff = $now - self::WINDOW_SECONDS;
-
-        $fp = @fopen($filePath, 'c+');
-        if ($fp === false) {
-            // KhÃ´ng cháº·n cá»©ng náº¿u há»‡ thá»‘ng tá»‡p táº¡m gáº·p lá»—i quyá»n Ä‘á»™t xuáº¥t.
-            return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
-        }
-
-        try {
-            if (!flock($fp, LOCK_EX)) {
-                return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
-            }
-
-            rewind($fp);
-            $raw = stream_get_contents($fp);
-            $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
-            $timestamps = [];
-            if (is_array($decoded)) {
-                foreach ($decoded as $ts) {
-                    if ((is_int($ts) || is_float($ts)) && (float) $ts > $cutoff) {
-                        $timestamps[] = (float) $ts;
-                    }
-                }
-            }
-
-            if (count($timestamps) >= $limitPerMinute) {
-                $oldest = min($timestamps);
-                $retryAfter = max(1, (int) ceil(($oldest + self::WINDOW_SECONDS) - $now));
-                self::writeTimestamps($fp, $timestamps);
-                return [
-                    'allowed' => false,
-                    'remaining' => 0,
-                    'retry_after_seconds' => $retryAfter,
-                ];
-            }
-
-            $timestamps[] = $now;
-            self::writeTimestamps($fp, $timestamps);
-            return [
-                'allowed' => true,
-                'remaining' => max(0, $limitPerMinute - count($timestamps)),
-                'retry_after_seconds' => 0,
-            ];
-        } finally {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-        }
-    }
-
-    /**
-     * @param resource $fp
-     * @param list<float> $timestamps
-     */
-    private static function writeTimestamps($fp, array $timestamps): void
-    {
-        rewind($fp);
-        ftruncate($fp, 0);
-        fwrite($fp, json_encode(array_values($timestamps)));
-        fflush($fp);
-    }
-}
-
-
-===== FILE: backend/core/LocationRepository.php =====
-<?php
-declare(strict_types=1);
-
-require_once __DIR__ . '/LocationApiException.php';
-require_once __DIR__ . '/LocationValidation.php';
-
-/**
- * Táº§ng truy cáº­p database cho phÃ¢n há»‡ GPS & chia sáº» vá»‹ trÃ­ (Thiá»‡n).
- *
- * Thá»© tá»± khÃ³a chuáº©n (Canonical Lock Order) cho má»i giao dá»‹ch ghi:
- *   1. group_members (group_id, user_id) FOR UPDATE
- *   2. location_shares (group_id, user_id) FOR UPDATE
- *   3. group_locations (group_id, user_id) FOR UPDATE
- *
- * Sá»­ dá»¥ng SELECT ... FOR UPDATE rá»“i INSERT/UPDATE Ä‘á»“ng nháº¥t thay cho ON DUPLICATE KEY UPDATE
- * Ä‘á»ƒ trÃ¡nh cáº­p nháº­t má»™t pháº§n vÃ  kiá»ƒm soÃ¡t Ä‘á»“ng thá»i an toÃ n.
- */
-final class LocationRepository
-{
-    public const MYSQL_ERR_DUP_ENTRY = 1062;
-    public const MYSQL_ERR_LOCK_WAIT_TIMEOUT = 1205;
-    public const MYSQL_ERR_DEADLOCK = 1213;
-
-    /**
-     * Thá»±c thi má»™t giao dá»‹ch cÃ³ thá»­ láº¡i giá»›i háº¡n khi gáº·p lá»—i táº¡m thá»i (1213 deadlock, 1205 lock timeout,
-     * hoáº·c 1062 khi táº¡o má»›i location_shares Ä‘á»“ng thá»i). KhÃ´ng thá»­ láº¡i lá»—i nghiá»‡p vá»¥/validation/phÃ¢n quyá»n.
-     *
-     * @template T
-     * @param callable():T $operation
-     * @return T
-     */
-    public static function runWithTransactionRetry(
-        PDO $pdo,
-        callable $operation,
-        int $maxAttempts = 3,
-        bool $retryOnDuplicateKey = false
-    ): mixed {
-        $attempts = max(1, $maxAttempts);
-
-        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
-            $pdo->beginTransaction();
-            try {
-                $result = $operation();
-                if ($pdo->inTransaction()) {
-                    $pdo->commit();
-                }
-                return $result;
-            } catch (LocationApiException $e) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                throw $e;
-            } catch (PDOException $e) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                $driverCode = (int) ($e->errorInfo[1] ?? 0);
-                $isDeadlock = $driverCode === self::MYSQL_ERR_DEADLOCK;
-                $isLockTimeout = $driverCode === self::MYSQL_ERR_LOCK_WAIT_TIMEOUT;
-                $isDupRace = $retryOnDuplicateKey && $driverCode === self::MYSQL_ERR_DUP_ENTRY;
-
-                if ($isDeadlock || $isLockTimeout || $isDupRace) {
-                    if ($attempt < $attempts) {
-                        // PhÃ¢n biá»‡t backoff giá»¯a deadlock (1213) vÃ  lock wait timeout (1205).
-                        $delayUs = $isDeadlock ? (15000 * $attempt) : ($isLockTimeout ? (30000 * $attempt) : 10000);
-                        usleep($delayUs);
-                        continue;
-                    }
-                    throw new LocationApiException(
-                        503,
-                        'TRANSACTION_RETRY_EXHAUSTED',
-                        'Há»‡ thá»‘ng Ä‘ang báº­n xá»­ lÃ½ cáº­p nháº­t Ä‘á»“ng thá»i. Vui lÃ²ng thá»­ láº¡i sau giÃ¢y lÃ¡t.'
-                    );
-                }
-                throw $e;
-            } catch (Throwable $e) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                throw $e;
-            }
-        }
-
-        throw new LocationApiException(
-            503,
-            'TRANSACTION_RETRY_EXHAUSTED',
-            'Há»‡ thá»‘ng Ä‘ang báº­n xá»­ lÃ½ cáº­p nháº­t Ä‘á»“ng thá»i. Vui lÃ²ng thá»­ láº¡i sau giÃ¢y lÃ¡t.'
-        );
-    }
-
-    /**
-     * API 01: Láº¥y tráº¡ng thÃ¡i chia sáº» vá»‹ trÃ­ hiá»‡n táº¡i cá»§a chÃ­nh ngÆ°á»i dÃ¹ng trong Ä‘oÃ n.
-     *
-     * @return array{group_id:int, is_enabled:bool, consent_version:int, consent_updated_at_utc:?string}
-     */
-    public static function getSharingState(PDO $pdo, int $groupId, int $userId): array
-    {
-        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
-
-        $stmt = $pdo->prepare(
-            "SELECT is_enabled, consent_version, consent_updated_at_utc
-             FROM location_shares
-             WHERE group_id = :group_id AND user_id = :user_id
-             LIMIT 1"
-        );
-        $stmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-        $row = $stmt->fetch();
-
-        if ($row === false) {
-            return [
-                'group_id' => $groupId,
-                'is_enabled' => false,
-                'consent_version' => 0,
-                'consent_updated_at_utc' => null,
-            ];
-        }
-
-        return [
-            'group_id' => $groupId,
-            'is_enabled' => ((int) $row['is_enabled']) === 1,
-            'consent_version' => (int) $row['consent_version'],
-            'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
-                (string) $row['consent_updated_at_utc']
-            ),
-        ];
-    }
-
-    /**
-     * API 02: Báº­t hoáº·c táº¯t chia sáº» vá»‹ trÃ­ cá»§a chÃ­nh ngÆ°á»i dÃ¹ng trong Ä‘oÃ n.
-     *
-     * @return array{group_id:int, is_enabled:bool, consent_version:int, consent_updated_at_utc:string}
-     */
-    public static function setSharingEnabled(
-        PDO $pdo,
-        int $groupId,
-        int $userId,
-        bool $enabled,
-        int $maxAttempts = 3
-    ): array {
-        return self::runWithTransactionRetry(
-            $pdo,
-            static function () use ($pdo, $groupId, $userId, $enabled): array {
-                // BÆ°á»›c 1: KhÃ³a group_members + xÃ¡c thá»±c Ä‘oÃ n/tÃ i khoáº£n/thÃ nh viÃªn active.
-                self::requireActiveGroupMember($pdo, $groupId, $userId, true);
-
-                // BÆ°á»›c 2: KhÃ³a location_shares.
-                $lsStmt = $pdo->prepare(
-                    "SELECT is_enabled, consent_version, consent_updated_at_utc
-                     FROM location_shares
-                     WHERE group_id = :group_id AND user_id = :user_id
-                     FOR UPDATE"
-                );
-                $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                $row = $lsStmt->fetch();
-
-                if ($enabled) {
-                    if ($row === false) {
-                        $ins = $pdo->prepare(
-                            "INSERT INTO location_shares (
-                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
-                             ) VALUES (:group_id, :user_id, 1, 1, UTC_TIMESTAMP(3))"
-                        );
-                        $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                    } elseif (((int) $row['is_enabled']) === 0) {
-                        $upd = $pdo->prepare(
-                            "UPDATE location_shares
-                             SET is_enabled = 1,
-                                 consent_version = consent_version + 1,
-                                 consent_updated_at_utc = UTC_TIMESTAMP(3)
-                             WHERE group_id = :group_id AND user_id = :user_id"
-                        );
-                        $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
-
-                        // BÆ°á»›c 3: XÃ³a phÃ²ng ngá»«a tá»a Ä‘á»™ cÅ© trÆ°á»›c khi phiÃªn má»›i báº¯t Ä‘áº§u.
-                        $del = $pdo->prepare(
-                            "DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id"
-                        );
-                        $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                    }
-                    // Náº¿u Ä‘ang báº­t (is_enabled == 1): idempotent no-op, giá»¯ nguyÃªn phiÃªn hiá»‡n táº¡i.
-                } else {
-                    if ($row === false) {
-                        $ins = $pdo->prepare(
-                            "INSERT INTO location_shares (
-                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
-                             ) VALUES (:group_id, :user_id, 0, 0, UTC_TIMESTAMP(3))"
-                        );
-                        $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                    } elseif (((int) $row['is_enabled']) === 1) {
-                        $upd = $pdo->prepare(
-                            "UPDATE location_shares
-                             SET is_enabled = 0,
-                                 consent_updated_at_utc = UTC_TIMESTAMP(3)
-                             WHERE group_id = :group_id AND user_id = :user_id"
-                        );
-                        $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                    }
-
-                    // BÆ°á»›c 3: XÃ³a ngay tá»a Ä‘á»™ hiá»‡n táº¡i trong cÃ¹ng transaction.
-                    $del = $pdo->prepare(
-                        "DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id"
-                    );
-                    $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                }
-
-                $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                $final = $lsStmt->fetch();
-
-                return [
-                    'group_id' => $groupId,
-                    'is_enabled' => ((int) $final['is_enabled']) === 1,
-                    'consent_version' => (int) $final['consent_version'],
-                    'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
-                        (string) $final['consent_updated_at_utc']
-                    ) ?? '',
-                ];
-            },
-            $maxAttempts,
-            true
-        );
-    }
-
-    /**
-     * API 03: Gá»­i/cáº­p nháº­t vá»‹ trÃ­ GPS má»›i nháº¥t cá»§a chÃ­nh ngÆ°á»i dÃ¹ng trong Ä‘oÃ n.
-     *
-     * @return array{
-     *   status:string,
-     *   group_id:int,
-     *   user_id:int,
-     *   consent_version:int,
-     *   latitude:float,
-     *   longitude:float,
-     *   accuracy_m:?float,
-     *   captured_at_utc:string,
-     *   received_at_utc:string
-     * }
-     */
-    public static function upsertMyLocation(
-        PDO $pdo,
-        int $groupId,
-        int $userId,
-        int $expectedConsentVersion,
-        float $latitude,
-        float $longitude,
-        ?float $accuracyM,
-        string $capturedAtMysql,
-        int $maxAttempts = 3
-    ): array {
-        return self::runWithTransactionRetry(
-            $pdo,
-            static function () use (
-                $pdo,
-                $groupId,
-                $userId,
-                $expectedConsentVersion,
-                $latitude,
-                $longitude,
-                $accuracyM,
-                $capturedAtMysql
-            ): array {
-                // BÆ°á»›c 1: KhÃ³a group_members + xÃ¡c thá»±c Ä‘oÃ n/tÃ i khoáº£n/thÃ nh viÃªn active.
-                self::requireActiveGroupMember($pdo, $groupId, $userId, true);
-
-                // BÆ°á»›c 2: KhÃ³a location_shares + xÃ¡c thá»±c báº­t chia sáº» vÃ  Ä‘Ãºng phiÃªn chia sáº».
-                $lsStmt = $pdo->prepare(
-                    "SELECT is_enabled, consent_version, consent_updated_at_utc
-                     FROM location_shares
-                     WHERE group_id = :group_id AND user_id = :user_id
-                     FOR UPDATE"
-                );
-                $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                $share = $lsStmt->fetch();
-
-                if ($share === false || ((int) $share['is_enabled']) !== 1) {
-                    throw new LocationApiException(
-                        409,
-                        'LOCATION_SHARING_DISABLED',
-                        'Chia sáº» vá»‹ trÃ­ Ä‘ang táº¯t trong Ä‘oÃ n nÃ y.'
-                    );
-                }
-
-                $activeVersion = (int) $share['consent_version'];
-                if ($activeVersion !== $expectedConsentVersion) {
-                    throw new LocationApiException(
-                        409,
-                        'CONSENT_VERSION_MISMATCH',
-                        'PhiÃªn chia sáº» vá»‹ trÃ­ Ä‘Ã£ thay Ä‘á»•i. Vui lÃ²ng Ä‘á»“ng bá»™ láº¡i tráº¡ng thÃ¡i chia sáº».'
-                    );
-                }
-
-                $consentUpdatedAt = (string) $share['consent_updated_at_utc'];
-                if ($capturedAtMysql < $consentUpdatedAt) {
-                    throw new LocationApiException(
-                        409,
-                        'CONSENT_VERSION_MISMATCH',
-                        'Tá»a Ä‘á»™ GPS Ä‘Æ°á»£c chá»¥p trÆ°á»›c thá»i Ä‘iá»ƒm báº­t phiÃªn chia sáº» hiá»‡n táº¡i.'
-                    );
-                }
-
-                // BÆ°á»›c 3: KhÃ³a group_locations hiá»‡n táº¡i (náº¿u cÃ³).
-                $locStmt = $pdo->prepare(
-                    "SELECT consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
-                     FROM group_locations
-                     WHERE group_id = :group_id AND user_id = :user_id
-                     FOR UPDATE"
-                );
-                $locStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                $existing = $locStmt->fetch();
-
-                $latStr = number_format($latitude, 7, '.', '');
-                $lngStr = number_format($longitude, 7, '.', '');
-                $accStr = $accuracyM === null ? null : number_format($accuracyM, 2, '.', '');
-
-                if ($existing === false) {
-                    $ins = $pdo->prepare(
-                        "INSERT INTO group_locations (
-                           group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
-                         ) VALUES (
-                           :group_id, :user_id, :consent_version, :latitude, :longitude, :accuracy_m, :captured_at_utc, UTC_TIMESTAMP(3)
-                         )"
-                    );
-                    $ins->execute([
-                        ':group_id' => $groupId,
-                        ':user_id' => $userId,
-                        ':consent_version' => $expectedConsentVersion,
-                        ':latitude' => $latStr,
-                        ':longitude' => $lngStr,
-                        ':accuracy_m' => $accStr,
-                        ':captured_at_utc' => $capturedAtMysql,
-                    ]);
-                    $status = 'updated';
-                } else {
-                    $existingVer = (int) $existing['consent_version'];
-                    $existingCap = (string) $existing['captured_at_utc'];
-
-                    if ($expectedConsentVersion < $existingVer) {
-                        throw new LocationApiException(
-                            409,
-                            'CONSENT_VERSION_MISMATCH',
-                            'KhÃ´ng thá»ƒ ghi Ä‘Ã¨ tá»a Ä‘á»™ báº±ng phiÃªn chia sáº» cÅ©.'
-                        );
-                    }
-
-                    if ($expectedConsentVersion > $existingVer || $capturedAtMysql > $existingCap) {
-                        $upd = $pdo->prepare(
-                            "UPDATE group_locations
-                             SET consent_version = :consent_version,
-                                 latitude = :latitude,
-                                 longitude = :longitude,
-                                 accuracy_m = :accuracy_m,
-                                 captured_at_utc = :captured_at_utc,
-                                 received_at_utc = UTC_TIMESTAMP(3)
-                             WHERE group_id = :group_id AND user_id = :user_id"
-                        );
-                        $upd->execute([
-                            ':consent_version' => $expectedConsentVersion,
-                            ':latitude' => $latStr,
-                            ':longitude' => $lngStr,
-                            ':accuracy_m' => $accStr,
-                            ':captured_at_utc' => $capturedAtMysql,
-                            ':group_id' => $groupId,
-                            ':user_id' => $userId,
-                        ]);
-                        $status = 'updated';
-                    } else {
-                        // CÃ¹ng phiÃªn vÃ  gÃ³i cÅ©/trÃ¹ng timestamp: bá» qua, khÃ´ng lÃ m má»›i received_at_utc.
-                        $status = 'ignored_stale_or_duplicate';
-                    }
-                }
-
-                $locStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-                $saved = $locStmt->fetch();
-
-                return [
-                    'status' => $status,
-                    'group_id' => $groupId,
-                    'user_id' => $userId,
-                    'consent_version' => (int) $saved['consent_version'],
-                    'latitude' => (float) $saved['latitude'],
-                    'longitude' => (float) $saved['longitude'],
-                    'accuracy_m' => $saved['accuracy_m'] === null ? null : (float) $saved['accuracy_m'],
-                    'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $saved['captured_at_utc']) ?? '',
-                    'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $saved['received_at_utc']) ?? '',
-                ];
-            },
-            $maxAttempts,
-            false
-        );
-    }
-
-    /**
-     * API 04: Láº¥y danh sÃ¡ch vá»‹ trÃ­ trá»±c tiáº¿p há»£p lá»‡ trong Ä‘oÃ n (trÆ°á»Ÿng Ä‘oÃ n trÆ°á»›c, rá»“i guide, member).
-     *
-     * @return array{
-     *   group_id:int,
-     *   server_time_utc:string,
-     *   location_ttl_seconds:int,
-     *   locations:list<array<string, mixed>>
-     * }
-     */
-    public static function listGroupLocations(
-        PDO $pdo,
-        int $groupId,
-        int $userId,
-        int $ttlSeconds,
-        int $maxFutureSkewSeconds
-    ): array {
-        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
-
-        $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
-        $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
-
-        $stmt = $pdo->prepare(
-            "SELECT gm.user_id,
-                    u.full_name AS display_name,
-                    gm.role,
-                    gl.latitude,
-                    gl.longitude,
-                    gl.accuracy_m,
-                    gl.captured_at_utc,
-                    gl.received_at_utc
-             FROM location_shares ls
-             INNER JOIN group_members gm
-               ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
-             INNER JOIN tour_groups tg
-               ON tg.id = gm.group_id
-             INNER JOIN users u
-               ON u.id = gm.user_id
-             INNER JOIN group_locations gl
-               ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
-             WHERE ls.group_id = :group_id
-               AND ls.is_enabled = 1
-               AND gm.status = 'active'
-               AND tg.status = 'active'
-               AND u.status = 'active'
-               AND gl.consent_version = ls.consent_version
-               AND gl.captured_at_utc >= ls.consent_updated_at_utc
-               AND gl.received_at_utc >= ls.consent_updated_at_utc
-               AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
-               AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
-               AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
-             ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
-        );
-        $stmt->execute([
-            ':group_id' => $groupId,
-            ':ttl_received' => $ttlSeconds,
-            ':ttl_captured' => $ttlSeconds,
-            ':max_future_skew' => $maxFutureSkewSeconds,
-        ]);
-
-        $locations = [];
-        foreach ($stmt->fetchAll() as $row) {
-            $locations[] = [
-                'user_id' => (int) $row['user_id'],
-                'display_name' => (string) $row['display_name'],
-                'role' => (string) $row['role'],
-                'latitude' => (float) $row['latitude'],
-                'longitude' => (float) $row['longitude'],
-                'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
-                'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
-                'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
-            ];
-        }
-
-        return [
-            'group_id' => $groupId,
-            'server_time_utc' => $serverTimeIso,
-            'location_ttl_seconds' => $ttlSeconds,
-            'locations' => $locations,
-        ];
-    }
-
-    /**
-     * HÃ m há»— trá»£ sáºµn Ä‘á»ƒ tÃ­ch há»£p vÃ o luá»“ng rá»i Ä‘oÃ n / xÃ³a thÃ nh viÃªn cá»§a Thuáº­n trong cÃ¹ng transaction.
-     * ChÆ°a tá»± gáº¯n vÃ o mÃ£ cá»§a Thuáº­n á»Ÿ Prompt 03.
-     */
-    public static function revokeSharingInsideTransaction(PDO $pdo, int $groupId, int $userId): void
-    {
-        $lsStmt = $pdo->prepare(
-            "SELECT is_enabled FROM location_shares WHERE group_id = :group_id AND user_id = :user_id FOR UPDATE"
-        );
-        $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-        if ($lsStmt->fetch() !== false) {
-            $upd = $pdo->prepare(
-                "UPDATE location_shares
-                 SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
-                 WHERE group_id = :group_id AND user_id = :user_id"
-            );
-            $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
-        }
-
-        $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id");
-        $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
-    }
-
-    /**
-     * XÃ¡c thá»±c thÃ nh viÃªn, Ä‘oÃ n vÃ  tÃ i khoáº£n Ä‘á»u Ä‘ang active.
-     * KhÃ´ng tiáº¿t lá»™ Ä‘oÃ n cÃ³ tá»“n táº¡i hay khÃ´ng cho ngÆ°á»i ngoÃ i Ä‘oÃ n (tráº£ 403 GROUP_ACCESS_DENIED).
-     *
-     * @return array{group_id:int, user_id:int, role:string}
-     */
-    private static function requireActiveGroupMember(
-        PDO $pdo,
-        int $groupId,
-        int $userId,
-        bool $forUpdate
-    ): array {
-        $sql = "SELECT gm.group_id, gm.user_id, gm.role,
-                       gm.status AS member_status,
-                       tg.status AS group_status,
-                       u.status AS user_status
-                FROM group_members gm
-                INNER JOIN tour_groups tg ON tg.id = gm.group_id
-                INNER JOIN users u ON u.id = gm.user_id
-                WHERE gm.group_id = :group_id AND gm.user_id = :user_id
-                LIMIT 1" . ($forUpdate ? ' FOR UPDATE' : '');
-
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
-        $row = $stmt->fetch();
-
-        if (
-            $row === false
-            || $row['member_status'] !== 'active'
-            || $row['group_status'] !== 'active'
-            || $row['user_status'] !== 'active'
-        ) {
-            throw new LocationApiException(
-                403,
-                'GROUP_ACCESS_DENIED',
-                'Báº¡n khÃ´ng cÃ³ quyá»n truy cáº­p Ä‘oÃ n nÃ y hoáº·c Ä‘oÃ n khÃ´ng cÃ²n hoáº¡t Ä‘á»™ng.'
-            );
-        }
-
-        return [
-            'group_id' => (int) $row['group_id'],
-            'user_id' => (int) $row['user_id'],
-            'role' => (string) $row['role'],
-        ];
-    }
-}
-
-
-===== FILE: backend/api/locations/sharing.php =====
-<?php
-declare(strict_types=1);
-
-/**
- * API 01 & API 02: Xem vÃ  báº­t/táº¯t tráº¡ng thÃ¡i chia sáº» vá»‹ trÃ­ cá»§a chÃ­nh ngÆ°á»i dÃ¹ng trong Ä‘oÃ n.
- *
- * - GET /locations/sharing.php?group_id={group_id}
- * - PUT /locations/sharing.php?group_id={group_id}  (Body: { "is_enabled": true | false })
- */
-
-require_once __DIR__ . '/../../core/Database.php';
-require_once __DIR__ . '/../../core/Response.php';
-require_once __DIR__ . '/../../core/AuthMiddleware.php';
-require_once __DIR__ . '/../../core/LocationConfig.php';
-require_once __DIR__ . '/../../core/LocationValidation.php';
-require_once __DIR__ . '/../../core/LocationRepository.php';
-require_once __DIR__ . '/../../core/LocationApiException.php';
-
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-
-try {
-    $appConfig = Database::loadConfig();
-    $gpsConfig = LocationConfig::load($appConfig);
-    $pdo = Database::connect($appConfig);
-    $user = AuthMiddleware::requireUser($pdo);
-
-    if ($method === 'GET') {
-        $groupCheck = LocationValidation::resolveGroupId($_GET);
-        if (!$groupCheck['valid']) {
-            Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
-        }
-
-        $state = LocationRepository::getSharingState($pdo, $groupCheck['value'], $user['id']);
-        Response::ok($state);
-    }
-
-    if ($method === 'PUT') {
-        $raw = file_get_contents('php://input');
-        $body = json_decode($raw ?: '', true);
-        if (!is_array($body)) {
-            Response::error(400, 'INVALID_REQUEST', 'Dá»¯ liá»‡u gá»­i lÃªn khÃ´ng pháº£i JSON há»£p lá»‡.');
-        }
-
-        $groupCheck = LocationValidation::resolveGroupId($_GET, $body);
-        if (!$groupCheck['valid']) {
-            Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
-        }
-
-        if (!array_key_exists('is_enabled', $body)) {
-            Response::error(400, 'INVALID_REQUEST', 'Thiáº¿u trÆ°á»ng báº¯t buá»™c is_enabled.');
-        }
-
-        $enabled = LocationValidation::parseStrictBool($body['is_enabled']);
-        if ($enabled === null) {
-            Response::error(400, 'INVALID_REQUEST', 'TrÆ°á»ng is_enabled pháº£i lÃ  kiá»ƒu boolean (true hoáº·c false).');
-        }
-
-        // LuÃ´n dÃ¹ng $user['id'] tá»« phiÃªn xÃ¡c thá»±c, bá» qua user_id/role náº¿u client gá»­i kÃ¨m.
-        $state = LocationRepository::setSharingEnabled(
-            $pdo,
-            $groupCheck['value'],
-            $user['id'],
-            $enabled,
-            $gpsConfig['transaction_max_attempts']
-        );
-
-        Response::ok($state);
-    }
-
-    Response::error(405, 'METHOD_NOT_ALLOWED', 'PhÆ°Æ¡ng thá»©c HTTP khÃ´ng Ä‘Æ°á»£c há»— trá»£.');
-} catch (LocationApiException $e) {
-    Response::error($e->getHttpStatus(), $e->getErrorCode(), $e->getMessage());
-} catch (Throwable $e) {
-    error_log('[locations/sharing] Internal error');
-    Response::error(500, 'INTERNAL_SERVER_ERROR', 'Lá»—i mÃ¡y chá»§ khi xá»­ lÃ½ tráº¡ng thÃ¡i chia sáº» vá»‹ trÃ­.');
-}
-
-
-===== FILE: backend/api/locations/me.php =====
-<?php
-declare(strict_types=1);
-
-/**
- * API 03: Gá»­i/cáº­p nháº­t tá»a Ä‘á»™ GPS má»›i nháº¥t cá»§a chÃ­nh ngÆ°á»i dÃ¹ng trong Ä‘oÃ n.
- *
- * - PUT /locations/me.php?group_id={group_id}
- *   Body: { "latitude": 10.8, "longitude": 106.7, "accuracy_m": 8.5, "captured_at_utc": "...", "consent_version": 1 }
- */
-
-require_once __DIR__ . '/../../core/Database.php';
-require_once __DIR__ . '/../../core/Response.php';
-require_once __DIR__ . '/../../core/AuthMiddleware.php';
-require_once __DIR__ . '/../../core/LocationConfig.php';
-require_once __DIR__ . '/../../core/LocationValidation.php';
-require_once __DIR__ . '/../../core/LocationRateLimiter.php';
-require_once __DIR__ . '/../../core/LocationRepository.php';
-require_once __DIR__ . '/../../core/LocationApiException.php';
-
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-
-try {
-    $appConfig = Database::loadConfig();
-    $gpsConfig = LocationConfig::load($appConfig);
-    $pdo = Database::connect($appConfig);
-    $user = AuthMiddleware::requireUser($pdo);
-
-    if ($method !== 'PUT') {
-        Response::error(405, 'METHOD_NOT_ALLOWED', 'PhÆ°Æ¡ng thá»©c HTTP khÃ´ng Ä‘Æ°á»£c há»— trá»£.');
-    }
-
-    $raw = file_get_contents('php://input');
-    $body = json_decode($raw ?: '', true);
-    if (!is_array($body)) {
-        Response::error(400, 'INVALID_REQUEST', 'Dá»¯ liá»‡u gá»­i lÃªn khÃ´ng pháº£i JSON há»£p lá»‡.');
-    }
-
-    $groupCheck = LocationValidation::resolveGroupId($_GET, $body);
-    if (!$groupCheck['valid']) {
-        Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
-    }
-    $groupId = $groupCheck['value'];
-
-    // Ãp dá»¥ng rate limit phÃ­a mÃ¡y chá»§ trÆ°á»›c khi ghi DB (tÃ­nh cáº£ cÃ¡c request lá»—i Ä‘á»ƒ chá»‘ng spam).
-    $rl = LocationRateLimiter::consume(
-        $gpsConfig['rate_limit_dir'],
-        $user['id'],
-        $groupId,
-        $gpsConfig['rate_limit_per_minute']
-    );
-    if (!$rl['allowed']) {
-        if (!headers_sent()) {
-            header('Retry-After: ' . $rl['retry_after_seconds']);
-        }
-        Response::error(
-            429,
-            'RATE_LIMIT_EXCEEDED',
-            'Báº¡n gá»­i cáº­p nháº­t vá»‹ trÃ­ quÃ¡ nhanh. Vui lÃ²ng thá»­ láº¡i sau Ã­t giÃ¢y.'
-        );
-    }
-
-    $validation = LocationValidation::validateLocationPayload($body, $gpsConfig);
-    if (!$validation['valid']) {
-        $errorCode = $validation['error_code'] ?? 'INVALID_REQUEST';
-        $httpStatus = $errorCode === 'INVALID_REQUEST' ? 400 : 422;
-        Response::error($httpStatus, $errorCode, $validation['error'] ?? 'Dá»¯ liá»‡u tá»a Ä‘á»™ khÃ´ng há»£p lá»‡.');
-    }
-
-    // LuÃ´n dÃ¹ng $user['id'] tá»« phiÃªn xÃ¡c thá»±c, khÃ´ng tin user_id/role tá»« client.
-    $result = LocationRepository::upsertMyLocation(
-        $pdo,
-        $groupId,
-        $user['id'],
-        $validation['consent_version'],
-        $validation['latitude'],
-        $validation['longitude'],
-        $validation['accuracy_m'],
-        $validation['captured_at_mysql'],
-        $gpsConfig['transaction_max_attempts']
-    );
-
-    Response::ok($result, 200);
-} catch (LocationApiException $e) {
-    Response::error($e->getHttpStatus(), $e->getErrorCode(), $e->getMessage());
-} catch (Throwable $e) {
-    error_log('[locations/me] Internal error');
-    Response::error(500, 'INTERNAL_SERVER_ERROR', 'Lá»—i mÃ¡y chá»§ khi cáº­p nháº­t vá»‹ trÃ­ GPS.');
-}
-
-
-===== FILE: backend/api/locations/index.php =====
-<?php
-declare(strict_types=1);
-
-/**
- * API 04: Láº¥y danh sÃ¡ch vá»‹ trÃ­ trá»±c tiáº¿p há»£p lá»‡ cá»§a trÆ°á»Ÿng Ä‘oÃ n vÃ  thÃ nh viÃªn Ä‘ang chia sáº» trong Ä‘oÃ n.
- *
- * - GET /locations/index.php?group_id={group_id}
- */
-
-require_once __DIR__ . '/../../core/Database.php';
-require_once __DIR__ . '/../../core/Response.php';
-require_once __DIR__ . '/../../core/AuthMiddleware.php';
-require_once __DIR__ . '/../../core/LocationConfig.php';
-require_once __DIR__ . '/../../core/LocationValidation.php';
-require_once __DIR__ . '/../../core/LocationRepository.php';
-require_once __DIR__ . '/../../core/LocationApiException.php';
-
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-
-try {
-    $appConfig = Database::loadConfig();
-    $gpsConfig = LocationConfig::load($appConfig);
-    $pdo = Database::connect($appConfig);
-    $user = AuthMiddleware::requireUser($pdo);
-
-    if ($method !== 'GET') {
-        Response::error(405, 'METHOD_NOT_ALLOWED', 'PhÆ°Æ¡ng thá»©c HTTP khÃ´ng Ä‘Æ°á»£c há»— trá»£.');
-    }
-
-    $groupCheck = LocationValidation::resolveGroupId($_GET);
-    if (!$groupCheck['valid']) {
-        Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
-    }
-
-    $result = LocationRepository::listGroupLocations(
-        $pdo,
-        $groupCheck['value'],
-        $user['id'],
-        $gpsConfig['ttl_seconds'],
-        $gpsConfig['max_future_skew_seconds']
-    );
-
-    Response::ok($result);
-} catch (LocationApiException $e) {
-    Response::error($e->getHttpStatus(), $e->getErrorCode(), $e->getMessage());
-} catch (Throwable $e) {
-    error_log('[locations/index] Internal error');
-    Response::error(500, 'INTERNAL_SERVER_ERROR', 'Lá»—i mÃ¡y chá»§ khi táº£i danh sÃ¡ch vá»‹ trÃ­ Ä‘oÃ n.');
-}
-
-
-
+﻿commit 8d914059dd4008e5f8c627a36803b38ef90f7fa1
+Author: minhthien26102005 <minhthien26102005@gmail.com>
+Date:   Wed Dec 16 13:05:58 2026 +0700
+
+    feat: implement GPS location sharing and tracking backend APIs
+
+diff --git a/backend/api/locations/index.php b/backend/api/locations/index.php
+new file mode 100644
+index 0000000..601d236
+--- /dev/null
++++ b/backend/api/locations/index.php
+@@ -0,0 +1,49 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * API 04: Lß║Ñy danh s├ích vß╗ï tr├¡ trß╗▒c tiß║┐p hß╗úp lß╗ç cß╗ºa tr╞░ß╗ƒng ─æo├án v├á th├ánh vi├¬n ─æang chia sß║╗ trong ─æo├án.
++ *
++ * - GET /locations/index.php?group_id={group_id}
++ */
++
++require_once __DIR__ . '/../../core/Database.php';
++require_once __DIR__ . '/../../core/Response.php';
++require_once __DIR__ . '/../../core/AuthMiddleware.php';
++require_once __DIR__ . '/../../core/LocationConfig.php';
++require_once __DIR__ . '/../../core/LocationValidation.php';
++require_once __DIR__ . '/../../core/LocationRepository.php';
++require_once __DIR__ . '/../../core/LocationApiException.php';
++
++$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
++
++try {
++    $appConfig = Database::loadConfig();
++    $gpsConfig = LocationConfig::load($appConfig);
++    $pdo = Database::connect($appConfig);
++    $user = AuthMiddleware::requireUser($pdo);
++
++    if ($method !== 'GET') {
++        Response::error(405, 'METHOD_NOT_ALLOWED', 'Ph╞░╞íng thß╗⌐c HTTP kh├┤ng ─æ╞░ß╗úc hß╗ù trß╗ú.');
++    }
++
++    $groupCheck = LocationValidation::resolveGroupId($_GET);
++    if (!$groupCheck['valid']) {
++        Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
++    }
++
++    $result = LocationRepository::listGroupLocations(
++        $pdo,
++        $groupCheck['value'],
++        $user['id'],
++        $gpsConfig['ttl_seconds'],
++        $gpsConfig['max_future_skew_seconds']
++    );
++
++    Response::ok($result);
++} catch (LocationApiException $e) {
++    Response::error($e->getHttpStatus(), $e->getErrorCode(), $e->getMessage());
++} catch (Throwable $e) {
++    error_log('[locations/index] Internal error');
++    Response::error(500, 'INTERNAL_SERVER_ERROR', 'Lß╗ùi m├íy chß╗º khi tß║úi danh s├ích vß╗ï tr├¡ ─æo├án.');
++}
+diff --git a/backend/api/locations/me.php b/backend/api/locations/me.php
+new file mode 100644
+index 0000000..281460b
+--- /dev/null
++++ b/backend/api/locations/me.php
+@@ -0,0 +1,88 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * API 03: Gß╗¡i/cß║¡p nhß║¡t tß╗ìa ─æß╗Ö GPS mß╗¢i nhß║Ñt cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng trong ─æo├án.
++ *
++ * - PUT /locations/me.php?group_id={group_id}
++ *   Body: { "latitude": 10.8, "longitude": 106.7, "accuracy_m": 8.5, "captured_at_utc": "...", "consent_version": 1 }
++ */
++
++require_once __DIR__ . '/../../core/Database.php';
++require_once __DIR__ . '/../../core/Response.php';
++require_once __DIR__ . '/../../core/AuthMiddleware.php';
++require_once __DIR__ . '/../../core/LocationConfig.php';
++require_once __DIR__ . '/../../core/LocationValidation.php';
++require_once __DIR__ . '/../../core/LocationRateLimiter.php';
++require_once __DIR__ . '/../../core/LocationRepository.php';
++require_once __DIR__ . '/../../core/LocationApiException.php';
++
++$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
++
++try {
++    $appConfig = Database::loadConfig();
++    $gpsConfig = LocationConfig::load($appConfig);
++    $pdo = Database::connect($appConfig);
++    $user = AuthMiddleware::requireUser($pdo);
++
++    if ($method !== 'PUT') {
++        Response::error(405, 'METHOD_NOT_ALLOWED', 'Ph╞░╞íng thß╗⌐c HTTP kh├┤ng ─æ╞░ß╗úc hß╗ù trß╗ú.');
++    }
++
++    $raw = file_get_contents('php://input');
++    $body = json_decode($raw ?: '', true);
++    if (!is_array($body)) {
++        Response::error(400, 'INVALID_REQUEST', 'Dß╗» liß╗çu gß╗¡i l├¬n kh├┤ng phß║úi JSON hß╗úp lß╗ç.');
++    }
++
++    $groupCheck = LocationValidation::resolveGroupId($_GET, $body);
++    if (!$groupCheck['valid']) {
++        Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
++    }
++    $groupId = $groupCheck['value'];
++
++    // ├üp dß╗Ñng rate limit ph├¡a m├íy chß╗º tr╞░ß╗¢c khi ghi DB (t├¡nh cß║ú c├íc request lß╗ùi ─æß╗â chß╗æng spam).
++    $rl = LocationRateLimiter::consume(
++        $gpsConfig['rate_limit_dir'],
++        $user['id'],
++        $groupId,
++        $gpsConfig['rate_limit_per_minute']
++    );
++    if (!$rl['allowed']) {
++        if (!headers_sent()) {
++            header('Retry-After: ' . $rl['retry_after_seconds']);
++        }
++        Response::error(
++            429,
++            'RATE_LIMIT_EXCEEDED',
++            'Bß║ín gß╗¡i cß║¡p nhß║¡t vß╗ï tr├¡ qu├í nhanh. Vui l├▓ng thß╗¡ lß║íi sau ├¡t gi├óy.'
++        );
++    }
++
++    $validation = LocationValidation::validateLocationPayload($body, $gpsConfig);
++    if (!$validation['valid']) {
++        $errorCode = $validation['error_code'] ?? 'INVALID_REQUEST';
++        $httpStatus = $errorCode === 'INVALID_REQUEST' ? 400 : 422;
++        Response::error($httpStatus, $errorCode, $validation['error'] ?? 'Dß╗» liß╗çu tß╗ìa ─æß╗Ö kh├┤ng hß╗úp lß╗ç.');
++    }
++
++    // Lu├┤n d├╣ng $user['id'] tß╗½ phi├¬n x├íc thß╗▒c, kh├┤ng tin user_id/role tß╗½ client.
++    $result = LocationRepository::upsertMyLocation(
++        $pdo,
++        $groupId,
++        $user['id'],
++        $validation['consent_version'],
++        $validation['latitude'],
++        $validation['longitude'],
++        $validation['accuracy_m'],
++        $validation['captured_at_mysql'],
++        $gpsConfig['transaction_max_attempts']
++    );
++
++    Response::ok($result, 200);
++} catch (LocationApiException $e) {
++    Response::error($e->getHttpStatus(), $e->getErrorCode(), $e->getMessage());
++} catch (Throwable $e) {
++    error_log('[locations/me] Internal error');
++    Response::error(500, 'INTERNAL_SERVER_ERROR', 'Lß╗ùi m├íy chß╗º khi cß║¡p nhß║¡t vß╗ï tr├¡ GPS.');
++}
+diff --git a/backend/api/locations/sharing.php b/backend/api/locations/sharing.php
+new file mode 100644
+index 0000000..7491151
+--- /dev/null
++++ b/backend/api/locations/sharing.php
+@@ -0,0 +1,76 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * API 01 & API 02: Xem v├á bß║¡t/tß║»t trß║íng th├íi chia sß║╗ vß╗ï tr├¡ cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng trong ─æo├án.
++ *
++ * - GET /locations/sharing.php?group_id={group_id}
++ * - PUT /locations/sharing.php?group_id={group_id}  (Body: { "is_enabled": true | false })
++ */
++
++require_once __DIR__ . '/../../core/Database.php';
++require_once __DIR__ . '/../../core/Response.php';
++require_once __DIR__ . '/../../core/AuthMiddleware.php';
++require_once __DIR__ . '/../../core/LocationConfig.php';
++require_once __DIR__ . '/../../core/LocationValidation.php';
++require_once __DIR__ . '/../../core/LocationRepository.php';
++require_once __DIR__ . '/../../core/LocationApiException.php';
++
++$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
++
++try {
++    $appConfig = Database::loadConfig();
++    $gpsConfig = LocationConfig::load($appConfig);
++    $pdo = Database::connect($appConfig);
++    $user = AuthMiddleware::requireUser($pdo);
++
++    if ($method === 'GET') {
++        $groupCheck = LocationValidation::resolveGroupId($_GET);
++        if (!$groupCheck['valid']) {
++            Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
++        }
++
++        $state = LocationRepository::getSharingState($pdo, $groupCheck['value'], $user['id']);
++        Response::ok($state);
++    }
++
++    if ($method === 'PUT') {
++        $raw = file_get_contents('php://input');
++        $body = json_decode($raw ?: '', true);
++        if (!is_array($body)) {
++            Response::error(400, 'INVALID_REQUEST', 'Dß╗» liß╗çu gß╗¡i l├¬n kh├┤ng phß║úi JSON hß╗úp lß╗ç.');
++        }
++
++        $groupCheck = LocationValidation::resolveGroupId($_GET, $body);
++        if (!$groupCheck['valid']) {
++            Response::error(400, 'INVALID_REQUEST', $groupCheck['error']);
++        }
++
++        if (!array_key_exists('is_enabled', $body)) {
++            Response::error(400, 'INVALID_REQUEST', 'Thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc is_enabled.');
++        }
++
++        $enabled = LocationValidation::parseStrictBool($body['is_enabled']);
++        if ($enabled === null) {
++            Response::error(400, 'INVALID_REQUEST', 'Tr╞░ß╗¥ng is_enabled phß║úi l├á kiß╗âu boolean (true hoß║╖c false).');
++        }
++
++        // Lu├┤n d├╣ng $user['id'] tß╗½ phi├¬n x├íc thß╗▒c, bß╗Å qua user_id/role nß║┐u client gß╗¡i k├¿m.
++        $state = LocationRepository::setSharingEnabled(
++            $pdo,
++            $groupCheck['value'],
++            $user['id'],
++            $enabled,
++            $gpsConfig['transaction_max_attempts']
++        );
++
++        Response::ok($state);
++    }
++
++    Response::error(405, 'METHOD_NOT_ALLOWED', 'Ph╞░╞íng thß╗⌐c HTTP kh├┤ng ─æ╞░ß╗úc hß╗ù trß╗ú.');
++} catch (LocationApiException $e) {
++    Response::error($e->getHttpStatus(), $e->getErrorCode(), $e->getMessage());
++} catch (Throwable $e) {
++    error_log('[locations/sharing] Internal error');
++    Response::error(500, 'INTERNAL_SERVER_ERROR', 'Lß╗ùi m├íy chß╗º khi xß╗¡ l├╜ trß║íng th├íi chia sß║╗ vß╗ï tr├¡.');
++}
+diff --git a/backend/core/LocationApiException.php b/backend/core/LocationApiException.php
+new file mode 100644
+index 0000000..22c2801
+--- /dev/null
++++ b/backend/core/LocationApiException.php
+@@ -0,0 +1,26 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * Ngoß║íi lß╗ç nghiß╗çp vß╗Ñ c├│ kiß╗âm so├ít cho c├íc API GPS, kh├┤ng l├ám r├▓ rß╗ë SQL hay stack trace.
++ */
++final class LocationApiException extends RuntimeException
++{
++    public function __construct(
++        private readonly int $httpStatus,
++        private readonly string $errorCode,
++        string $message
++    ) {
++        parent::__construct($message);
++    }
++
++    public function getHttpStatus(): int
++    {
++        return $this->httpStatus;
++    }
++
++    public function getErrorCode(): string
++    {
++        return $this->errorCode;
++    }
++}
+diff --git a/backend/core/LocationConfig.php b/backend/core/LocationConfig.php
+new file mode 100644
+index 0000000..8fc93de
+--- /dev/null
++++ b/backend/core/LocationConfig.php
+@@ -0,0 +1,95 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * Cß║Ñu h├¼nh tß║¡p trung cho ph├ón hß╗ç GPS & chia sß║╗ vß╗ï tr├¡ (Thiß╗çn).
++ * C├íc gi├í trß╗ï mß║╖c ─æß╗ïnh l├á ─æß╗ü xuß║Ñt c├│ thß╗â cß║Ñu h├¼nh qua `config['gps']` hoß║╖c biß║┐n m├┤i tr╞░ß╗¥ng,
++ * kh├┤ng hardcode rß║úi r├íc ß╗ƒ nhiß╗üu tß╗çp.
++ */
++final class LocationConfig
++{
++    public const DEFAULT_TTL_SECONDS = 180;
++    public const DEFAULT_MAX_FUTURE_SKEW_SECONDS = 60;
++    public const DEFAULT_UPDATE_INTERVAL_SECONDS = 15;
++    public const DEFAULT_MIN_DISTANCE_METERS = 10;
++    public const DEFAULT_RATE_LIMIT_PER_MINUTE = 30;
++    public const DEFAULT_TRANSACTION_MAX_ATTEMPTS = 3;
++    public const MAX_ACCURACY_METERS = 999999.99; // T╞░╞íng ß╗⌐ng DECIMAL(8,2)
++
++    /**
++     * @param array<string, mixed>|null $appConfig
++     * @return array{
++     *   ttl_seconds:int,
++     *   max_future_skew_seconds:int,
++     *   update_interval_seconds:int,
++     *   min_distance_meters:int,
++     *   rate_limit_per_minute:int,
++     *   transaction_max_attempts:int,
++     *   rate_limit_dir:string
++     * }
++     */
++    public static function load(?array $appConfig = null): array
++    {
++        $gps = is_array($appConfig['gps'] ?? null) ? $appConfig['gps'] : [];
++
++        return [
++            'ttl_seconds' => self::positiveInt(
++                getenv('CMP177_LOCATION_TTL_SECONDS'),
++                $gps['ttl_seconds'] ?? null,
++                self::DEFAULT_TTL_SECONDS
++            ),
++            'max_future_skew_seconds' => self::positiveInt(
++                getenv('CMP177_LOCATION_MAX_FUTURE_SKEW_SECONDS'),
++                $gps['max_future_skew_seconds'] ?? null,
++                self::DEFAULT_MAX_FUTURE_SKEW_SECONDS
++            ),
++            'update_interval_seconds' => self::positiveInt(
++                getenv('CMP177_LOCATION_UPDATE_INTERVAL_SECONDS'),
++                $gps['update_interval_seconds'] ?? null,
++                self::DEFAULT_UPDATE_INTERVAL_SECONDS
++            ),
++            'min_distance_meters' => self::positiveInt(
++                getenv('CMP177_LOCATION_MIN_DISTANCE_METERS'),
++                $gps['min_distance_meters'] ?? null,
++                self::DEFAULT_MIN_DISTANCE_METERS
++            ),
++            'rate_limit_per_minute' => self::positiveInt(
++                getenv('CMP177_LOCATION_RATE_LIMIT_PER_MINUTE'),
++                $gps['rate_limit_per_minute'] ?? null,
++                self::DEFAULT_RATE_LIMIT_PER_MINUTE
++            ),
++            'transaction_max_attempts' => self::positiveInt(
++                getenv('CMP177_LOCATION_TRANSACTION_MAX_ATTEMPTS'),
++                $gps['transaction_max_attempts'] ?? null,
++                self::DEFAULT_TRANSACTION_MAX_ATTEMPTS
++            ),
++            'rate_limit_dir' => self::resolveRateLimitDir($gps['rate_limit_dir'] ?? null),
++        ];
++    }
++
++    private static function positiveInt(string|false $envVal, mixed $cfgVal, int $default): int
++    {
++        if ($envVal !== false && $envVal !== '') {
++            $parsed = filter_var($envVal, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
++            if ($parsed !== false) {
++                return (int) $parsed;
++            }
++        }
++        if (is_int($cfgVal) && $cfgVal >= 1) {
++            return $cfgVal;
++        }
++        return $default;
++    }
++
++    private static function resolveRateLimitDir(mixed $cfgDir): string
++    {
++        $envDir = getenv('CMP177_LOCATION_RATE_LIMIT_DIR');
++        if ($envDir !== false && trim($envDir) !== '') {
++            return trim($envDir);
++        }
++        if (is_string($cfgDir) && trim($cfgDir) !== '') {
++            return trim($cfgDir);
++        }
++        return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'cmp177_gps_ratelimit';
++    }
++}
+diff --git a/backend/core/LocationRateLimiter.php b/backend/core/LocationRateLimiter.php
+new file mode 100644
+index 0000000..4c2af24
+--- /dev/null
++++ b/backend/core/LocationRateLimiter.php
+@@ -0,0 +1,98 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * Bß╗Ö giß╗¢i hß║ín tß║ºn suß║Ñt gß╗¡i GPS ph├¡a m├íy chß╗º (sliding window 60 gi├óy) d├╣ng tß╗çp kh├│a `flock`.
++ * Kh├┤ng cß║ºn Redis hay dß╗ïch vß╗Ñ ngo├ái; t├¡nh cß║ú c├íc request bß╗ï tß╗½ chß╗æi ─æß╗â chß╗æng spam li├¬n tß╗Ñc.
++ *
++ * Giß╗¢i hß║ín kiß║┐n tr├║c: ph├╣ hß╗úp triß╗ân khai 1 m├íy chß╗º PHP (Laragon / Apache / PHP-FPM cß╗Ñc bß╗Ö);
++ * nß║┐u mß╗ƒ rß╗Öng ─æa m├íy chß╗º cß║ºn thay bß║▒ng kho l╞░u trß║íng th├íi d├╣ng chung.
++ */
++final class LocationRateLimiter
++{
++    public const WINDOW_SECONDS = 60.0;
++
++    /**
++     * Kiß╗âm tra v├á ghi nhß║¡n mß╗Öt l╞░ß╗út gß╗ìi API cho (user_id, group_id).
++     *
++     * @return array{allowed:bool, remaining:int, retry_after_seconds:int}
++     */
++    public static function consume(
++        string $storageDir,
++        int $userId,
++        int $groupId,
++        int $limitPerMinute,
++        ?float $nowUnix = null
++    ): array {
++        if ($limitPerMinute < 1) {
++            return ['allowed' => true, 'remaining' => 1, 'retry_after_seconds' => 0];
++        }
++
++        if (!is_dir($storageDir)) {
++            @mkdir($storageDir, 0775, true);
++        }
++
++        $key = hash('sha256', sprintf('gps_rl:%d:%d', $userId, $groupId));
++        $filePath = rtrim($storageDir, '/\\') . DIRECTORY_SEPARATOR . $key . '.json';
++        $now = $nowUnix ?? microtime(true);
++        $cutoff = $now - self::WINDOW_SECONDS;
++
++        $fp = @fopen($filePath, 'c+');
++        if ($fp === false) {
++            // Kh├┤ng chß║╖n cß╗⌐ng nß║┐u hß╗ç thß╗æng tß╗çp tß║ím gß║╖p lß╗ùi quyß╗ün ─æß╗Öt xuß║Ñt.
++            return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
++        }
++
++        try {
++            if (!flock($fp, LOCK_EX)) {
++                return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
++            }
++
++            rewind($fp);
++            $raw = stream_get_contents($fp);
++            $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
++            $timestamps = [];
++            if (is_array($decoded)) {
++                foreach ($decoded as $ts) {
++                    if ((is_int($ts) || is_float($ts)) && (float) $ts > $cutoff) {
++                        $timestamps[] = (float) $ts;
++                    }
++                }
++            }
++
++            if (count($timestamps) >= $limitPerMinute) {
++                $oldest = min($timestamps);
++                $retryAfter = max(1, (int) ceil(($oldest + self::WINDOW_SECONDS) - $now));
++                self::writeTimestamps($fp, $timestamps);
++                return [
++                    'allowed' => false,
++                    'remaining' => 0,
++                    'retry_after_seconds' => $retryAfter,
++                ];
++            }
++
++            $timestamps[] = $now;
++            self::writeTimestamps($fp, $timestamps);
++            return [
++                'allowed' => true,
++                'remaining' => max(0, $limitPerMinute - count($timestamps)),
++                'retry_after_seconds' => 0,
++            ];
++        } finally {
++            flock($fp, LOCK_UN);
++            fclose($fp);
++        }
++    }
++
++    /**
++     * @param resource $fp
++     * @param list<float> $timestamps
++     */
++    private static function writeTimestamps($fp, array $timestamps): void
++    {
++        rewind($fp);
++        ftruncate($fp, 0);
++        fwrite($fp, json_encode(array_values($timestamps)));
++        fflush($fp);
++    }
++}
+diff --git a/backend/core/LocationRepository.php b/backend/core/LocationRepository.php
+new file mode 100644
+index 0000000..9424e77
+--- /dev/null
++++ b/backend/core/LocationRepository.php
+@@ -0,0 +1,541 @@
++<?php
++declare(strict_types=1);
++
++require_once __DIR__ . '/LocationApiException.php';
++require_once __DIR__ . '/LocationValidation.php';
++
++/**
++ * Tß║ºng truy cß║¡p database cho ph├ón hß╗ç GPS & chia sß║╗ vß╗ï tr├¡ (Thiß╗çn).
++ *
++ * Thß╗⌐ tß╗▒ kh├│a chuß║⌐n (Canonical Lock Order) cho mß╗ìi giao dß╗ïch ghi:
++ *   1. group_members (group_id, user_id) FOR UPDATE
++ *   2. location_shares (group_id, user_id) FOR UPDATE
++ *   3. group_locations (group_id, user_id) FOR UPDATE
++ *
++ * Sß╗¡ dß╗Ñng SELECT ... FOR UPDATE rß╗ôi INSERT/UPDATE ─æß╗ông nhß║Ñt thay cho ON DUPLICATE KEY UPDATE
++ * ─æß╗â tr├ính cß║¡p nhß║¡t mß╗Öt phß║ºn v├á kiß╗âm so├ít ─æß╗ông thß╗¥i an to├án.
++ */
++final class LocationRepository
++{
++    public const MYSQL_ERR_DUP_ENTRY = 1062;
++    public const MYSQL_ERR_LOCK_WAIT_TIMEOUT = 1205;
++    public const MYSQL_ERR_DEADLOCK = 1213;
++
++    /**
++     * Thß╗▒c thi mß╗Öt giao dß╗ïch c├│ thß╗¡ lß║íi giß╗¢i hß║ín khi gß║╖p lß╗ùi tß║ím thß╗¥i (1213 deadlock, 1205 lock timeout,
++     * hoß║╖c 1062 khi tß║ío mß╗¢i location_shares ─æß╗ông thß╗¥i). Kh├┤ng thß╗¡ lß║íi lß╗ùi nghiß╗çp vß╗Ñ/validation/ph├ón quyß╗ün.
++     *
++     * @template T
++     * @param callable():T $operation
++     * @return T
++     */
++    public static function runWithTransactionRetry(
++        PDO $pdo,
++        callable $operation,
++        int $maxAttempts = 3,
++        bool $retryOnDuplicateKey = false
++    ): mixed {
++        $attempts = max(1, $maxAttempts);
++
++        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
++            $pdo->beginTransaction();
++            try {
++                $result = $operation();
++                if ($pdo->inTransaction()) {
++                    $pdo->commit();
++                }
++                return $result;
++            } catch (LocationApiException $e) {
++                if ($pdo->inTransaction()) {
++                    $pdo->rollBack();
++                }
++                throw $e;
++            } catch (PDOException $e) {
++                if ($pdo->inTransaction()) {
++                    $pdo->rollBack();
++                }
++                $driverCode = (int) ($e->errorInfo[1] ?? 0);
++                $isDeadlock = $driverCode === self::MYSQL_ERR_DEADLOCK;
++                $isLockTimeout = $driverCode === self::MYSQL_ERR_LOCK_WAIT_TIMEOUT;
++                $isDupRace = $retryOnDuplicateKey && $driverCode === self::MYSQL_ERR_DUP_ENTRY;
++
++                if ($isDeadlock || $isLockTimeout || $isDupRace) {
++                    if ($attempt < $attempts) {
++                        // Ph├ón biß╗çt backoff giß╗»a deadlock (1213) v├á lock wait timeout (1205).
++                        $delayUs = $isDeadlock ? (15000 * $attempt) : ($isLockTimeout ? (30000 * $attempt) : 10000);
++                        usleep($delayUs);
++                        continue;
++                    }
++                    throw new LocationApiException(
++                        503,
++                        'TRANSACTION_RETRY_EXHAUSTED',
++                        'Hß╗ç thß╗æng ─æang bß║¡n xß╗¡ l├╜ cß║¡p nhß║¡t ─æß╗ông thß╗¥i. Vui l├▓ng thß╗¡ lß║íi sau gi├óy l├ít.'
++                    );
++                }
++                throw $e;
++            } catch (Throwable $e) {
++                if ($pdo->inTransaction()) {
++                    $pdo->rollBack();
++                }
++                throw $e;
++            }
++        }
++
++        throw new LocationApiException(
++            503,
++            'TRANSACTION_RETRY_EXHAUSTED',
++            'Hß╗ç thß╗æng ─æang bß║¡n xß╗¡ l├╜ cß║¡p nhß║¡t ─æß╗ông thß╗¥i. Vui l├▓ng thß╗¡ lß║íi sau gi├óy l├ít.'
++        );
++    }
++
++    /**
++     * API 01: Lß║Ñy trß║íng th├íi chia sß║╗ vß╗ï tr├¡ hiß╗çn tß║íi cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng trong ─æo├án.
++     *
++     * @return array{group_id:int, is_enabled:bool, consent_version:int, consent_updated_at_utc:?string}
++     */
++    public static function getSharingState(PDO $pdo, int $groupId, int $userId): array
++    {
++        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
++
++        $stmt = $pdo->prepare(
++            "SELECT is_enabled, consent_version, consent_updated_at_utc
++             FROM location_shares
++             WHERE group_id = :group_id AND user_id = :user_id
++             LIMIT 1"
++        );
++        $stmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++        $row = $stmt->fetch();
++
++        if ($row === false) {
++            return [
++                'group_id' => $groupId,
++                'is_enabled' => false,
++                'consent_version' => 0,
++                'consent_updated_at_utc' => null,
++            ];
++        }
++
++        return [
++            'group_id' => $groupId,
++            'is_enabled' => ((int) $row['is_enabled']) === 1,
++            'consent_version' => (int) $row['consent_version'],
++            'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
++                (string) $row['consent_updated_at_utc']
++            ),
++        ];
++    }
++
++    /**
++     * API 02: Bß║¡t hoß║╖c tß║»t chia sß║╗ vß╗ï tr├¡ cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng trong ─æo├án.
++     *
++     * @return array{group_id:int, is_enabled:bool, consent_version:int, consent_updated_at_utc:string}
++     */
++    public static function setSharingEnabled(
++        PDO $pdo,
++        int $groupId,
++        int $userId,
++        bool $enabled,
++        int $maxAttempts = 3
++    ): array {
++        return self::runWithTransactionRetry(
++            $pdo,
++            static function () use ($pdo, $groupId, $userId, $enabled): array {
++                // B╞░ß╗¢c 1: Kh├│a group_members + x├íc thß╗▒c ─æo├án/t├ái khoß║ún/th├ánh vi├¬n active.
++                self::requireActiveGroupMember($pdo, $groupId, $userId, true);
++
++                // B╞░ß╗¢c 2: Kh├│a location_shares.
++                $lsStmt = $pdo->prepare(
++                    "SELECT is_enabled, consent_version, consent_updated_at_utc
++                     FROM location_shares
++                     WHERE group_id = :group_id AND user_id = :user_id
++                     FOR UPDATE"
++                );
++                $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                $row = $lsStmt->fetch();
++
++                if ($enabled) {
++                    if ($row === false) {
++                        $ins = $pdo->prepare(
++                            "INSERT INTO location_shares (
++                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
++                             ) VALUES (:group_id, :user_id, 1, 1, UTC_TIMESTAMP(3))"
++                        );
++                        $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                    } elseif (((int) $row['is_enabled']) === 0) {
++                        $upd = $pdo->prepare(
++                            "UPDATE location_shares
++                             SET is_enabled = 1,
++                                 consent_version = consent_version + 1,
++                                 consent_updated_at_utc = UTC_TIMESTAMP(3)
++                             WHERE group_id = :group_id AND user_id = :user_id"
++                        );
++                        $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
++
++                        // B╞░ß╗¢c 3: X├│a ph├▓ng ngß╗½a tß╗ìa ─æß╗Ö c┼⌐ tr╞░ß╗¢c khi phi├¬n mß╗¢i bß║»t ─æß║ºu.
++                        $del = $pdo->prepare(
++                            "DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id"
++                        );
++                        $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                    }
++                    // Nß║┐u ─æang bß║¡t (is_enabled == 1): idempotent no-op, giß╗» nguy├¬n phi├¬n hiß╗çn tß║íi.
++                } else {
++                    if ($row === false) {
++                        $ins = $pdo->prepare(
++                            "INSERT INTO location_shares (
++                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
++                             ) VALUES (:group_id, :user_id, 0, 0, UTC_TIMESTAMP(3))"
++                        );
++                        $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                    } elseif (((int) $row['is_enabled']) === 1) {
++                        $upd = $pdo->prepare(
++                            "UPDATE location_shares
++                             SET is_enabled = 0,
++                                 consent_updated_at_utc = UTC_TIMESTAMP(3)
++                             WHERE group_id = :group_id AND user_id = :user_id"
++                        );
++                        $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                    }
++
++                    // B╞░ß╗¢c 3: X├│a ngay tß╗ìa ─æß╗Ö hiß╗çn tß║íi trong c├╣ng transaction.
++                    $del = $pdo->prepare(
++                        "DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id"
++                    );
++                    $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                }
++
++                $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                $final = $lsStmt->fetch();
++
++                return [
++                    'group_id' => $groupId,
++                    'is_enabled' => ((int) $final['is_enabled']) === 1,
++                    'consent_version' => (int) $final['consent_version'],
++                    'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
++                        (string) $final['consent_updated_at_utc']
++                    ) ?? '',
++                ];
++            },
++            $maxAttempts,
++            true
++        );
++    }
++
++    /**
++     * API 03: Gß╗¡i/cß║¡p nhß║¡t vß╗ï tr├¡ GPS mß╗¢i nhß║Ñt cß╗ºa ch├¡nh ng╞░ß╗¥i d├╣ng trong ─æo├án.
++     *
++     * @return array{
++     *   status:string,
++     *   group_id:int,
++     *   user_id:int,
++     *   consent_version:int,
++     *   latitude:float,
++     *   longitude:float,
++     *   accuracy_m:?float,
++     *   captured_at_utc:string,
++     *   received_at_utc:string
++     * }
++     */
++    public static function upsertMyLocation(
++        PDO $pdo,
++        int $groupId,
++        int $userId,
++        int $expectedConsentVersion,
++        float $latitude,
++        float $longitude,
++        ?float $accuracyM,
++        string $capturedAtMysql,
++        int $maxAttempts = 3
++    ): array {
++        return self::runWithTransactionRetry(
++            $pdo,
++            static function () use (
++                $pdo,
++                $groupId,
++                $userId,
++                $expectedConsentVersion,
++                $latitude,
++                $longitude,
++                $accuracyM,
++                $capturedAtMysql
++            ): array {
++                // B╞░ß╗¢c 1: Kh├│a group_members + x├íc thß╗▒c ─æo├án/t├ái khoß║ún/th├ánh vi├¬n active.
++                self::requireActiveGroupMember($pdo, $groupId, $userId, true);
++
++                // B╞░ß╗¢c 2: Kh├│a location_shares + x├íc thß╗▒c bß║¡t chia sß║╗ v├á ─æ├║ng phi├¬n chia sß║╗.
++                $lsStmt = $pdo->prepare(
++                    "SELECT is_enabled, consent_version, consent_updated_at_utc
++                     FROM location_shares
++                     WHERE group_id = :group_id AND user_id = :user_id
++                     FOR UPDATE"
++                );
++                $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                $share = $lsStmt->fetch();
++
++                if ($share === false || ((int) $share['is_enabled']) !== 1) {
++                    throw new LocationApiException(
++                        409,
++                        'LOCATION_SHARING_DISABLED',
++                        'Chia sß║╗ vß╗ï tr├¡ ─æang tß║»t trong ─æo├án n├áy.'
++                    );
++                }
++
++                $activeVersion = (int) $share['consent_version'];
++                if ($activeVersion !== $expectedConsentVersion) {
++                    throw new LocationApiException(
++                        409,
++                        'CONSENT_VERSION_MISMATCH',
++                        'Phi├¬n chia sß║╗ vß╗ï tr├¡ ─æ├ú thay ─æß╗òi. Vui l├▓ng ─æß╗ông bß╗Ö lß║íi trß║íng th├íi chia sß║╗.'
++                    );
++                }
++
++                $consentUpdatedAt = (string) $share['consent_updated_at_utc'];
++                if ($capturedAtMysql < $consentUpdatedAt) {
++                    throw new LocationApiException(
++                        409,
++                        'CONSENT_VERSION_MISMATCH',
++                        'Tß╗ìa ─æß╗Ö GPS ─æ╞░ß╗úc chß╗Ñp tr╞░ß╗¢c thß╗¥i ─æiß╗âm bß║¡t phi├¬n chia sß║╗ hiß╗çn tß║íi.'
++                    );
++                }
++
++                // B╞░ß╗¢c 3: Kh├│a group_locations hiß╗çn tß║íi (nß║┐u c├│).
++                $locStmt = $pdo->prepare(
++                    "SELECT consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
++                     FROM group_locations
++                     WHERE group_id = :group_id AND user_id = :user_id
++                     FOR UPDATE"
++                );
++                $locStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                $existing = $locStmt->fetch();
++
++                $latStr = number_format($latitude, 7, '.', '');
++                $lngStr = number_format($longitude, 7, '.', '');
++                $accStr = $accuracyM === null ? null : number_format($accuracyM, 2, '.', '');
++
++                if ($existing === false) {
++                    $ins = $pdo->prepare(
++                        "INSERT INTO group_locations (
++                           group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc
++                         ) VALUES (
++                           :group_id, :user_id, :consent_version, :latitude, :longitude, :accuracy_m, :captured_at_utc, UTC_TIMESTAMP(3)
++                         )"
++                    );
++                    $ins->execute([
++                        ':group_id' => $groupId,
++                        ':user_id' => $userId,
++                        ':consent_version' => $expectedConsentVersion,
++                        ':latitude' => $latStr,
++                        ':longitude' => $lngStr,
++                        ':accuracy_m' => $accStr,
++                        ':captured_at_utc' => $capturedAtMysql,
++                    ]);
++                    $status = 'updated';
++                } else {
++                    $existingVer = (int) $existing['consent_version'];
++                    $existingCap = (string) $existing['captured_at_utc'];
++
++                    if ($expectedConsentVersion < $existingVer) {
++                        throw new LocationApiException(
++                            409,
++                            'CONSENT_VERSION_MISMATCH',
++                            'Kh├┤ng thß╗â ghi ─æ├¿ tß╗ìa ─æß╗Ö bß║▒ng phi├¬n chia sß║╗ c┼⌐.'
++                        );
++                    }
++
++                    if ($expectedConsentVersion > $existingVer || $capturedAtMysql > $existingCap) {
++                        $upd = $pdo->prepare(
++                            "UPDATE group_locations
++                             SET consent_version = :consent_version,
++                                 latitude = :latitude,
++                                 longitude = :longitude,
++                                 accuracy_m = :accuracy_m,
++                                 captured_at_utc = :captured_at_utc,
++                                 received_at_utc = UTC_TIMESTAMP(3)
++                             WHERE group_id = :group_id AND user_id = :user_id"
++                        );
++                        $upd->execute([
++                            ':consent_version' => $expectedConsentVersion,
++                            ':latitude' => $latStr,
++                            ':longitude' => $lngStr,
++                            ':accuracy_m' => $accStr,
++                            ':captured_at_utc' => $capturedAtMysql,
++                            ':group_id' => $groupId,
++                            ':user_id' => $userId,
++                        ]);
++                        $status = 'updated';
++                    } else {
++                        // C├╣ng phi├¬n v├á g├│i c┼⌐/tr├╣ng timestamp: bß╗Å qua, kh├┤ng l├ám mß╗¢i received_at_utc.
++                        $status = 'ignored_stale_or_duplicate';
++                    }
++                }
++
++                $locStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++                $saved = $locStmt->fetch();
++
++                return [
++                    'status' => $status,
++                    'group_id' => $groupId,
++                    'user_id' => $userId,
++                    'consent_version' => (int) $saved['consent_version'],
++                    'latitude' => (float) $saved['latitude'],
++                    'longitude' => (float) $saved['longitude'],
++                    'accuracy_m' => $saved['accuracy_m'] === null ? null : (float) $saved['accuracy_m'],
++                    'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $saved['captured_at_utc']) ?? '',
++                    'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $saved['received_at_utc']) ?? '',
++                ];
++            },
++            $maxAttempts,
++            false
++        );
++    }
++
++    /**
++     * API 04: Lß║Ñy danh s├ích vß╗ï tr├¡ trß╗▒c tiß║┐p hß╗úp lß╗ç trong ─æo├án (tr╞░ß╗ƒng ─æo├án tr╞░ß╗¢c, rß╗ôi guide, member).
++     *
++     * @return array{
++     *   group_id:int,
++     *   server_time_utc:string,
++     *   location_ttl_seconds:int,
++     *   locations:list<array<string, mixed>>
++     * }
++     */
++    public static function listGroupLocations(
++        PDO $pdo,
++        int $groupId,
++        int $userId,
++        int $ttlSeconds,
++        int $maxFutureSkewSeconds
++    ): array {
++        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
++
++        $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
++        $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
++
++        $stmt = $pdo->prepare(
++            "SELECT gm.user_id,
++                    u.full_name AS display_name,
++                    gm.role,
++                    gl.latitude,
++                    gl.longitude,
++                    gl.accuracy_m,
++                    gl.captured_at_utc,
++                    gl.received_at_utc
++             FROM location_shares ls
++             INNER JOIN group_members gm
++               ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
++             INNER JOIN tour_groups tg
++               ON tg.id = gm.group_id
++             INNER JOIN users u
++               ON u.id = gm.user_id
++             INNER JOIN group_locations gl
++               ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
++             WHERE ls.group_id = :group_id
++               AND ls.is_enabled = 1
++               AND gm.status = 'active'
++               AND tg.status = 'active'
++               AND u.status = 'active'
++               AND gl.consent_version = ls.consent_version
++               AND gl.captured_at_utc >= ls.consent_updated_at_utc
++               AND gl.received_at_utc >= ls.consent_updated_at_utc
++               AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
++               AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
++               AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
++             ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
++        );
++        $stmt->execute([
++            ':group_id' => $groupId,
++            ':ttl_received' => $ttlSeconds,
++            ':ttl_captured' => $ttlSeconds,
++            ':max_future_skew' => $maxFutureSkewSeconds,
++        ]);
++
++        $locations = [];
++        foreach ($stmt->fetchAll() as $row) {
++            $locations[] = [
++                'user_id' => (int) $row['user_id'],
++                'display_name' => (string) $row['display_name'],
++                'role' => (string) $row['role'],
++                'latitude' => (float) $row['latitude'],
++                'longitude' => (float) $row['longitude'],
++                'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
++                'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
++                'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
++            ];
++        }
++
++        return [
++            'group_id' => $groupId,
++            'server_time_utc' => $serverTimeIso,
++            'location_ttl_seconds' => $ttlSeconds,
++            'locations' => $locations,
++        ];
++    }
++
++    /**
++     * H├ám hß╗ù trß╗ú sß║╡n ─æß╗â t├¡ch hß╗úp v├áo luß╗ông rß╗¥i ─æo├án / x├│a th├ánh vi├¬n cß╗ºa Thuß║¡n trong c├╣ng transaction.
++     * Ch╞░a tß╗▒ gß║»n v├áo m├ú cß╗ºa Thuß║¡n ß╗ƒ Prompt 03.
++     */
++    public static function revokeSharingInsideTransaction(PDO $pdo, int $groupId, int $userId): void
++    {
++        $lsStmt = $pdo->prepare(
++            "SELECT is_enabled FROM location_shares WHERE group_id = :group_id AND user_id = :user_id FOR UPDATE"
++        );
++        $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++        if ($lsStmt->fetch() !== false) {
++            $upd = $pdo->prepare(
++                "UPDATE location_shares
++                 SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
++                 WHERE group_id = :group_id AND user_id = :user_id"
++            );
++            $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
++        }
++
++        $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id");
++        $del->execute([':group_id' => $groupId, ':user_id' => $userId]);
++    }
++
++    /**
++     * X├íc thß╗▒c th├ánh vi├¬n, ─æo├án v├á t├ái khoß║ún ─æß╗üu ─æang active.
++     * Kh├┤ng tiß║┐t lß╗Ö ─æo├án c├│ tß╗ôn tß║íi hay kh├┤ng cho ng╞░ß╗¥i ngo├ái ─æo├án (trß║ú 403 GROUP_ACCESS_DENIED).
++     *
++     * @return array{group_id:int, user_id:int, role:string}
++     */
++    private static function requireActiveGroupMember(
++        PDO $pdo,
++        int $groupId,
++        int $userId,
++        bool $forUpdate
++    ): array {
++        $sql = "SELECT gm.group_id, gm.user_id, gm.role,
++                       gm.status AS member_status,
++                       tg.status AS group_status,
++                       u.status AS user_status
++                FROM group_members gm
++                INNER JOIN tour_groups tg ON tg.id = gm.group_id
++                INNER JOIN users u ON u.id = gm.user_id
++                WHERE gm.group_id = :group_id AND gm.user_id = :user_id
++                LIMIT 1" . ($forUpdate ? ' FOR UPDATE' : '');
++
++        $stmt = $pdo->prepare($sql);
++        $stmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
++        $row = $stmt->fetch();
++
++        if (
++            $row === false
++            || $row['member_status'] !== 'active'
++            || $row['group_status'] !== 'active'
++            || $row['user_status'] !== 'active'
++        ) {
++            throw new LocationApiException(
++                403,
++                'GROUP_ACCESS_DENIED',
++                'Bß║ín kh├┤ng c├│ quyß╗ün truy cß║¡p ─æo├án n├áy hoß║╖c ─æo├án kh├┤ng c├▓n hoß║ít ─æß╗Öng.'
++            );
++        }
++
++        return [
++            'group_id' => (int) $row['group_id'],
++            'user_id' => (int) $row['user_id'],
++            'role' => (string) $row['role'],
++        ];
++    }
++}
+diff --git a/backend/core/LocationValidation.php b/backend/core/LocationValidation.php
+new file mode 100644
+index 0000000..9b905ba
+--- /dev/null
++++ b/backend/core/LocationValidation.php
+@@ -0,0 +1,237 @@
++<?php
++declare(strict_types=1);
++
++require_once __DIR__ . '/LocationConfig.php';
++
++/**
++ * Kiß╗âm tra chß║╖t chß║╜ dß╗» liß╗çu ─æß║ºu v├áo cho c├íc API GPS v├á chia sß║╗ vß╗ï tr├¡.
++ */
++final class LocationValidation
++{
++    public static function parsePositiveInt(mixed $raw): ?int
++    {
++        if (is_bool($raw) || is_float($raw) || is_array($raw) || is_object($raw) || $raw === null) {
++            return null;
++        }
++        if (is_int($raw)) {
++            return $raw >= 1 ? $raw : null;
++        }
++        if (is_string($raw)) {
++            $trimmed = trim($raw);
++            if ($trimmed === '' || !ctype_digit($trimmed)) {
++                return null;
++            }
++            $val = filter_var($trimmed, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
++            return $val === false ? null : (int) $val;
++        }
++        return null;
++    }
++
++    public static function parseStrictBool(mixed $raw): ?bool
++    {
++        return is_bool($raw) ? $raw : null;
++    }
++
++    /**
++     * ─Éß╗ìc group_id tß╗½ query hoß║╖c body; nß║┐u cß║ú hai ─æß╗üu c├│ th├¼ phß║úi tr├╣ng nhau.
++     *
++     * @param array<string, mixed> $query
++     * @param array<string, mixed>|null $body
++     * @return array{valid:bool, value?:int, error?:string}
++     */
++    public static function resolveGroupId(array $query, ?array $body = null): array
++    {
++        $hasQuery = array_key_exists('group_id', $query) && $query['group_id'] !== '';
++        $hasBody = $body !== null && array_key_exists('group_id', $body);
++
++        if (!$hasQuery && !$hasBody) {
++            return ['valid' => false, 'error' => 'Thiß║┐u m├ú ─æo├án group_id.'];
++        }
++
++        $qVal = $hasQuery ? self::parsePositiveInt($query['group_id']) : null;
++        $bVal = $hasBody ? self::parsePositiveInt($body['group_id']) : null;
++
++        if ($hasQuery && $qVal === null) {
++            return ['valid' => false, 'error' => 'M├ú ─æo├án group_id tr├¬n query kh├┤ng hß╗úp lß╗ç.'];
++        }
++        if ($hasBody && $bVal === null) {
++            return ['valid' => false, 'error' => 'M├ú ─æo├án group_id trong body kh├┤ng hß╗úp lß╗ç.'];
++        }
++        if ($qVal !== null && $bVal !== null && $qVal !== $bVal) {
++            return ['valid' => false, 'error' => 'M├ú ─æo├án group_id giß╗»a query v├á body kh├┤ng khß╗¢p.'];
++        }
++
++        return ['valid' => true, 'value' => $qVal ?? $bVal];
++    }
++
++    /**
++     * Validate to├án bß╗Ö payload gß╗¡i vß╗ï tr├¡ GPS (API 03).
++     *
++     * @param array<string, mixed> $body
++     * @param array{ttl_seconds:int, max_future_skew_seconds:int} $config
++     * @return array{
++     *   valid:bool,
++     *   error_code?:string,
++     *   error?:string,
++     *   latitude?:float,
++     *   longitude?:float,
++     *   accuracy_m?:?float,
++     *   captured_at_mysql?:string,
++     *   captured_at_iso?:string,
++     *   consent_version?:int
++     * }
++     */
++    public static function validateLocationPayload(
++        array $body,
++        array $config,
++        ?DateTimeImmutable $serverNowUtc = null
++    ): array {
++        foreach (['latitude', 'longitude', 'captured_at_utc', 'consent_version'] as $field) {
++            if (!array_key_exists($field, $body)) {
++                return [
++                    'valid' => false,
++                    'error_code' => 'INVALID_REQUEST',
++                    'error' => "Thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc {$field}.",
++                ];
++            }
++        }
++
++        $lat = self::parseFiniteFloat($body['latitude']);
++        if ($lat === null || $lat < -90.0 || $lat > 90.0) {
++            return [
++                'valid' => false,
++                'error_code' => 'INVALID_COORDINATES',
++                'error' => 'V─⌐ ─æß╗Ö latitude phß║úi l├á sß╗æ thß╗▒c hß╗úp lß╗ç trong khoß║úng -90 ─æß║┐n 90.',
++            ];
++        }
++
++        $lng = self::parseFiniteFloat($body['longitude']);
++        if ($lng === null || $lng < -180.0 || $lng > 180.0) {
++            return [
++                'valid' => false,
++                'error_code' => 'INVALID_COORDINATES',
++                'error' => 'Kinh ─æß╗Ö longitude phß║úi l├á sß╗æ thß╗▒c hß╗úp lß╗ç trong khoß║úng -180 ─æß║┐n 180.',
++            ];
++        }
++
++        $accuracy = null;
++        if (array_key_exists('accuracy_m', $body) && $body['accuracy_m'] !== null) {
++            $accuracy = self::parseFiniteFloat($body['accuracy_m']);
++            if ($accuracy === null || $accuracy < 0.0 || $accuracy > LocationConfig::MAX_ACCURACY_METERS) {
++                return [
++                    'valid' => false,
++                    'error_code' => 'INVALID_COORDINATES',
++                    'error' => '─Éß╗Ö ch├¡nh x├íc accuracy_m phß║úi kh├┤ng ├óm v├á kh├┤ng v╞░ß╗út qu├í 999999.99 m├⌐t.',
++                ];
++            }
++        }
++
++        $consentVersion = self::parsePositiveInt($body['consent_version']);
++        if ($consentVersion === null) {
++            return [
++                'valid' => false,
++                'error_code' => 'INVALID_REQUEST',
++                'error' => 'Tr╞░ß╗¥ng consent_version phß║úi l├á sß╗æ nguy├¬n d╞░╞íng >= 1.',
++            ];
++        }
++
++        $parsedTime = self::parseIsoUtcTimestamp($body['captured_at_utc']);
++        if ($parsedTime === null) {
++            return [
++                'valid' => false,
++                'error_code' => 'INVALID_LOCATION_TIMESTAMP',
++                'error' => 'Tr╞░ß╗¥ng captured_at_utc phß║úi theo ─æß╗ïnh dß║íng UTC ISO-8601 c├│ hß║¡u tß╗æ Z (v├¡ dß╗Ñ 2026-12-16T05:30:00.123Z).',
++            ];
++        }
++
++        $now = $serverNowUtc ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
++        $nowMs = self::toEpochMilliseconds($now);
++        $capturedMs = self::toEpochMilliseconds($parsedTime);
++        $ttlMs = $config['ttl_seconds'] * 1000;
++        $skewMs = $config['max_future_skew_seconds'] * 1000;
++
++        if ($capturedMs < ($nowMs - $ttlMs)) {
++            return [
++                'valid' => false,
++                'error_code' => 'INVALID_LOCATION_TIMESTAMP',
++                'error' => 'Dß╗» liß╗çu GPS ─æ├ú qu├í hß║ín so vß╗¢i thß╗¥i gian m├íy chß╗º v├á kh├┤ng ─æ╞░ß╗úc ghi nhß║¡n.',
++            ];
++        }
++        if ($capturedMs > ($nowMs + $skewMs)) {
++            return [
++                'valid' => false,
++                'error_code' => 'INVALID_LOCATION_TIMESTAMP',
++                'error' => 'Thß╗¥i ─æiß╗âm captured_at_utc v╞░ß╗út qu├í ng╞░ß╗íng t╞░╞íng lai cho ph├⌐p so vß╗¢i m├íy chß╗º.',
++            ];
++        }
++
++        return [
++            'valid' => true,
++            'latitude' => round($lat, 7),
++            'longitude' => round($lng, 7),
++            'accuracy_m' => $accuracy === null ? null : round($accuracy, 2),
++            'captured_at_mysql' => $parsedTime->format('Y-m-d H:i:s.v'),
++            'captured_at_iso' => $parsedTime->format('Y-m-d\TH:i:s.v\Z'),
++            'consent_version' => $consentVersion,
++        ];
++    }
++
++    public static function formatMysqlUtcToIso(?string $mysqlDatetime): ?string
++    {
++        if ($mysqlDatetime === null || trim($mysqlDatetime) === '') {
++            return null;
++        }
++        $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s.u', $mysqlDatetime, new DateTimeZone('UTC'))
++            ?: DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $mysqlDatetime, new DateTimeZone('UTC'));
++        if ($dt === false) {
++            return null;
++        }
++        return $dt->format('Y-m-d\TH:i:s.v\Z');
++    }
++
++    private static function parseFiniteFloat(mixed $raw): ?float
++    {
++        if (is_bool($raw) || is_string($raw) || is_array($raw) || is_object($raw) || $raw === null) {
++            return null;
++        }
++        if (!is_int($raw) && !is_float($raw)) {
++            return null;
++        }
++        $val = (float) $raw;
++        if (is_nan($val) || is_infinite($val)) {
++            return null;
++        }
++        return $val;
++    }
++
++    private static function parseIsoUtcTimestamp(mixed $raw): ?DateTimeImmutable
++    {
++        if (!is_string($raw)) {
++            return null;
++        }
++        $trimmed = trim($raw);
++        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/', $trimmed, $m)) {
++            return null;
++        }
++        $year = (int) $m[1];
++        $month = (int) $m[2];
++        $day = (int) $m[3];
++        $hour = (int) $m[4];
++        $minute = (int) $m[5];
++        $second = (int) $m[6];
++        if (!checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
++            return null;
++        }
++        $frac = isset($m[7]) ? str_pad(substr($m[7], 0, 3), 3, '0') . '000' : '000000';
++        $normalized = sprintf('%04d-%02d-%02d %02d:%02d:%02d.%s', $year, $month, $day, $hour, $minute, $second, $frac);
++        $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s.u', $normalized, new DateTimeZone('UTC'));
++        return $dt === false ? null : $dt;
++    }
++
++    private static function toEpochMilliseconds(DateTimeImmutable $dt): int
++    {
++        $seconds = (int) $dt->format('U');
++        $ms = (int) $dt->format('v');
++        return ($seconds * 1000) + $ms;
++    }
++}
+diff --git a/backend/docs/GPS_API_DOCUMENTATION.md b/backend/docs/GPS_API_DOCUMENTATION.md
+new file mode 100644
+index 0000000..622ac10
+--- /dev/null
++++ b/backend/docs/GPS_API_DOCUMENTATION.md
+@@ -0,0 +1,229 @@
++# T├ái liß╗çu PHP REST API ΓÇô GPS & Chia sß║╗ vß╗ï tr├¡ (Ph├ón hß╗ç Thiß╗çn ΓÇô CMP177)
++
++T├ái liß╗çu ─æß║╖c tß║ú kß╗╣ thuß║¡t cho **PROMPT 03 (PHP REST API GPS)** phß╗Ñc vß╗Ñ t├¡ch hß╗úp Flutter ß╗ƒ **PROMPT 04 & 05**.
++
++---
++
++## 1. Mß╗Ñc ─æ├¡ch v├á quy ╞░ß╗¢c chung
++
++- Cung cß║Ñp 4 REST API cho ph├⌐p th├ánh vi├¬n ─æ├ú ─æ─âng nhß║¡p xem/bß║¡t/tß║»t chia sß║╗ vß╗ï tr├¡, gß╗¡i tß╗ìa ─æß╗Ö GPS c├í nh├ón mß╗¢i nhß║Ñt v├á xem vß╗ï tr├¡ trß╗▒c tiß║┐p cß╗ºa tr╞░ß╗ƒng ─æo├án c├╣ng c├íc th├ánh vi├¬n ─æang chia sß║╗ trong c├╣ng ─æo├án.
++- **Luß╗ông dß╗» liß╗çu:** `Flutter -> PHP REST API -> MySQL` (kh├┤ng d├╣ng Firebase, kh├┤ng cho Flutter kß║┐t nß╗æi trß╗▒c tiß║┐p MySQL).
++- **Quy ╞░ß╗¢c ─æß╗ïnh tuyß║┐n (ph├╣ hß╗úp cß║Ñu tr├║c `backend/api/` hiß╗çn c├│ cß╗ºa dß╗▒ ├ín):**
++
++| API | ─É╞░ß╗¥ng dß║½n tham khß║úo | ─É╞░ß╗¥ng dß║½n thß╗▒c tß║┐ trong repo | Ph╞░╞íng thß╗⌐c |
++| --- | --- | --- | :---: |
++| API 01 ΓÇô Xem trß║íng th├íi chia sß║╗ | `GET /api/groups/{group_id}/location-sharing` | `GET /locations/sharing.php?group_id={group_id}` | `GET` |
++| API 02 ΓÇô Bß║¡t/tß║»t chia sß║╗ | `PUT /api/groups/{group_id}/location-sharing` | `PUT /locations/sharing.php?group_id={group_id}` | `PUT` |
++| API 03 ΓÇô Gß╗¡i vß╗ï tr├¡ GPS c├í nh├ón | `PUT /api/groups/{group_id}/locations/me` | `PUT /locations/me.php?group_id={group_id}` | `PUT` |
++| API 04 ΓÇô Danh s├ích vß╗ï tr├¡ trong ─æo├án | `GET /api/groups/{group_id}/locations` | `GET /locations/index.php?group_id={group_id}` | `GET` |
++
++- **X├íc thß╗▒c bß║»t buß╗Öc:** Header `Authorization: Bearer <access_token>` (d├╣ng `AuthMiddleware::requireUser($pdo)` ─æß╗æi chiß║┐u bß║úng `user_tokens` v├á `users.status = 'active'`).
++- **─Éß╗ïnh dß║íng phß║ún hß╗ôi chuß║⌐n cß╗ºa dß╗▒ ├ín (`Response.php`):**
++  - Th├ánh c├┤ng: `{ "ok": true, "data": { ... } }`
++  - Lß╗ùi: `{ "ok": false, "error": { "code": "...", "message": "..." } }`
++- **─Éß╗ïnh dß║íng thß╗¥i gian:** ISO-8601 UTC mili-gi├óy c├│ hß║¡u tß╗æ `Z`, v├¡ dß╗Ñ `2026-12-16T05:30:00.123Z`. Flutter chuyß╗ân sang m├║i giß╗¥ thiß║┐t bß╗ï khi hiß╗ân thß╗ï.
++
++---
++
++## 2. Chi tiß║┐t c├íc Endpoint
++
++### 2.1. API 01 ΓÇô Lß║Ñy trß║íng th├íi chia sß║╗ vß╗ï tr├¡ cß╗ºa bß║ún th├ón
++
++- **Endpoint:** `GET /locations/sharing.php?group_id={group_id}`
++- **Header:** `Authorization: Bearer <token>`
++- **Response `200 OK` (ch╞░a tß╗½ng bß║¡t chia sß║╗):**
++```json
++{
++  "ok": true,
++  "data": {
++    "group_id": 10,
++    "is_enabled": false,
++    "consent_version": 0,
++    "consent_updated_at_utc": null
++  }
++}
++```
++
++### 2.2. API 02 ΓÇô Bß║¡t hoß║╖c tß║»t chia sß║╗ vß╗ï tr├¡ cß╗ºa bß║ún th├ón
++
++- **Endpoint:** `PUT /locations/sharing.php?group_id={group_id}` (c├│ thß╗â truyß╗ün `group_id` trong query hoß║╖c body; nß║┐u truyß╗ün cß║ú hai phß║úi khß╗¢p nhau).
++- **Request Body:**
++```json
++{
++  "is_enabled": true
++}
++```
++- **Quy tß║»c:**
++  - `is_enabled` phß║úi l├á kiß╗âu `boolean` (`true`/`false`).
++  - Chuyß╗ân `false -> true`: t─âng `consent_version` l├¬n `+1`, cß║¡p nhß║¡t `consent_updated_at_utc = UTC_TIMESTAMP(3)`, x├│a ph├▓ng ngß╗½a tß╗ìa ─æß╗Ö c┼⌐.
++  - Gß╗¡i lß║íi `true` khi ─æang bß║¡t: idempotent, giß╗» nguy├¬n `consent_version` v├á `consent_updated_at_utc`.
++  - Gß╗¡i `false`: cß║¡p nhß║¡t `is_enabled = 0`, `consent_updated_at_utc = UTC_TIMESTAMP(3)` v├á **x├│a ngay d├▓ng `group_locations`** trong c├╣ng transaction. Gß╗¡i lß║íi `false` vß║½n trß║ú `200 OK`.
++  - Tr╞░ß╗ƒng ─æo├án (`leader`) c┼⌐ng phß║úi tß╗▒ bß║¡t chia sß║╗ nh╞░ mß╗ìi th├ánh vi├¬n kh├íc. Kh├┤ng thß╗â bß║¡t/tß║»t thay ng╞░ß╗¥i kh├íc (bß╗Å qua `user_id`/`role` nß║┐u client gß╗¡i k├¿m).
++- **Response `200 OK`:**
++```json
++{
++  "ok": true,
++  "data": {
++    "group_id": 10,
++    "is_enabled": true,
++    "consent_version": 1,
++    "consent_updated_at_utc": "2026-12-16T05:30:00.123Z"
++  }
++}
++```
++
++### 2.3. API 03 ΓÇô Gß╗¡i vß╗ï tr├¡ GPS c├í nh├ón mß╗¢i nhß║Ñt
++
++- **Endpoint:** `PUT /locations/me.php?group_id={group_id}`
++- **Request Body:**
++```json
++{
++  "latitude": 10.8012345,
++  "longitude": 106.7123456,
++  "accuracy_m": 8.5,
++  "captured_at_utc": "2026-12-16T05:30:00.123Z",
++  "consent_version": 1
++}
++```
++- **Kiß╗âu dß╗» liß╗çu & r├áng buß╗Öc:**
++  - `latitude` (`number`, bß║»t buß╗Öc): `-90` ─æß║┐n `90`, kh├┤ng `NaN`/`Infinity`.
++  - `longitude` (`number`, bß║»t buß╗Öc): `-180` ─æß║┐n `180`, kh├┤ng `NaN`/`Infinity`.
++  - `accuracy_m` (`number | null`, t├╣y chß╗ìn): `0` ─æß║┐n `999999.99` (khß╗¢p `DECIMAL(8,2)`).
++  - `captured_at_utc` (`string`, bß║»t buß╗Öc): UTC ISO-8601 c├│ hß║¡u tß╗æ `Z`, kh├┤ng qu├í c┼⌐ (> TTL) v├á kh├┤ng v╞░ß╗út t╞░╞íng lai (> `max_future_skew_seconds`).
++  - `consent_version` (`integer`, bß║»t buß╗Öc): `>= 1`, phß║úi khß╗¢p phi├¬n hiß╗çn h├ánh trong `location_shares`.
++- **Response `200 OK`:**
++  - `data.status = "updated"` khi tß╗ìa ─æß╗Ö ─æ╞░ß╗úc ch├¿n mß╗¢i hoß║╖c cß║¡p nhß║¡t (tß╗ìa ─æß╗Ö mß╗¢i h╞ín thß╗▒c sß╗▒ `captured_at_utc > existing`).
++  - `data.status = "ignored_stale_or_duplicate"` khi g├│i GPS c├╣ng phi├¬n nh╞░ng c┼⌐ h╞ín hoß║╖c tr├╣ng `captured_at_utc` (kh├┤ng thay ─æß╗òi tß╗ìa ─æß╗Ö v├á kh├┤ng l├ám mß╗¢i `received_at_utc`).
++```json
++{
++  "ok": true,
++  "data": {
++    "status": "updated",
++    "group_id": 10,
++    "user_id": 1,
++    "consent_version": 1,
++    "latitude": 10.8012345,
++    "longitude": 106.7123456,
++    "accuracy_m": 8.5,
++    "captured_at_utc": "2026-12-16T05:30:00.123Z",
++    "received_at_utc": "2026-12-16T05:30:01.045Z"
++  }
++}
++```
++
++### 2.4. API 04 ΓÇô Lß║Ñy danh s├ích vß╗ï tr├¡ trß╗▒c tiß║┐p trong ─æo├án
++
++- **Endpoint:** `GET /locations/index.php?group_id={group_id}`
++- **Quy tß║»c:**
++  - Chß╗ë th├ánh vi├¬n `active` cß╗ºa ─æo├án `active` mß╗¢i ─æ╞░ß╗úc xem.
++  - Chß╗ë trß║ú vß╗ü c├íc th├ánh vi├¬n `active` ─æang bß║¡t `is_enabled = 1`, khß╗¢p `consent_version`, `captured_at_utc >= consent_updated_at_utc`, `received_at_utc >= consent_updated_at_utc`, c├▓n hß║ín theo **cß║ú** `received_at_utc` v├á `captured_at_utc`, v├á kh├┤ng v╞░ß╗út ng╞░ß╗íng t╞░╞íng lai.
++  - Sß║»p xß║┐p ╞░u ti├¬n: `leader` -> `guide` -> `member`, sau ─æ├│ mß╗¢i nhß║Ñt tr╞░ß╗¢c.
++  - Kh├┤ng trß║ú `email`, `phone`, `password_hash`, `token`. Nß║┐u kh├┤ng c├│ ai chia sß║╗ trß║ú `"locations": []`.
++- **Response `200 OK`:**
++```json
++{
++  "ok": true,
++  "data": {
++    "group_id": 10,
++    "server_time_utc": "2026-12-16T05:30:05.123Z",
++    "location_ttl_seconds": 180,
++    "locations": [
++      {
++        "user_id": 1,
++        "display_name": "Tr╞░ß╗ƒng ─æo├án mß║½u",
++        "role": "leader",
++        "latitude": 10.8012345,
++        "longitude": 106.7123456,
++        "accuracy_m": 8.5,
++        "captured_at_utc": "2026-12-16T05:30:00.123Z",
++        "received_at_utc": "2026-12-16T05:30:01.045Z"
++      }
++    ]
++  }
++}
++```
++
++---
++
++## 3. M├ú lß╗ùi chuß║⌐n
++
++| HTTP | M├ú lß╗ùi (`error.code`) | ├¥ ngh─⌐a |
++| :---: | --- | --- |
++| `400` | `INVALID_REQUEST` | JSON lß╗ùi, thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc, `group_id`/`is_enabled`/`consent_version` sai kiß╗âu |
++| `401` | `UNAUTHORIZED` / `SESSION_EXPIRED` | Thiß║┐u token, token sai, hß║┐t hß║ín, bß╗ï thu hß╗ôi hoß║╖c t├ái khoß║ún bß╗ï kh├│a |
++| `403` | `GROUP_ACCESS_DENIED` | Kh├┤ng thuß╗Öc ─æo├án, ch╞░a `active`, ─æ├ú rß╗¥i ─æo├án hoß║╖c ─æo├án kh├┤ng c├▓n `active` |
++| `405` | `METHOD_NOT_ALLOWED` | Sai ph╞░╞íng thß╗⌐c HTTP |
++| `409` | `LOCATION_SHARING_DISABLED` | Gß╗¡i GPS khi ─æang tß║»t chia sß║╗ |
++| `409` | `CONSENT_VERSION_MISMATCH` | `consent_version` c┼⌐ hoß║╖c `captured_at_utc` tr╞░ß╗¢c thß╗¥i ─æiß╗âm bß║¡t phi├¬n hiß╗çn tß║íi |
++| `422` | `INVALID_COORDINATES` | `latitude`, `longitude`, `accuracy_m` ngo├ái phß║ím vi hoß║╖c sai kiß╗âu |
++| `422` | `INVALID_LOCATION_TIMESTAMP` | `captured_at_utc` sai ─æß╗ïnh dß║íng UTC `Z`, qu├í c┼⌐ (> TTL) hoß║╖c t╞░╞íng lai v╞░ß╗út ng╞░ß╗íng |
++| `429` | `RATE_LIMIT_EXCEEDED` | V╞░ß╗út giß╗¢i hß║ín tß║ºn suß║Ñt gß╗¡i GPS (k├¿m header `Retry-After`) |
++| `500` | `INTERNAL_SERVER_ERROR` | Lß╗ùi nß╗Öi bß╗Ö m├íy chß╗º (kh├┤ng trß║ú SQL/stack trace) |
++| `503` | `TRANSACTION_RETRY_EXHAUSTED` | Hß║┐t sß╗æ lß║ºn thß╗¡ lß║íi transaction khi tranh chß║Ñp kh├│a k├⌐o d├ái |
++
++---
++
++## 4. Quy tß║»c cß║Ñu h├¼nh, Transaction v├á Rate Limiting
++
++- **Cß║Ñu h├¼nh tß║¡p trung tß║íi `backend/core/LocationConfig.php`** (gi├í trß╗ï ─æß╗ü xuß║Ñt, cß║Ñu h├¼nh qua `config['gps']` hoß║╖c biß║┐n m├┤i tr╞░ß╗¥ng `CMP177_LOCATION_*`):
++  - `ttl_seconds`: `180`
++  - `max_future_skew_seconds`: `60`
++  - `update_interval_seconds`: `15` (gß╗úi ├╜ cho Flutter)
++  - `min_distance_meters`: `10` (gß╗úi ├╜ cho Flutter; t├ích biß╗çt ho├án to├án vß╗¢i b├ín k├¡nh ─æiß╗âm danh QR cß╗ºa Thuß║¡n)
++  - `rate_limit_per_minute`: `30`
++  - `transaction_max_attempts`: `3`
++- **Thß╗⌐ tß╗▒ kh├│a transaction chuß║⌐n:** `group_members -> location_shares -> group_locations` (`FOR UPDATE`). Chß╗ë retry c├│ giß╗¢i hß║ín cho lß╗ùi MySQL `1213` (deadlock), `1205` (lock timeout) v├á `1062` khi tß║ío d├▓ng `location_shares` ─æß╗ông thß╗¥i.
++- **Rate limiting (`LocationRateLimiter.php`):** Sliding window 60 gi├óy d├╣ng tß╗çp kh├│a `flock` theo `(user_id, group_id)`, t├¡nh cß║ú request lß╗ùi. Ph├╣ hß╗úp 1 m├íy chß╗º PHP; khi mß╗ƒ rß╗Öng ─æa m├íy chß╗º cß║ºn thay bß║▒ng kho l╞░u d├╣ng chung.
++
++---
++
++## 5. V├¡ dß╗Ñ `curl`
++
++```bash
++# 1. Xem trß║íng th├íi chia sß║╗
++curl -s "http://127.0.0.1:8080/locations/sharing.php?group_id=10" \
++  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
++
++# 2. Bß║¡t chia sß║╗
++curl -s -X PUT "http://127.0.0.1:8080/locations/sharing.php?group_id=10" \
++  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
++  -H "Content-Type: application/json" \
++  -d '{"is_enabled": true}'
++
++# 3. Gß╗¡i tß╗ìa ─æß╗Ö GPS mß╗¢i nhß║Ñt
++curl -s -X PUT "http://127.0.0.1:8080/locations/me.php?group_id=10" \
++  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
++  -H "Content-Type: application/json" \
++  -d '{"latitude":10.8017,"longitude":106.7145,"accuracy_m":8.5,"captured_at_utc":"2026-12-16T05:30:00.123Z","consent_version":1}'
++
++# 4. Lß║Ñy danh s├ích vß╗ï tr├¡ trong ─æo├án
++curl -s "http://127.0.0.1:8080/locations/index.php?group_id=10" \
++  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
++```
++
++---
++
++## 6. ─Éiß╗üu kiß╗çn migration, c├ích chß║íy backend v├á kiß╗âm thß╗¡
++
++- **─Éiß╗üu kiß╗çn database:** MySQL `8.0.19+`, ─æ├ú chß║íy `00_cmp177_full_schema.sql` bß║ún mß╗¢i hoß║╖c n├óng cß║Ñp ─æß╗º Migration `004` + `005`.
++- **Chß║íy PHP REST server cß╗Ñc bß╗Ö:**
++  ```powershell
++  php -S 0.0.0.0:8080 -t backend/api
++  ```
++- **Chß║íy kiß╗âm thß╗¡ tß╗▒ ─æß╗Öng tr├¬n DB c├┤ lß║¡p:**
++  - Database regression (37 kß╗ïch bß║ún): `php backend/tests/gps_database_test.php`
++  - HTTP API integration (59 kß╗ïch bß║ún): `php backend/tests/gps_api_integration_test.php` (k├¿m `CMP177_DB_NAME=cmp177_gps_api_test_<8 hex>` v├á `CMP177_API_BASE_URL=http://127.0.0.1:<port>`).
++- **Kß║┐t quß║ú kiß╗âm thß╗¡ gß║ºn nhß║Ñt (PHP 8.1.10 + MySQL 8.0.30 c├┤ lß║¡p):**
++  - HTTP API Integration (`gps_api_integration_test.php`): **59 PASS, 0 FAIL**.
++  - GPS Database Regression (`gps_database_test.php` ΓÇô Test #56): **37 PASS, 0 FAIL**.
++  - Tß╗òng cß╗Öng to├án bß╗Ö 60 hß║íng mß╗Ñc Prompt 03: **60/60 PASS**.
++
++---
++
++## 7. H╞░ß╗¢ng dß║½n t├¡ch hß╗úp Flutter cho PROMPT 04 & 05
++
++1. Khi mß╗ƒ m├án h├¼nh bß║ún ─æß╗ô ─æo├án, gß╗ìi `GET /locations/sharing.php?group_id={groupId}` ─æß╗â ─æß╗ông bß╗Ö trß║íng th├íi c├┤ng tß║»c chia sß║╗ v├á l╞░u `consent_version` hiß╗çn tß║íi trong bß╗Ö nhß╗¢.
++2. Khi ng╞░ß╗¥i d├╣ng bß║¡t/tß║»t c├┤ng tß║»c chia sß║╗, gß╗ìi `PUT /locations/sharing.php?group_id={groupId}` vß╗¢i `{"is_enabled": true|false}` v├á cß║¡p nhß║¡t `consent_version` tß╗½ response.
++3. Chß╗ë khi `is_enabled == true` v├á ng╞░ß╗¥i d├╣ng ─æang mß╗ƒ m├án h├¼nh/ß╗⌐ng dß╗Ñng (foreground), mß╗¢i gß╗¡i `PUT /locations/me.php?group_id={groupId}` theo chu kß╗│ 15s hoß║╖c dß╗ïch chuyß╗ân >= 10m k├¿m `consent_version` hiß╗çn h├ánh.
++4. Nß║┐u nhß║¡n `409 CONSENT_VERSION_MISMATCH` hoß║╖c `409 LOCATION_SHARING_DISABLED`, dß╗½ng gß╗¡i GPS v├á gß╗ìi lß║íi `GET /locations/sharing.php` ─æß╗â ─æß╗ông bß╗Ö trß║íng th├íi. Nß║┐u nhß║¡n `429 RATE_LIMIT_EXCEEDED`, t├┤n trß╗ìng header `Retry-After`.
++5. Polling `GET /locations/index.php?group_id={groupId}` (hoß║╖c kß║┐t hß╗úp WebSocket ß╗ƒ Prompt 05) ─æß╗â vß║╜ marker `leader` (biß╗âu t╞░ß╗úng tr╞░ß╗ƒng ─æo├án nß╗òi bß║¡t), `guide`, v├á `member`.
+diff --git a/backend/docs/gps_api.postman_collection.json b/backend/docs/gps_api.postman_collection.json
+new file mode 100644
+index 0000000..8cb264a
+--- /dev/null
++++ b/backend/docs/gps_api.postman_collection.json
+@@ -0,0 +1,110 @@
++{
++  "info": {
++    "name": "CMP177 - GPS & Location Sharing API (Thiß╗çn)",
++    "description": "Postman Collection cho 4 REST API ph├ón hß╗ç GPS (Prompt 03). Sß╗¡ dß╗Ñng biß║┐n m├┤i tr╞░ß╗¥ng, kh├┤ng chß╗⌐a token hay mß║¡t khß║⌐u thß║¡t.",
++    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
++  },
++  "variable": [
++    { "key": "base_url", "value": "http://127.0.0.1:8080" },
++    { "key": "bearer_token", "value": "YOUR_ACCESS_TOKEN" },
++    { "key": "group_id", "value": "10" },
++    { "key": "consent_version", "value": "1" }
++  ],
++  "item": [
++    {
++      "name": "API 01 - Lß║Ñy trß║íng th├íi chia sß║╗ vß╗ï tr├¡",
++      "request": {
++        "method": "GET",
++        "header": [
++          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
++          { "key": "Accept", "value": "application/json" }
++        ],
++        "url": {
++          "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
++          "host": ["{{base_url}}"],
++          "path": ["locations", "sharing.php"],
++          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
++        }
++      }
++    },
++    {
++      "name": "API 02a - Bß║¡t chia sß║╗ vß╗ï tr├¡",
++      "request": {
++        "method": "PUT",
++        "header": [
++          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
++          { "key": "Content-Type", "value": "application/json" },
++          { "key": "Accept", "value": "application/json" }
++        ],
++        "body": {
++          "mode": "raw",
++          "raw": "{\n  \"is_enabled\": true\n}"
++        },
++        "url": {
++          "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
++          "host": ["{{base_url}}"],
++          "path": ["locations", "sharing.php"],
++          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
++        }
++      }
++    },
++    {
++      "name": "API 02b - Tß║»t chia sß║╗ vß╗ï tr├¡",
++      "request": {
++        "method": "PUT",
++        "header": [
++          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
++          { "key": "Content-Type", "value": "application/json" },
++          { "key": "Accept", "value": "application/json" }
++        ],
++        "body": {
++          "mode": "raw",
++          "raw": "{\n  \"is_enabled\": false\n}"
++        },
++        "url": {
++          "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
++          "host": ["{{base_url}}"],
++          "path": ["locations", "sharing.php"],
++          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
++        }
++      }
++    },
++    {
++      "name": "API 03 - Gß╗¡i vß╗ï tr├¡ GPS c├í nh├ón",
++      "request": {
++        "method": "PUT",
++        "header": [
++          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
++          { "key": "Content-Type", "value": "application/json" },
++          { "key": "Accept", "value": "application/json" }
++        ],
++        "body": {
++          "mode": "raw",
++          "raw": "{\n  \"latitude\": 10.8017000,\n  \"longitude\": 106.7145000,\n  \"accuracy_m\": 8.5,\n  \"captured_at_utc\": \"2026-12-16T05:30:00.123Z\",\n  \"consent_version\": {{consent_version}}\n}"
++        },
++        "url": {
++          "raw": "{{base_url}}/locations/me.php?group_id={{group_id}}",
++          "host": ["{{base_url}}"],
++          "path": ["locations", "me.php"],
++          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
++        }
++      }
++    },
++    {
++      "name": "API 04 - Lß║Ñy danh s├ích vß╗ï tr├¡ trong ─æo├án",
++      "request": {
++        "method": "GET",
++        "header": [
++          { "key": "Authorization", "value": "Bearer {{bearer_token}}" },
++          { "key": "Accept", "value": "application/json" }
++        ],
++        "url": {
++          "raw": "{{base_url}}/locations/index.php?group_id={{group_id}}",
++          "host": ["{{base_url}}"],
++          "path": ["locations", "index.php"],
++          "query": [{ "key": "group_id", "value": "{{group_id}}" }]
++        }
++      }
++    }
++  ]
++}
+diff --git a/backend/tests/gps_api_integration_test.php b/backend/tests/gps_api_integration_test.php
+new file mode 100644
+index 0000000..0c2804d
+--- /dev/null
++++ b/backend/tests/gps_api_integration_test.php
+@@ -0,0 +1,656 @@
++<?php
++declare(strict_types=1);
++
++/**
++ * Bß╗Ö kiß╗âm thß╗¡ t├¡ch hß╗úp HTTP thß╗▒c tß║┐ cho PROMPT 03 (PHP REST API GPS & Chia sß║╗ vß╗ï tr├¡).
++ *
++ * Gß╗¡i request HTTP thß║¡t tß╗¢i PHP server (`php -S 127.0.0.1:<port> -t backend/api`)
++ * kß║┐t nß╗æi tß╗¢i MySQL c├┤ lß║¡p (`cmp177_gps_api_test_<8 hex>`).
++ * Kh├┤ng d├╣ng mock cho HTTP routing/auth/database; kh├┤ng chß║ím database d├╣ng chung.
++ */
++
++$dbHost = getenv('CMP177_DB_HOST') ?: '127.0.0.1';
++$dbPort = (int) (getenv('CMP177_DB_PORT') ?: 3307);
++$dbName = getenv('CMP177_DB_NAME') ?: '';
++$dbUser = getenv('CMP177_DB_USER') ?: 'root';
++$dbPass = getenv('CMP177_DB_PASS');
++if ($dbPass === false) {
++    $dbPass = '';
++}
++$apiBase = rtrim(getenv('CMP177_API_BASE_URL') ?: 'http://127.0.0.1:8089', '/');
++
++if (!preg_match('/^cmp177_gps_api_test_[a-f0-9]{8}$/', $dbName)) {
++    fwrite(STDERR, "ERROR: CMP177_DB_NAME phß║úi c├│ dß║íng cmp177_gps_api_test_<8 hex>.\n");
++    exit(1);
++}
++
++$rootDir = dirname(__DIR__, 2);
++require_once $rootDir . '/backend/core/LocationRepository.php';
++require_once $rootDir . '/backend/core/LocationApiException.php';
++
++/**
++ * Gß╗¡i request HTTP thß║¡t qua stream context (kh├┤ng phß╗Ñ thuß╗Öc ext-curl).
++ *
++ * @return array{status:int, headers:array<string,string>, body:array<string,mixed>|null, raw:string}
++ */
++function httpRequest(string $method, string $url, ?string $token = null, ?array $jsonBody = null): array
++{
++    $headers = ['Accept: application/json'];
++    if ($token !== null) {
++        $headers[] = 'Authorization: Bearer ' . $token;
++    }
++    $content = '';
++    if ($jsonBody !== null) {
++        $headers[] = 'Content-Type: application/json';
++        $content = json_encode($jsonBody, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
++    }
++
++    $ctx = stream_context_create([
++        'http' => [
++            'method' => $method,
++            'header' => implode("\r\n", $headers) . "\r\n",
++            'content' => $content,
++            'ignore_errors' => true,
++            'timeout' => 10,
++        ],
++    ]);
++
++    $raw = @file_get_contents($url, false, $ctx);
++    if ($raw === false) {
++        return ['status' => 0, 'headers' => [], 'body' => null, 'raw' => ''];
++    }
++
++    $respHeaders = [];
++    $status = 0;
++    foreach ($http_response_header ?? [] as $line) {
++        if (preg_match('/^HTTP\/\S+\s+(\d{3})/', $line, $m)) {
++            $status = (int) $m[1];
++        } elseif (str_contains($line, ':')) {
++            [$k, $v] = explode(':', $line, 2);
++            $respHeaders[strtolower(trim($k))] = trim($v);
++        }
++    }
++
++    $decoded = json_decode($raw, true);
++    return [
++        'status' => $status,
++        'headers' => $respHeaders,
++        'body' => is_array($decoded) ? $decoded : null,
++        'raw' => $raw,
++    ];
++}
++
++// Chß║┐ ─æß╗Ö worker con cho kiß╗âm thß╗¡ ─æß╗ông thß╗¥i (gß╗¡i HTTP song song tß╗½ tiß║┐n tr├¼nh ─æß╗Öc lß║¡p).
++if (isset($argv[1]) && $argv[1] === '--http-worker') {
++    $method = (string) $argv[2];
++    $url = (string) $argv[3];
++    $token = (string) $argv[4];
++    $payloadJson = (string) ($argv[5] ?? 'null');
++    $delayMs = (int) ($argv[6] ?? 0);
++    if ($delayMs > 0) {
++        usleep($delayMs * 1000);
++    }
++    $payload = $payloadJson === 'null' ? null : json_decode($payloadJson, true);
++    $res = httpRequest($method, $url, $token !== '' ? $token : null, is_array($payload) ? $payload : null);
++    echo json_encode($res) . "\n";
++    exit(0);
++}
++
++function spawnHttpWorker(string $method, string $url, string $token, ?array $payload = null, int $delayMs = 0): array
++{
++    $payloadJson = $payload === null ? 'null' : (json_encode($payload) ?: 'null');
++    $cmd = [PHP_BINARY, __FILE__, '--http-worker', $method, $url, $token, $payloadJson, (string) $delayMs];
++    $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
++    if (!is_resource($proc)) {
++        throw new RuntimeException('Kh├┤ng tß║ío ─æ╞░ß╗úc HTTP worker song song.');
++    }
++    fclose($pipes[0]);
++    return ['proc' => $proc, 'stdout' => $pipes[1], 'stderr' => $pipes[2]];
++}
++
++function finishHttpWorker(array $w): array
++{
++    $out = stream_get_contents($w['stdout']) ?: '';
++    fclose($w['stdout']);
++    fclose($w['stderr']);
++    proc_close($w['proc']);
++    $decoded = json_decode(trim($out), true);
++    return is_array($decoded) ? $decoded : ['status' => 0, 'body' => null, 'raw' => trim($out)];
++}
++
++function isoUtcNow(int $offsetSeconds = 0, int $addMs = 0): string
++{
++    $micro = microtime(true) + $offsetSeconds + ($addMs / 1000.0);
++    $sec = (int) floor($micro);
++    $ms = (int) round(($micro - $sec) * 1000);
++    if ($ms >= 1000) {
++        $sec++;
++        $ms -= 1000;
++    }
++    return gmdate('Y-m-d\TH:i:s', $sec) . sprintf('.%03dZ', $ms);
++}
++
++function runSqlScript(PDO $pdo, string $sql): void
++{
++    $delimiter = ';';
++    $buffer = '';
++    foreach (preg_split('/\r?\n/', $sql) ?: [] as $line) {
++        $trimmed = trim($line);
++        if ($trimmed === '' || str_starts_with($trimmed, '--')) {
++            continue;
++        }
++        if (preg_match('/^DELIMITER\s+(\S+)$/i', $trimmed, $m)) {
++            $delimiter = $m[1];
++            continue;
++        }
++        $buffer .= $line . "\n";
++        if (str_ends_with(rtrim($buffer), $delimiter)) {
++            $stmt = trim(substr(rtrim($buffer), 0, -strlen($delimiter)));
++            if ($stmt !== '') {
++                $pdo->exec($stmt);
++            }
++            $buffer = '';
++        }
++    }
++    $rem = trim($buffer);
++    if ($rem !== '') {
++        $pdo->exec($rem);
++    }
++}
++
++$passCount = 0;
++$failCount = 0;
++$check = static function (int $id, string $label, bool $ok, string $detail = '') use (&$passCount, &$failCount): void {
++    if ($ok) {
++        $passCount++;
++    } else {
++        $failCount++;
++    }
++    echo sprintf("[%02d] %-4s %s%s\n", $id, $ok ? 'PASS' : 'FAIL', $label, $detail !== '' ? " ΓÇö {$detail}" : '');
++};
++
++try {
++    $adminPdo = new PDO(
++        sprintf('mysql:host=%s;port=%d;charset=utf8mb4', $dbHost, $dbPort),
++        $dbUser,
++        $dbPass,
++        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
++    );
++    $mysqlVer = (string) $adminPdo->query('SELECT VERSION()')->fetchColumn();
++    echo "PHP version: " . PHP_VERSION . " | MySQL version: {$mysqlVer}\n";
++    echo "Isolated API test DB: {$dbName} | API base: {$apiBase}\n\n";
++
++    $schemaSql = file_get_contents($rootDir . '/backend/database/schema/00_cmp177_full_schema.sql');
++    if ($schemaSql === false) {
++        throw new RuntimeException('Kh├┤ng ─æß╗ìc ─æ╞░ß╗úc full schema.');
++    }
++    $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
++    runSqlScript($adminPdo, str_replace('cmp177_tour_manager', $dbName, $schemaSql));
++
++    $pdo = new PDO(
++        sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $dbHost, $dbPort, $dbName),
++        $dbUser,
++        $dbPass,
++        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]
++    );
++    $pdo->exec("SET time_zone = '+00:00'");
++
++    // Tß║ío dß╗» liß╗çu ng╞░ß╗¥i d├╣ng, token, ─æo├án kiß╗âm thß╗¡ (kh├┤ng hardcode mß║¡t khß║⌐u thß║¡t).
++    $tokens = [
++        'leaderA'    => 'tok_test_leader_a_01',
++        'guideA'     => 'tok_test_guide_a_02',
++        'memberA1'   => 'tok_test_member_a1_03',
++        'memberA2'   => 'tok_test_member_a2_04',
++        'invitedA'   => 'tok_test_invited_a_05',
++        'outsiderB'  => 'tok_test_outsider_b_06',
++        'bookedOnly' => 'tok_test_booked_only_07',
++        'lockedUser' => 'tok_test_locked_08',
++        'expiredTok' => 'tok_test_expired_09',
++        'rateUser'   => 'tok_test_rate_limit_10',
++    ];
++
++    $pdo->exec("
++        INSERT INTO users (id, full_name, email, phone, password_hash, system_role, status) VALUES
++          (1, 'Tr╞░ß╗ƒng ─æo├án A', 'leader.a@test.local', '0900000001', 'h1', 'user', 'active'),
++          (2, 'HDV ─Éo├án A',    'guide.a@test.local',  '0900000002', 'h2', 'user', 'active'),
++          (3, 'Th├ánh vi├¬n A1', 'mem.a1@test.local',   '0900000003', 'h3', 'user', 'active'),
++          (4, 'Th├ánh vi├¬n A2', 'mem.a2@test.local',   '0900000004', 'h4', 'user', 'active'),
++          (5, 'Ch╞░a k├¡ch hoß║ít','inv.a@test.local',    '0900000005', 'h5', 'user', 'active'),
++          (6, 'Ng╞░ß╗¥i ─æo├án B',  'out.b@test.local',    '0900000006', 'h6', 'user', 'active'),
++          (7, 'Chß╗ë ─æß║╖t tour',  'book@test.local',     '0900000007', 'h7', 'user', 'active'),
++          (8, 'T├ái khoß║ún kh├│a','lock@test.local',     '0900000008', 'h8', 'user', 'locked'),
++          (9, 'Th├ánh vi├¬n RL', 'rl@test.local',       '0900000009', 'h9', 'user', 'active');
++
++        INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES
++          (1, 'Tour ─É├á Lß║ít', '─É├á Lß║ít', 3, 2500000, 'published');
++        INSERT INTO tour_departures (id, tour_id, starts_at_utc, status) VALUES
++          (1, 1, '2026-12-20 00:00:00', 'scheduled');
++        INSERT INTO tour_bookings (id, booking_code, user_id, departure_id, total_price_vnd, status) VALUES
++          (1, 'BK-007', 7, 1, 2500000, 'confirmed');
++        INSERT INTO tour_groups (id, departure_id, name, status) VALUES
++          (10, 1, '─Éo├án A', 'active'),
++          (20, 1, '─Éo├án B', 'active'),
++          (30, 1, '─Éo├án ─É├ú Xong', 'completed');
++        INSERT INTO group_members (group_id, user_id, role, status, joined_at_utc) VALUES
++          (10, 1, 'leader', 'active',  UTC_TIMESTAMP()),
++          (10, 2, 'guide',  'active',  UTC_TIMESTAMP()),
++          (10, 3, 'member', 'active',  UTC_TIMESTAMP()),
++          (10, 4, 'member', 'active',  UTC_TIMESTAMP()),
++          (10, 5, 'member', 'invited', NULL),
++          (10, 9, 'member', 'active',  UTC_TIMESTAMP()),
++          (20, 6, 'leader', 'active',  UTC_TIMESTAMP()),
++          (30, 1, 'leader', 'active',  UTC_TIMESTAMP());
++    ");
++
++    $tokStmt = $pdo->prepare("INSERT INTO user_tokens (user_id, token_hash, expires_at_utc) VALUES (:u, :h, :e)");
++    $futureExp = gmdate('Y-m-d H:i:s', time() + 86400);
++    $pastExp = gmdate('Y-m-d H:i:s', time() - 3600);
++    $tokMap = [
++        [1, $tokens['leaderA'], $futureExp],
++        [2, $tokens['guideA'], $futureExp],
++        [3, $tokens['memberA1'], $futureExp],
++        [4, $tokens['memberA2'], $futureExp],
++        [5, $tokens['invitedA'], $futureExp],
++        [6, $tokens['outsiderB'], $futureExp],
++        [7, $tokens['bookedOnly'], $futureExp],
++        [8, $tokens['lockedUser'], $futureExp],
++        [1, $tokens['expiredTok'], $pastExp],
++        [9, $tokens['rateUser'], $futureExp],
++    ];
++    foreach ($tokMap as [$uid, $plain, $exp]) {
++        $tokStmt->execute([':u' => $uid, ':h' => hash('sha256', $plain), ':e' => $exp]);
++    }
++
++    // ==================== NH├ôM A: X├üC THß╗░C & PH├éN QUYß╗ÇN (01-10) ====================
++    $r01 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10");
++    $check(1, 'Request kh├┤ng c├│ token -> 401', $r01['status'] === 401 && ($r01['body']['error']['code'] ?? '') === 'UNAUTHORIZED');
++
++    $r02 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", 'invalid_token_xyz');
++    $check(2, 'Token kh├┤ng hß╗úp lß╗ç -> 401', $r02['status'] === 401 && ($r02['body']['error']['code'] ?? '') === 'SESSION_EXPIRED');
++
++    $r03 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['expiredTok']);
++    $check(3, 'Token hß║┐t hß║ín -> 401', $r03['status'] === 401 && ($r03['body']['error']['code'] ?? '') === 'SESSION_EXPIRED');
++
++    $r04 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['lockedUser']);
++    $check(4, 'T├ái khoß║ún bß╗ï kh├│a -> 401', $r04['status'] === 401 && ($r04['body']['error']['code'] ?? '') === 'SESSION_EXPIRED');
++
++    $r05 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['outsiderB']);
++    $check(5, 'Ng╞░ß╗¥i d├╣ng kh├┤ng thuß╗Öc ─æo├án -> 403', $r05['status'] === 403 && ($r05['body']['error']['code'] ?? '') === 'GROUP_ACCESS_DENIED');
++
++    $r06 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['invitedA']);
++    $check(6, 'Th├ánh vi├¬n ch╞░a active (invited) -> 403', $r06['status'] === 403 && ($r06['body']['error']['code'] ?? '') === 'GROUP_ACCESS_DENIED');
++
++    $r07 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['bookedOnly']);
++    $check(7, 'Chß╗ë ─æß║╖t tour ch╞░a v├áo ─æo├án -> 403', $r07['status'] === 403 && ($r07['body']['error']['code'] ?? '') === 'GROUP_ACCESS_DENIED');
++
++    $r08 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=20", $tokens['memberA1']);
++    $check(8, 'Th├ánh vi├¬n ─æo├án A truy cß║¡p ─æo├án B -> 403', $r08['status'] === 403 && ($r08['body']['error']['code'] ?? '') === 'GROUP_ACCESS_DENIED');
++
++    // 09: Giß║ú mß║ío user_id=1 v├á role=leader khi ─æ─âng nhß║¡p bß║▒ng memberA1 (user_id=3, role=member).
++    $r09Share = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA1'], [
++        'is_enabled' => true,
++        'user_id' => 1,
++        'role' => 'leader',
++    ]);
++    usleep(10000);
++    $r09Loc = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA1'], [
++        'user_id' => 1,
++        'role' => 'leader',
++        'latitude' => 10.8017,
++        'longitude' => 106.7145,
++        'accuracy_m' => 8.5,
++        'captured_at_utc' => isoUtcNow(),
++        'consent_version' => $r09Share['body']['data']['consent_version'] ?? 1,
++    ]);
++    $check(9, 'Giß║ú mß║ío user_id/role bß╗ï bß╗Å qua, ghi ─æ├║ng user_id tß╗½ token', $r09Loc['status'] === 200 && ($r09Loc['body']['data']['user_id'] ?? 0) === 3);
++
++    $r10 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=30", $tokens['leaderA']);
++    $check(10, '─Éo├án kh├┤ng c├▓n hoß║ít ─æß╗Öng (completed) -> 403', $r10['status'] === 403 && ($r10['body']['error']['code'] ?? '') === 'GROUP_ACCESS_DENIED');
++
++    // ==================== NH├ôM B: CHIA Sß║║ Vß╗è TR├ì (11-20) ====================
++    $r11 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2']);
++    $d11 = $r11['body']['data'] ?? [];
++    $check(11, 'Trß║íng th├íi mß║╖c ─æß╗ïnh l├á tß║»t', $r11['status'] === 200 && ($d11['is_enabled'] ?? true) === false && ($d11['consent_version'] ?? -1) === 0 && array_key_exists('consent_updated_at_utc', $d11) && $d11['consent_updated_at_utc'] === null);
++
++    $r12 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $v12 = $r12['body']['data']['consent_version'] ?? 0;
++    $t12 = $r12['body']['data']['consent_updated_at_utc'] ?? '';
++    $check(12, 'Bß║¡t chia sß║╗ lß║ºn ─æß║ºu -> v=1', $r12['status'] === 200 && ($r12['body']['data']['is_enabled'] ?? false) === true && $v12 === 1);
++
++    usleep(15000);
++    $r13 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $check(13, 'Gß╗¡i lß║íi y├¬u cß║ºu bß║¡t giß╗» nguy├¬n phi├¬n', $r13['status'] === 200 && ($r13['body']['data']['consent_version'] ?? 0) === $v12 && ($r13['body']['data']['consent_updated_at_utc'] ?? '') === $t12);
++
++    // Gß╗¡i tß╗ìa ─æß╗Ö cho memberA2 tr╞░ß╗¢c khi test tß║»t x├│a tß╗ìa ─æß╗Ö.
++    usleep(10000);
++    httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8022, 'longitude' => 106.7155, 'accuracy_m' => 10.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $v12,
++    ]);
++
++    $r14 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => false]);
++    $check(14, 'Tß║»t chia sß║╗ -> is_enabled=false', $r14['status'] === 200 && ($r14['body']['data']['is_enabled'] ?? true) === false);
++
++    $r15 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => false]);
++    $check(15, 'Gß╗¡i lß║íi y├¬u cß║ºu tß║»t kh├┤ng g├óy lß╗ùi', $r15['status'] === 200 && ($r15['body']['data']['is_enabled'] ?? true) === false);
++
++    $cnt16 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 4")->fetchColumn();
++    $check(16, 'Tß║»t chia sß║╗ x├│a tß╗ìa ─æß╗Ö trong DB', $cnt16 === 0);
++
++    $r17 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $v17 = $r17['body']['data']['consent_version'] ?? 0;
++    $check(17, 'Bß║¡t lß║íi tß║ío phi├¬n mß╗¢i -> v=2', $r17['status'] === 200 && $v17 === 2);
++
++    $r18 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['memberA2']);
++    $ids18 = array_map(static fn(array $x): int => (int) $x['user_id'], $r18['body']['data']['locations'] ?? []);
++    $check(18, 'Bß║¡t lß║íi kh├┤ng kh├┤i phß╗Ñc tß╗ìa ─æß╗Ö c┼⌐', !in_array(4, $ids18, true));
++
++    // 19: Tr╞░ß╗ƒng ─æo├án (user_id=1) ch╞░a ─æß╗ông ├╜ chia sß║╗ -> kh├┤ng c├│ trong danh s├ích.
++    $check(19, 'Tr╞░ß╗ƒng ─æo├án ch╞░a ─æß╗ông ├╜ chia sß║╗ kh├┤ng hiß╗ân thß╗ï', !in_array(1, $ids18, true));
++
++    // 20: memberA2 gß╗¡i user_id=1 ─æß╗â cß╗æ tß║»t/bß║¡t thay leader -> trß║íng th├íi leader vß║½n l├á false.
++    httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => false, 'user_id' => 1]);
++    $r20 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
++    $check(20, 'Th├ánh vi├¬n kh├┤ng thß╗â thay ─æß╗òi chia sß║╗ cß╗ºa ng╞░ß╗¥i kh├íc', ($r20['body']['data']['is_enabled'] ?? true) === false);
++
++    // ==================== NH├ôM C: Gß╗¼I GPS (21-36) ====================
++    $rL = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
++    $vL = $rL['body']['data']['consent_version'] ?? 1;
++    usleep(15000);
++    $cap21 = isoUtcNow();
++    $r21 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8017123, 'longitude' => 106.7145123, 'accuracy_m' => 6.5, 'captured_at_utc' => $cap21, 'consent_version' => $vL,
++    ]);
++    $check(21, 'Gß╗¡i tß╗ìa ─æß╗Ö hß╗úp lß╗ç -> 200 updated', $r21['status'] === 200 && ($r21['body']['data']['status'] ?? '') === 'updated');
++
++    $r22 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 91.5, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $vL,
++    ]);
++    $check(22, 'Latitude ngo├ái giß╗¢i hß║ín -> 422 INVALID_COORDINATES', $r22['status'] === 422 && ($r22['body']['error']['code'] ?? '') === 'INVALID_COORDINATES');
++
++    $r23 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => -181.2, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $vL,
++    ]);
++    $check(23, 'Longitude ngo├ái giß╗¢i hß║ín -> 422 INVALID_COORDINATES', $r23['status'] === 422 && ($r23['body']['error']['code'] ?? '') === 'INVALID_COORDINATES');
++
++    $r24a = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => -2.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $vL,
++    ]);
++    $r24b = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 1000000.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $vL,
++    ]);
++    $check(24, 'Accuracy ├óm hoß║╖c v╞░ß╗út DECIMAL(8,2) -> 422', $r24a['status'] === 422 && $r24b['status'] === 422);
++
++    $r25 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $vL,
++    ]);
++    $check(25, 'Thiß║┐u tr╞░ß╗¥ng bß║»t buß╗Öc -> 400 INVALID_REQUEST', $r25['status'] === 400 && ($r25['body']['error']['code'] ?? '') === 'INVALID_REQUEST');
++
++    $r26 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 'not_a_number', 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $vL,
++    ]);
++    $check(26, 'Kiß╗âu dß╗» liß╗çu kh├┤ng hß╗úp lß╗ç -> 422', $r26['status'] === 422 && ($r26['body']['error']['code'] ?? '') === 'INVALID_COORDINATES');
++
++    $r27 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => '2026-12-16 05:30:00', 'consent_version' => $vL,
++    ]);
++    $check(27, 'Timestamp sai ─æß╗ïnh dß║íng (thiß║┐u Z) -> 422', $r27['status'] === 422 && ($r27['body']['error']['code'] ?? '') === 'INVALID_LOCATION_TIMESTAMP');
++
++    $r28 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(-400), 'consent_version' => $vL,
++    ]);
++    $check(28, 'GPS qu├í c┼⌐ (-400s) -> 422 INVALID_LOCATION_TIMESTAMP', $r28['status'] === 422 && ($r28['body']['error']['code'] ?? '') === 'INVALID_LOCATION_TIMESTAMP');
++
++    $r29 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(600), 'consent_version' => $vL,
++    ]);
++    $check(29, 'GPS ß╗ƒ t╞░╞íng lai v╞░ß╗út ng╞░ß╗íng (+600s) -> 422', $r29['status'] === 422 && ($r29['body']['error']['code'] ?? '') === 'INVALID_LOCATION_TIMESTAMP');
++
++    // 30 & 31: Gß╗¡i tß╗ìa ─æß╗Ö mß╗¢i h╞ín cap21, sau ─æ├│ gß╗¡i cap21 (c┼⌐ h╞ín) v├á gß╗¡i tr├╣ng cap30.
++    usleep(30000);
++    $cap30New = isoUtcNow();
++    $r30New = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8055, 'longitude' => 106.7188, 'accuracy_m' => 5.0, 'captured_at_utc' => $cap30New, 'consent_version' => $vL,
++    ]);
++    $recBefore31 = $r30New['body']['data']['received_at_utc'] ?? '';
++    $r30Old = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.7000, 'longitude' => 106.6000, 'accuracy_m' => 25.0, 'captured_at_utc' => $cap21, 'consent_version' => $vL,
++    ]);
++    $check(30, 'GPS c┼⌐ h╞ín vß╗ï tr├¡ hiß╗çn tß║íi -> 200 ignored_stale_or_duplicate', $r30Old['status'] === 200 && ($r30Old['body']['data']['status'] ?? '') === 'ignored_stale_or_duplicate' && abs(($r30Old['body']['data']['latitude'] ?? 0) - 10.8055) < 0.0001);
++
++    usleep(50000);
++    $r31Dup = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.9999, 'longitude' => 106.9999, 'accuracy_m' => 1.0, 'captured_at_utc' => $cap30New, 'consent_version' => $vL,
++    ]);
++    $check(31, 'GPS tr├╣ng timestamp kh├┤ng l├ám mß╗¢i received_at_utc', $r31Dup['status'] === 200 && ($r31Dup['body']['data']['status'] ?? '') === 'ignored_stale_or_duplicate' && ($r31Dup['body']['data']['received_at_utc'] ?? '') === $recBefore31);
++
++    $r32 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => 0,
++    ]);
++    $check(32, 'consent_version kh├┤ng hß╗úp lß╗ç (0) -> 400', $r32['status'] === 400 && ($r32['body']['error']['code'] ?? '') === 'INVALID_REQUEST');
++
++    // 33: memberA2 ─æang tß║»t chia sß║╗ -> gß╗¡i GPS bß╗ï 409 LOCATION_SHARING_DISABLED.
++    $r33 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => 2,
++    ]);
++    $check(33, 'Gß╗¡i GPS khi chia sß║╗ ─æang tß║»t -> 409 LOCATION_SHARING_DISABLED', $r33['status'] === 409 && ($r33['body']['error']['code'] ?? '') === 'LOCATION_SHARING_DISABLED');
++
++    // 34: Gß╗¡i GPS sau khi rß╗¥i ─æo├án.
++    $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 4");
++    $r34 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => 2,
++    ]);
++    $check(34, 'Gß╗¡i GPS sau khi rß╗¥i ─æo├án -> 403 GROUP_ACCESS_DENIED', $r34['status'] === 403 && ($r34['body']['error']['code'] ?? '') === 'GROUP_ACCESS_DENIED');
++    $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 4");
++
++    // 35: Gß╗¡i GPS thuß╗Öc phi├¬n chia sß║╗ c┼⌐ (memberA2 bß║¡t l├¬n v3, gß╗¡i v2).
++    $r35On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $v35 = $r35On['body']['data']['consent_version'] ?? 0;
++    usleep(10000);
++    $r35 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $v35 - 1,
++    ]);
++    $check(35, 'Gß╗¡i GPS thuß╗Öc phi├¬n chia sß║╗ c┼⌐ -> 409 CONSENT_VERSION_MISMATCH', $r35['status'] === 409 && ($r35['body']['error']['code'] ?? '') === 'CONSENT_VERSION_MISMATCH');
++
++    // 36: Rate limiting (rateUser gß╗¡i qu├í giß╗¢i hß║ín cß║Ñu h├¼nh).
++    $rlLimit = (int) (getenv('CMP177_LOCATION_RATE_LIMIT_PER_MINUTE') ?: 30);
++    $hit429 = false;
++    $hasRetryAfter = false;
++    for ($i = 0; $i < $rlLimit + 2; $i++) {
++        $rr = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['rateUser'], [
++            'latitude' => 999.0, 'longitude' => 106.7, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => 1,
++        ]);
++        if ($rr['status'] === 429 && ($rr['body']['error']['code'] ?? '') === 'RATE_LIMIT_EXCEEDED') {
++            $hit429 = true;
++            $hasRetryAfter = isset($rr['headers']['retry-after']);
++            break;
++        }
++    }
++    $check(36, 'Gß╗¡i GPS v╞░ß╗út giß╗¢i hß║ín tß║ºn suß║Ñt (t├¡nh cß║ú request lß╗ùi) -> 429', $hit429 && $hasRetryAfter, "limit={$rlLimit}/min");
++
++    // ==================== NH├ôM D: Lß║ñY DANH S├üCH Vß╗è TR├ì (37-46) ====================
++    // Bß║¡t chia sß║╗ & gß╗¡i GPS cho guideA (user 2) v├á outsiderB (group 20, user 6).
++    $rG = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['guideA'], ['is_enabled' => true]);
++    $rB = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['outsiderB'], ['is_enabled' => true]);
++    usleep(15000);
++    httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['guideA'], [
++        'latitude' => 10.8040, 'longitude' => 106.7160, 'accuracy_m' => 9.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $rG['body']['data']['consent_version'] ?? 1,
++    ]);
++    httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=20", $tokens['outsiderB'], [
++        'latitude' => 11.9404, 'longitude' => 108.4583, 'accuracy_m' => 7.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $rB['body']['data']['consent_version'] ?? 1,
++    ]);
++
++    $r37 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['memberA1']);
++    $locs37 = $r37['body']['data']['locations'] ?? [];
++    $ids37 = array_map(static fn(array $x): int => (int) $x['user_id'], $locs37);
++    $roles37 = array_map(static fn(array $x): string => (string) $x['role'], $locs37);
++    $check(37, 'Lß║Ñy danh s├ích vß╗ï tr├¡ c├╣ng ─æo├án A', $r37['status'] === 200 && count($locs37) === 3 && in_array(1, $ids37, true) && in_array(2, $ids37, true) && in_array(3, $ids37, true));
++    $check(38, 'Kh├┤ng lß╗Ö dß╗» liß╗çu ─æo├án B (user 6)', !in_array(6, $ids37, true));
++    $check(44, 'Ph├ón biß╗çt ─æ├║ng role v├á sß║»p xß║┐p leader -> guide -> member', $roles37 === ['leader', 'guide', 'member'], implode(',', $roles37));
++
++    $rawJson37 = $r37['raw'];
++    $noPii = !str_contains($rawJson37, 'email') && !str_contains($rawJson37, 'phone') && !str_contains($rawJson37, 'password') && !str_contains($rawJson37, 'token');
++    $check(46, 'Kh├┤ng lß╗Ö email/phone/password/token trong response', $noPii);
++
++    // 39: Tß║»t chia sß║╗ cß╗ºa memberA1 (user 3) -> biß║┐n mß║Ñt khß╗Åi danh s├ích.
++    httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA1'], ['is_enabled' => false]);
++    $ids39 = array_map(static fn(array $x): int => (int) $x['user_id'], httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['leaderA'])['body']['data']['locations'] ?? []);
++    $check(39, 'Kh├┤ng hiß╗ân thß╗ï ng╞░ß╗¥i ─æ├ú tß║»t chia sß║╗', !in_array(3, $ids39, true));
++
++    // 40: GPS hß║┐t hß║ín (received_at_utc > 180s) tr├¬n guideA -> bß╗ï loß║íi.
++    $pdo->exec("UPDATE group_locations SET captured_at_utc = UTC_TIMESTAMP(3) - INTERVAL 400 SECOND, received_at_utc = UTC_TIMESTAMP(3) - INTERVAL 400 SECOND WHERE group_id = 10 AND user_id = 2");
++    $ids40 = array_map(static fn(array $x): int => (int) $x['user_id'], httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['leaderA'])['body']['data']['locations'] ?? []);
++    $check(40, 'Kh├┤ng hiß╗ân thß╗ï GPS hß║┐t hß║ín (received > TTL)', !in_array(2, $ids40, true));
++
++    // 41: GPS c┼⌐ vß╗½a ─æ╞░ß╗úc nhß║¡n (captured > 180s, received vß╗½a mß╗¢i) -> bß╗ï loß║íi.
++    $pdo->exec("UPDATE group_locations SET captured_at_utc = UTC_TIMESTAMP(3) - INTERVAL 400 SECOND, received_at_utc = UTC_TIMESTAMP(3) WHERE group_id = 10 AND user_id = 2");
++    $ids41 = array_map(static fn(array $x): int => (int) $x['user_id'], httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['leaderA'])['body']['data']['locations'] ?? []);
++    $check(41, 'Kh├┤ng hiß╗ân thß╗ï GPS c┼⌐ vß╗½a ─æ╞░ß╗úc server nhß║¡n (captured > TTL)', !in_array(2, $ids41, true));
++
++    // 42: Ng╞░ß╗¥i ─æ├ú rß╗¥i ─æo├án -> kh├┤ng hiß╗ân thß╗ï.
++    $pdo->exec("UPDATE group_locations SET captured_at_utc = UTC_TIMESTAMP(3), received_at_utc = UTC_TIMESTAMP(3) WHERE group_id = 10 AND user_id = 2");
++    $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 2");
++    $ids42 = array_map(static fn(array $x): int => (int) $x['user_id'], httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['leaderA'])['body']['data']['locations'] ?? []);
++    $check(42, 'Kh├┤ng hiß╗ân thß╗ï ng╞░ß╗¥i ─æ├ú rß╗¥i ─æo├án', !in_array(2, $ids42, true));
++    $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 2");
++
++    // 43: Kh├┤ng hiß╗ân thß╗ï tß╗ìa ─æß╗Ö thuß╗Öc phi├¬n c┼⌐ (gl.consent_version != ls.consent_version).
++    $pdo->exec("UPDATE location_shares SET consent_version = consent_version + 1 WHERE group_id = 10 AND user_id = 2");
++    $ids43 = array_map(static fn(array $x): int => (int) $x['user_id'], httpRequest('GET', "{$apiBase}/locations/index.php?group_id=10", $tokens['leaderA'])['body']['data']['locations'] ?? []);
++    $check(43, 'Kh├┤ng hiß╗ân thß╗ï tß╗ìa ─æß╗Ö thuß╗Öc phi├¬n chia sß║╗ c┼⌐', !in_array(2, $ids43, true));
++
++    // 45: Danh s├ích rß╗ùng khi kh├┤ng c├│ ai chia sß║╗ (tß║»t leaderA ß╗ƒ ─æo├án A, kiß╗âm tra ─æo├án B tß║»t outsiderB).
++    httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['outsiderB'], ['is_enabled' => false]);
++    $r45 = httpRequest('GET', "{$apiBase}/locations/index.php?group_id=20", $tokens['outsiderB']);
++    $check(45, 'Danh s├ích rß╗ùng [] khi kh├┤ng c├│ ai chia sß║╗', $r45['status'] === 200 && ($r45['body']['data']['locations'] ?? null) === []);
++
++    // ==================== NH├ôM E: ─Éß╗ÆNG THß╗£I & PHß╗ñC Hß╗ÆI (47-55) ====================
++    // 49: Hai y├¬u cß║ºu bß║¡t chia sß║╗ ─æß╗ông thß╗¥i khi ch╞░a c├│ bß║ún ghi location_shares (user 9 ß╗ƒ ─æo├án 10).
++    $w49a = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true]);
++    $w49b = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true]);
++    $r49a = finishHttpWorker($w49a);
++    $r49b = finishHttpWorker($w49b);
++    $cnt49 = (int) $pdo->query("SELECT COUNT(*) FROM location_shares WHERE group_id = 10 AND user_id = 9")->fetchColumn();
++    $check(49, 'Hai y├¬u cß║ºu bß║¡t chia sß║╗ ─æß╗ông thß╗¥i -> 1 d├▓ng v=1', $r49a['status'] === 200 && $r49b['status'] === 200 && $cnt49 === 1);
++
++    // 47: Hai thiß║┐t bß╗ï gß╗¡i GPS ─æß╗ông thß╗¥i qua 2 HTTP worker song song (memberA2, v35).
++    usleep(15000);
++    $t47a = isoUtcNow(0, 0);
++    $t47b = isoUtcNow(0, 40);
++    $w47a = spawnHttpWorker('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8111, 'longitude' => 106.7111, 'accuracy_m' => 12.0, 'captured_at_utc' => $t47a, 'consent_version' => $v35,
++    ]);
++    $w47b = spawnHttpWorker('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8222, 'longitude' => 106.7222, 'accuracy_m' => 6.0, 'captured_at_utc' => $t47b, 'consent_version' => $v35,
++    ]);
++    $r47a = finishHttpWorker($w47a);
++    $r47b = finishHttpWorker($w47b);
++    $row47 = $pdo->query("SELECT latitude FROM group_locations WHERE group_id = 10 AND user_id = 4")->fetch();
++    $check(47, 'Hai thiß║┐t bß╗ï gß╗¡i GPS ─æß╗ông thß╗¥i -> giß╗» tß╗ìa ─æß╗Ö mß╗¢i h╞ín', $r47a['status'] === 200 && $r47b['status'] === 200 && $row47['latitude'] === '10.8222000');
++
++    // 48: Gß╗¡i GPS ─æß╗ông thß╗¥i vß╗¢i tß║»t chia sß║╗ (2 HTTP worker song song; kiß╗âm tra cuß╗æi c├╣ng kh├┤ng r├▓ rß╗ë tß╗ìa ─æß╗Ö sau tß║»t).
++    $w48Off = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => false]);
++    $w48Gps = spawnHttpWorker('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8333, 'longitude' => 106.7333, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(0, 80), 'consent_version' => $v35,
++    ], 30);
++    $r48Off = finishHttpWorker($w48Off);
++    $r48Gps = finishHttpWorker($w48Gps);
++    $cnt48 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 4")->fetchColumn();
++    $check(48, 'Gß╗¡i GPS ─æß╗ông thß╗¥i tß║»t chia sß║╗ -> kh├┤ng r├▓ rß╗ë tß╗ìa ─æß╗Ö', $r48Off['status'] === 200 && in_array($r48Gps['status'], [200, 409], true) && $cnt48 === 0);
++
++    // 50: GPS phi├¬n c┼⌐ ─æß║┐n sau khi bß║¡t lß║íi.
++    $r50On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $v50 = $r50On['body']['data']['consent_version'] ?? 0;
++    usleep(10000);
++    $r50 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8444, 'longitude' => 106.7444, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $v35,
++    ]);
++    $check(50, 'GPS phi├¬n c┼⌐ ─æß║┐n sau khi bß║¡t lß║íi -> 409 CONSENT_VERSION_MISMATCH', $r50['status'] === 409 && ($r50['body']['error']['code'] ?? '') === 'CONSENT_VERSION_MISMATCH');
++
++    // 51: Rß╗¥i ─æo├án ─æß╗ông thß╗¥i vß╗¢i ghi GPS (giß╗» kh├│a group_members FOR UPDATE rß╗ôi revoke, worker HTTP bß╗ï chß║╖n rß╗ôi nhß║¡n 403).
++    $w51 = spawnHttpWorker('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
++        'latitude' => 10.8555, 'longitude' => 106.7555, 'accuracy_m' => 5.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $v50,
++    ], 40);
++    $pdo->beginTransaction();
++    $pdo->query("SELECT status FROM group_members WHERE group_id = 10 AND user_id = 4 FOR UPDATE")->fetch();
++    $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 4");
++    LocationRepository::revokeSharingInsideTransaction($pdo, 10, 4);
++    usleep(150000);
++    $pdo->commit();
++    $r51 = finishHttpWorker($w51);
++    $cnt51 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 4")->fetchColumn();
++    $check(51, 'Rß╗¥i ─æo├án ─æß╗ông thß╗¥i ghi GPS -> 403 & 0 d├▓ng group_locations', $r51['status'] === 403 && $cnt51 === 0);
++
++    // 52: Transaction rollback khi c├│ lß╗ùi.
++    $rbCaught = false;
++    try {
++        LocationRepository::runWithTransactionRetry($pdo, static function () use ($pdo): void {
++            $pdo->exec("UPDATE location_shares SET is_enabled = 1 WHERE group_id = 10 AND user_id = 4");
++            throw new RuntimeException('simulated_failure');
++        }, 3);
++    } catch (RuntimeException) {
++        $rbCaught = true;
++    }
++    $stillOff52 = (int) $pdo->query("SELECT is_enabled FROM location_shares WHERE group_id = 10 AND user_id = 4")->fetchColumn();
++    $check(52, 'Transaction rollback khi c├│ lß╗ùi -> kh├┤ng l╞░u thay ─æß╗òi dß╗ƒ', $rbCaught && $stillOff52 === 0);
++
++    // 53: Retry deadlock (1213) th├ánh c├┤ng ß╗ƒ lß║ºn thß╗¡ thß╗⌐ 2.
++    $try53 = 0;
++    $res53 = LocationRepository::runWithTransactionRetry($pdo, static function () use (&$try53): string {
++        $try53++;
++        if ($try53 === 1) {
++            $ex = new PDOException('Deadlock found');
++            $ex->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock'];
++            throw $ex;
++        }
++        return 'ok_after_retry';
++    }, 3);
++    $check(53, 'Retry deadlock (1213) th├ánh c├┤ng ß╗ƒ lß║ºn thß╗¡ thß╗⌐ 2', $res53 === 'ok_after_retry' && $try53 === 2);
++
++    // 54: Retry v╞░ß╗út giß╗¢i hß║ín (1213/1205) -> 503 TRANSACTION_RETRY_EXHAUSTED.
++    $try54 = 0;
++    $code54 = '';
++    $http54 = 0;
++    try {
++        LocationRepository::runWithTransactionRetry($pdo, static function () use (&$try54): void {
++            $try54++;
++            $ex = new PDOException('Lock wait timeout');
++            $ex->errorInfo = ['HY000', 1205, 'Lock wait timeout exceeded'];
++            throw $ex;
++        }, 3);
++    } catch (LocationApiException $e) {
++        $code54 = $e->getErrorCode();
++        $http54 = $e->getHttpStatus();
++    }
++    $check(54, 'Retry v╞░ß╗út giß╗¢i hß║ín (1205) -> 503 TRANSACTION_RETRY_EXHAUSTED', $try54 === 3 && $http54 === 503 && $code54 === 'TRANSACTION_RETRY_EXHAUSTED');
++
++    // 55: Kh├┤ng tß║ío bß║ún ghi vß╗ï tr├¡ tr├╣ng.
++    $dupGroups55 = (int) $pdo->query("
++        SELECT COUNT(*) FROM (
++          SELECT group_id, user_id, COUNT(*) AS c FROM group_locations GROUP BY group_id, user_id HAVING c > 1
++        ) t
++    ")->fetchColumn();
++    $check(55, 'Kh├┤ng c├│ bß║ún ghi vß╗ï tr├¡ tr├╣ng lß║╖p', $dupGroups55 === 0);
++
++    // ==================== NH├ôM F: Hß╗ÆI QUY (57-60; #56 chß║íy bß║▒ng gps_database_test.php) ====================
++    $r57 = httpRequest('GET', "{$apiBase}/thien/session_context.php", $tokens['leaderA']);
++    $check(57, 'API x├íc thß╗▒c hiß╗çn tß║íi (/thien/session_context.php) hoß║ít ─æß╗Öng b├¼nh th╞░ß╗¥ng', $r57['status'] === 200 && ($r57['body']['ok'] ?? false) === true);
++
++    $r58 = httpRequest('GET', "{$apiBase}/chat/messages.php?group_id=10", $tokens['leaderA']);
++    $check(58, 'API ─æo├án hiß╗çn tß║íi (/chat/messages.php) hoß║ít ─æß╗Öng b├¼nh th╞░ß╗¥ng', $r58['status'] === 200 && ($r58['body']['ok'] ?? false) === true);
++
++    $tCnt59 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'")->fetchColumn();
++    $fkCnt59 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()")->fetchColumn();
++    $check(59, 'Cß║Ñu tr├║c database kh├┤ng thay ─æß╗òi ngo├ái phß║ím vi (16 bß║úng, 24 FK)', $tCnt59 === 16 && $fkCnt59 === 24);
++
++    $chk60 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('location_shares','group_locations') AND CONSTRAINT_TYPE = 'CHECK'")->fetchColumn();
++    $check(60, 'Schema & Migration 005 t╞░╞íng th├¡ch 100% vß╗¢i API mß╗¢i', $chk60 === 5);
++
++    // Dß╗ìn dß║╣p DB kiß╗âm thß╗¡ c├┤ lß║¡p.
++    $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
++
++    echo "\nAPI INTEGRATION SUMMARY: {$passCount} PASS, {$failCount} FAIL (Test #56 chß║íy ri├¬ng bß║▒ng gps_database_test.php)\n";
++    exit($failCount === 0 ? 0 : 1);
++} catch (Throwable $e) {
++    fwrite(STDERR, "API TEST ERROR: {$e->getMessage()}\n");
++    exit(1);
++}
