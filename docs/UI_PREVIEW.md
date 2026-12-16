@@ -2,7 +2,7 @@
 
 ## Phân tích repository và phạm vi thay đổi
 
-`lib/main.dart` hiện chạy màn hình mẫu qua `material_ui`. Ba tệp `lib/Views/HomeView.dart`, `ContactView.dart`, `MessageView.dart` trống. Phân hệ `lib/features/thien/` đã có models, controllers, repositories REST, WebSocket, SQLite, thông báo cục bộ và ba nhóm màn hình chat/thông báo/nhắc lịch; có hai entrypoint `main_thien_dev.dart` và `main_thien_integration.dart`.
+`lib/main.dart` hiện chạy màn hình mẫu qua `material_ui`. Ba tệp `lib/Views/home_view.dart`, `contact_view.dart`, `message_view.dart` trống. Phân hệ `lib/features/thien/` đã có models, controllers, repositories REST, WebSocket, SQLite, thông báo cục bộ và ba nhóm màn hình chat/thông báo/nhắc lịch; có hai entrypoint `main_thien_dev.dart` và `main_thien_integration.dart`.
 
 Các tệp có nguy cơ xung đột là `main.dart`, `pubspec.yaml`, `lib/features/thien/**`, các test hiện hữu và backend. Bản giao diện này chỉ **thêm tệp**, không sửa, xóa hoặc di chuyển các phần trên. Không cần thêm package. Không tạo project mới. Không sử dụng các service nghiệp vụ hoặc dependency nền tảng từ phân hệ Thiên.
 

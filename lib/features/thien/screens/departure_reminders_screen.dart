@@ -15,6 +15,7 @@ class DepartureRemindersScreen extends StatefulWidget {
     this.onSendTestNotification,
     this.onScheduleShortTestReminder,
     this.onSendTestAnnouncementNotification,
+    this.onTestChat,
   });
 
   final DepartureReminderController controller;
@@ -23,6 +24,7 @@ class DepartureRemindersScreen extends StatefulWidget {
   final VoidCallback? onSendTestNotification;
   final VoidCallback? onScheduleShortTestReminder;
   final VoidCallback? onSendTestAnnouncementNotification;
+  final VoidCallback? onTestChat;
 
   @override
   State<DepartureRemindersScreen> createState() =>
@@ -70,9 +72,16 @@ class _DepartureRemindersScreenState extends State<DepartureRemindersScreen> {
                       widget.onScheduleShortTestReminder?.call();
                     } else if (value == 'immediate_announcement') {
                       widget.onSendTestAnnouncementNotification?.call();
+                    } else if (value == 'chat') {
+                      widget.onTestChat?.call();
                     }
                   },
                   itemBuilder: (context) => [
+                    if (widget.onTestChat != null)
+                      const PopupMenuItem(
+                        value: 'chat',
+                        child: Text('Thử thông báo chat'),
+                      ),
                     if (widget.onSendTestNotification != null)
                       const PopupMenuItem(
                         value: 'immediate_reminder',
