@@ -97,6 +97,7 @@ class _FakeGroupLocationApi implements LocationApiService {
   Future<LocationSharingState> setSharingEnabled({
     required int groupId,
     required bool isEnabled,
+    int? expectedStateRevision,
     String? overrideAccessToken,
     Duration? timeout,
   }) async => LocationSharingState(

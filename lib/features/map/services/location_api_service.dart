@@ -16,6 +16,7 @@ abstract class LocationApiService {
   Future<LocationSharingState> setSharingEnabled({
     required int groupId,
     required bool isEnabled,
+    int? expectedStateRevision,
     String? overrideAccessToken,
     Duration? timeout,
   });
@@ -62,6 +63,7 @@ class HttpLocationApiService implements LocationApiService {
   Future<LocationSharingState> setSharingEnabled({
     required int groupId,
     required bool isEnabled,
+    int? expectedStateRevision,
     String? overrideAccessToken,
     Duration? timeout,
   }) async {
@@ -69,7 +71,10 @@ class HttpLocationApiService implements LocationApiService {
       method: 'PUT',
       path: '/locations/sharing.php',
       queryParameters: {'group_id': groupId.toString()},
-      body: <String, dynamic>{'is_enabled': isEnabled},
+      body: <String, dynamic>{
+        'is_enabled': isEnabled,
+        'expected_state_revision': ?expectedStateRevision,
+      },
       overrideAccessToken: overrideAccessToken,
       timeoutOverride: timeout,
     );
@@ -265,6 +270,8 @@ class HttpLocationApiService implements LocationApiService {
     } else if (response.statusCode == 409 &&
         code == 'CONSENT_VERSION_MISMATCH') {
       kind = LocationApiErrorKind.consentVersionMismatch;
+    } else if (response.statusCode == 409 && code == 'SHARING_STATE_CONFLICT') {
+      kind = LocationApiErrorKind.sharingStateConflict;
     } else if (response.statusCode == 429 || code == 'RATE_LIMIT_EXCEEDED') {
       kind = LocationApiErrorKind.rateLimited;
     } else if (response.statusCode == 400 || response.statusCode == 422) {

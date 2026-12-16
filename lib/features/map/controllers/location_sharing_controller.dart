@@ -96,6 +96,9 @@ class LocationSharingController extends ChangeNotifier {
   static String _targetKey(int userId, int groupId) => '$userId:$groupId';
 
   int? get groupId => _groupId;
+  int? get currentUserId => _auth.currentSession?.userId;
+  int get contextGeneration => _generation;
+  bool get isPausedInBackground => _isPausedInBackground;
   LocationSharingPhase get phase => _phase;
   LocationSharingState? get serverState => _serverState;
   int get consentVersion => _serverState?.consentVersion ?? 0;
@@ -305,8 +308,13 @@ class LocationSharingController extends ChangeNotifier {
     if (_isLoggingOut) return;
     final targetKey = _targetKey(session.userId, gid);
     _possiblyEnabledTargets.add(targetKey);
+    final expectedRev = _serverState?.stateRevision;
     try {
-      final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
+      final state = await _api.setSharingEnabled(
+        groupId: gid,
+        isEnabled: true,
+        expectedStateRevision: expectedRev,
+      );
       if (!state.isEnabled) {
         _possiblyEnabledTargets.remove(targetKey);
       }
@@ -390,8 +398,10 @@ class LocationSharingController extends ChangeNotifier {
       )) {
         return;
       }
-      if (e.kind == LocationApiErrorKind.timeout) {
-        // Nếu request bật bị timeout nhưng máy chủ có thể đã thực thi, đồng bộ lại trạng thái thật.
+      if (e.kind == LocationApiErrorKind.timeout ||
+          e.kind == LocationApiErrorKind.sharingStateConflict) {
+        // Nếu request bật bị timeout hoặc xung đột revision (ví dụ đã tắt ở thiết bị khác),
+        // đồng bộ lại trạng thái thật từ máy chủ thay vì tự bật chia sẻ.
         await _syncFromServer(
           userId: session.userId,
           groupId: gid,
@@ -1161,6 +1171,7 @@ class LocationSharingController extends ChangeNotifier {
         _statusDetail = error.message;
         _setState(LocationSharingPhase.disabled);
       case LocationApiErrorKind.consentVersionMismatch:
+      case LocationApiErrorKind.sharingStateConflict:
       case LocationApiErrorKind.validation:
       case LocationApiErrorKind.rateLimited:
       case LocationApiErrorKind.server:

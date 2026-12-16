@@ -98,7 +98,7 @@ final class LocationRepository
         self::requireActiveGroupMember($pdo, $groupId, $userId, false);
 
         $stmt = $pdo->prepare(
-            "SELECT is_enabled, consent_version, consent_updated_at_utc
+            "SELECT is_enabled, consent_version, state_revision, consent_updated_at_utc
              FROM location_shares
              WHERE group_id = :group_id AND user_id = :user_id
              LIMIT 1"
@@ -111,6 +111,7 @@ final class LocationRepository
                 'group_id' => $groupId,
                 'is_enabled' => false,
                 'consent_version' => 0,
+                'state_revision' => 0,
                 'consent_updated_at_utc' => null,
             ];
         }
@@ -119,6 +120,7 @@ final class LocationRepository
             'group_id' => $groupId,
             'is_enabled' => ((int) $row['is_enabled']) === 1,
             'consent_version' => (int) $row['consent_version'],
+            'state_revision' => (int) $row['state_revision'],
             'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
                 (string) $row['consent_updated_at_utc']
             ),
@@ -128,37 +130,51 @@ final class LocationRepository
     /**
      * API 02: Bật hoặc tắt chia sẻ vị trí của chính người dùng trong đoàn.
      *
-     * @return array{group_id:int, is_enabled:bool, consent_version:int, consent_updated_at_utc:string}
+     * Hỗ trợ kiểm soát xung đột lạc quan `expected_state_revision` khi bật chia sẻ (FIX 08.1):
+     * - Thao tác tắt (`$enabled === false`) luôn được ưu tiên quyền riêng tư và tăng `state_revision`.
+     * - Thao tác bật (`$enabled === true`) mang `expected_state_revision` cũ sẽ bị từ chối với HTTP 409
+     *   `SHARING_STATE_CONFLICT` nếu máy chủ đã chuyển trạng thái mới hơn (ví dụ đã tắt hoặc từ thiết bị khác).
+     *
+     * @return array{group_id:int, is_enabled:bool, consent_version:int, state_revision:int, consent_updated_at_utc:string}
      */
     public static function setSharingEnabled(
         PDO $pdo,
         int $groupId,
         int $userId,
         bool $enabled,
-        int $maxAttempts = 3
+        int $maxAttempts = 3,
+        ?int $expectedStateRevision = null
     ): array {
         return self::runWithTransactionRetry(
             $pdo,
-            static function () use ($pdo, $groupId, $userId, $enabled): array {
+            static function () use ($pdo, $groupId, $userId, $enabled, $expectedStateRevision): array {
                 // Bước 1: Khóa group_members + xác thực đoàn/tài khoản/thành viên active.
                 self::requireActiveGroupMember($pdo, $groupId, $userId, true);
 
                 // Bước 2: Khóa location_shares.
                 $lsStmt = $pdo->prepare(
-                    "SELECT is_enabled, consent_version, consent_updated_at_utc
+                    "SELECT is_enabled, consent_version, state_revision, consent_updated_at_utc
                      FROM location_shares
                      WHERE group_id = :group_id AND user_id = :user_id
                      FOR UPDATE"
                 );
                 $lsStmt->execute([':group_id' => $groupId, ':user_id' => $userId]);
                 $row = $lsStmt->fetch();
+                $currentRev = $row === false ? 0 : (int) $row['state_revision'];
 
                 if ($enabled) {
+                    if ($expectedStateRevision !== null && $currentRev !== $expectedStateRevision) {
+                        throw new LocationApiException(
+                            409,
+                            'SHARING_STATE_CONFLICT',
+                            'Trạng thái chia sẻ vị trí đã thay đổi. Vui lòng đồng bộ lại trước khi bật.'
+                        );
+                    }
                     if ($row === false) {
                         $ins = $pdo->prepare(
                             "INSERT INTO location_shares (
-                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
-                             ) VALUES (:group_id, :user_id, 1, 1, UTC_TIMESTAMP(3))"
+                               group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc
+                             ) VALUES (:group_id, :user_id, 1, 1, 1, UTC_TIMESTAMP(3))"
                         );
                         $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
                     } elseif (((int) $row['is_enabled']) === 0) {
@@ -166,6 +182,7 @@ final class LocationRepository
                             "UPDATE location_shares
                              SET is_enabled = 1,
                                  consent_version = consent_version + 1,
+                                 state_revision = state_revision + 1,
                                  consent_updated_at_utc = UTC_TIMESTAMP(3)
                              WHERE group_id = :group_id AND user_id = :user_id"
                         );
@@ -180,16 +197,27 @@ final class LocationRepository
                     // Nếu đang bật (is_enabled == 1): idempotent no-op, giữ nguyên phiên hiện tại.
                 } else {
                     if ($row === false) {
+                        // Tăng state_revision lên 1 để chặn request bật cũ (expected=0) đến muộn.
                         $ins = $pdo->prepare(
                             "INSERT INTO location_shares (
-                               group_id, user_id, is_enabled, consent_version, consent_updated_at_utc
-                             ) VALUES (:group_id, :user_id, 0, 0, UTC_TIMESTAMP(3))"
+                               group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc
+                             ) VALUES (:group_id, :user_id, 0, 0, 1, UTC_TIMESTAMP(3))"
                         );
                         $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
                     } elseif (((int) $row['is_enabled']) === 1) {
                         $upd = $pdo->prepare(
                             "UPDATE location_shares
                              SET is_enabled = 0,
+                                 state_revision = state_revision + 1,
+                                 consent_updated_at_utc = UTC_TIMESTAMP(3)
+                             WHERE group_id = :group_id AND user_id = :user_id"
+                        );
+                        $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
+                    } else {
+                        // Tắt lặp lại khi đang tắt: tăng state_revision để vô hiệu mọi enable đang chờ.
+                        $upd = $pdo->prepare(
+                            "UPDATE location_shares
+                             SET state_revision = state_revision + 1,
                                  consent_updated_at_utc = UTC_TIMESTAMP(3)
                              WHERE group_id = :group_id AND user_id = :user_id"
                         );
@@ -214,6 +242,7 @@ final class LocationRepository
                     'group_id' => $groupId,
                     'is_enabled' => ((int) $final['is_enabled']) === 1,
                     'consent_version' => (int) $final['consent_version'],
+                    'state_revision' => (int) $final['state_revision'],
                     'consent_updated_at_utc' => LocationValidation::formatMysqlUtcToIso(
                         (string) $final['consent_updated_at_utc']
                     ) ?? '',
@@ -522,7 +551,9 @@ final class LocationRepository
             $revokedVersion = (int) $shareRow['consent_version'];
             $upd = $pdo->prepare(
                 "UPDATE location_shares
-                 SET is_enabled = 0, consent_updated_at_utc = UTC_TIMESTAMP(3)
+                 SET is_enabled = 0,
+                     state_revision = state_revision + 1,
+                     consent_updated_at_utc = UTC_TIMESTAMP(3)
                  WHERE group_id = :group_id AND user_id = :user_id"
             );
             $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);

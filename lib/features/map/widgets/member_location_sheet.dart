@@ -48,8 +48,13 @@ class _MemberLocationSheetState extends State<MemberLocationSheet> {
       listenable: widget.controller,
       builder: (context, _) {
         final member = widget.controller.findByUserId(widget.userId);
+        // FIX 08.6: Ràng buộc bottom sheet theo cả groupId lẫn userId (không giữ dữ liệu đoàn cũ).
+        final sameGroup =
+            widget.controller.groupId == widget.initialMember.groupId &&
+            member?.groupId == widget.initialMember.groupId;
         final isStillValid =
             member != null &&
+            sameGroup &&
             member.isFreshAt(
               widget.controller.estimatedServerNowUtc,
               ttlSeconds: widget.controller.locationTtlSeconds,

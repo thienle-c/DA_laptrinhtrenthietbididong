@@ -5,17 +5,20 @@ class LocationSharingState {
     required this.isEnabled,
     required this.consentVersion,
     required this.consentUpdatedAtUtc,
+    this.stateRevision = 0,
   });
 
   final int groupId;
   final bool isEnabled;
   final int consentVersion;
+  final int stateRevision;
   final DateTime? consentUpdatedAtUtc;
 
   factory LocationSharingState.fromJson(Map<String, dynamic> json) {
     final rawGroupId = json['group_id'];
     final rawEnabled = json['is_enabled'];
     final rawVersion = json['consent_version'];
+    final rawRevision = json['state_revision'];
     final rawUpdated = json['consent_updated_at_utc'];
 
     if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
@@ -23,8 +26,10 @@ class LocationSharingState {
     }
     final groupId = rawGroupId.toInt();
     final consentVersion = rawVersion.toInt();
+    final stateRevision = rawRevision is num ? rawRevision.toInt() : 0;
     if (groupId < 1 ||
         consentVersion < 0 ||
+        stateRevision < 0 ||
         (rawEnabled && consentVersion < 1)) {
       throw const FormatException(
         'group_id hoặc consent_version trong phản hồi không hợp lệ.',
@@ -45,6 +50,7 @@ class LocationSharingState {
       groupId: groupId,
       isEnabled: rawEnabled,
       consentVersion: consentVersion,
+      stateRevision: stateRevision,
       consentUpdatedAtUtc: parsedUpdated,
     );
   }
@@ -198,6 +204,7 @@ enum LocationApiErrorKind {
   forbidden,
   sharingDisabled,
   consentVersionMismatch,
+  sharingStateConflict,
   validation,
   rateLimited,
   server,

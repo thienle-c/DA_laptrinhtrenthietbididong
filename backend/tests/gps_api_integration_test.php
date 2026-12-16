@@ -685,6 +685,55 @@ try {
         && str_contains($postmanRaw, 'YOUR_ACCESS_TOKEN');
     $check(63, '[P04-4.4] Postman Collection dùng timestamp động & consent_version thật, không token thật', $okPostman);
 
+    // 64–66: Prompt 08 (FIX 08.1) — Chống request bật chia sẻ cũ/timeout xử lý muộn sau request tắt (OCC state_revision).
+    $cur64 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
+    $revBefore = (int) ($cur64['body']['data']['state_revision'] ?? -1);
+    // Giả lập request tắt đến trước (tăng state_revision), sau đó request bật cũ mang expected_state_revision cũ đến muộn.
+    $dis64 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
+    $revAfterDis = (int) ($dis64['body']['data']['state_revision'] ?? -1);
+    $lateEnable64 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => $revBefore,
+    ]);
+    $final64 = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
+    $check(
+        64,
+        '[P08-FIX 08.1] Request bật cũ/timeout đến sau tắt bị từ chối 409 SHARING_STATE_CONFLICT và giữ trạng thái tắt',
+        $revAfterDis > $revBefore
+            && $lateEnable64['status'] === 409
+            && ($lateEnable64['body']['error']['code'] ?? '') === 'SHARING_STATE_CONFLICT'
+            && ($final64['body']['data']['is_enabled'] ?? true) === false
+    );
+
+    // 65: Hai thiết bị cùng tài khoản / replay request bật với revision cũ sau khi đã bật -> tắt bị chặn 409.
+    $en65 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => $revAfterDis,
+    ]);
+    $dis65 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
+    $replay65 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
+        'is_enabled' => true,
+        'expected_state_revision' => $revAfterDis,
+    ]);
+    $check(
+        65,
+        '[P08-FIX 08.1] Replay request bật cũ hoặc thiết bị khác dùng revision cũ bị chặn 409 SHARING_STATE_CONFLICT',
+        $en65['status'] === 200
+            && $dis65['status'] === 200
+            && $replay65['status'] === 409
+            && ($replay65['body']['error']['code'] ?? '') === 'SHARING_STATE_CONFLICT'
+    );
+
+    // 66: Tắt lặp lại vẫn thành công và tăng state_revision để vô hiệu mọi enable đang chờ.
+    $revBeforeRep = (int) ($dis65['body']['data']['state_revision'] ?? 0);
+    $dis66 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => false]);
+    $revAfterRep = (int) ($dis66['body']['data']['state_revision'] ?? 0);
+    $check(
+        66,
+        '[P08-FIX 08.1] Tắt lặp lại thành công và tăng state_revision',
+        $dis66['status'] === 200 && ($dis66['body']['data']['is_enabled'] ?? true) === false && $revAfterRep > $revBeforeRep
+    );
+
     // Dọn dẹp DB kiểm thử cô lập.
     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
 

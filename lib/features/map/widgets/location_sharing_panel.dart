@@ -34,6 +34,11 @@ class _LocationSharingPanelState extends State<LocationSharingPanel> {
     if (widget.requireConsentDialog) {
       if (_isDialogOpen) return;
       _isDialogOpen = true;
+      // FIX 08.5: Chụp ngữ cảnh (controller, userId, groupId, generation) trước khi mở dialog.
+      final capturedController = widget.controller;
+      final capturedUserId = capturedController.currentUserId;
+      final capturedGroupId = capturedController.groupId;
+      final capturedGeneration = capturedController.contextGeneration;
       bool? confirmed;
       try {
         final targetGroup =
@@ -68,7 +73,33 @@ class _LocationSharingPanelState extends State<LocationSharingPanel> {
       } finally {
         _isDialogOpen = false;
       }
-      if (confirmed != true || !mounted) return;
+      if (confirmed != true || !mounted || !context.mounted) return;
+
+      // Xác minh lại toàn bộ ngữ cảnh trước khi bật chia sẻ: nếu đổi tài khoản, đổi đoàn,
+      // xuống nền, đăng xuất hoặc phiên thay đổi -> hủy và yêu cầu xác nhận lại.
+      final sameContext =
+          widget.controller == capturedController &&
+          capturedUserId != null &&
+          capturedGroupId != null &&
+          capturedController.currentUserId == capturedUserId &&
+          capturedController.groupId == capturedGroupId &&
+          capturedController.contextGeneration == capturedGeneration &&
+          !capturedController.isPausedInBackground &&
+          capturedController.phase != LocationSharingPhase.sessionExpired &&
+          capturedController.phase != LocationSharingPhase.noActiveGroup &&
+          capturedController.phase != LocationSharingPhase.pendingServerDisable;
+      if (!sameContext) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Ngữ cảnh tài khoản hoặc đoàn đã thay đổi. Vui lòng xác nhận lại trước khi bật chia sẻ.',
+              ),
+            ),
+          );
+        return;
+      }
     }
 
     await widget.controller.enableSharing();

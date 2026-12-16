@@ -55,13 +55,24 @@ try {
             Response::error(400, 'INVALID_REQUEST', 'Trường is_enabled phải là kiểu boolean (true hoặc false).');
         }
 
+        // Tùy chọn kiểm soát thứ tự thao tác phía máy chủ (FIX 08.1 — Optimistic Concurrency Control).
+        $expectedStateRevision = null;
+        if (array_key_exists('expected_state_revision', $body) && $body['expected_state_revision'] !== null) {
+            $rawRev = $body['expected_state_revision'];
+            if (is_bool($rawRev) || !is_int($rawRev) || $rawRev < 0) {
+                Response::error(400, 'INVALID_REQUEST', 'Trường expected_state_revision phải là số nguyên không âm.');
+            }
+            $expectedStateRevision = $rawRev;
+        }
+
         // Luôn dùng $user['id'] từ phiên xác thực, bỏ qua user_id/role nếu client gửi kèm.
         $state = LocationRepository::setSharingEnabled(
             $pdo,
             $groupCheck['value'],
             $user['id'],
             $enabled,
-            $gpsConfig['transaction_max_attempts']
+            $gpsConfig['transaction_max_attempts'],
+            $expectedStateRevision
         );
 
         Response::ok($state);

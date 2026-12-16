@@ -1,0 +1,135 @@
+================================================================================
+BÁO CÁO NGHIỆM THU CUỐI CÙNG PROMPT 08 — FINAL GPS QA, SECURITY & ACCEPTANCE
+Dự án: CMP177 – Ứng dụng quản lý và hỗ trợ đoàn du lịch (HUTECH)
+Thành viên phụ trách: Thiện
+ĐỀ XUẤT TRẠNG THÁI NGHIỆM THU: CONDITIONAL ACCEPTANCE
+(Lý do: 2 blocker ngoài phạm vi kiểm thử tự động: (1) chưa chạy tay E2E trên 2 thiết bị Android thật vì adb devices = 0; (2) API rời/xóa thành viên đoàn của Thuận chưa hợp nhất nên E08/E09/F08 ở trạng thái PENDING INTEGRATION)
+================================================================================
+
+A. COMMIT CƠ SỞ VÀ TRẠNG THÁI REPOSITORY
+- Branch: main
+- Base commit: 039582d (feat: implement group locations controller and map screens with real-time websocket and polling fallback)
+- Không tự ý commit, push, merge, reset hay force push.
+
+B. PHIÊN BẢN MÔI TRƯỜNG PHÁT TRIỂN
+- Flutter: 3.50.0 (stable, rev ab2912035e) | Dart: 3.14.0
+- PHP: 8.1.10 (CLI, Win32 x64)
+- MySQL (cô lập kiểm thử): 8.0.30
+- Gradle: 9.5.0 (build Android Debug APK thành công với -Pkotlin.incremental=false)
+- Hệ điều hành: Windows
+
+C. KẾT QUẢ KHẢO SÁT KIẾN TRÚC HIỆN TẠI
+- Backend API: announcements, chat, itineraries, locations, thien (chưa có module quản lý/rời đoàn của Thuận).
+- Phân hệ GPS: 3 bảng MySQL (location_shares, group_locations, location_ws_outbox), 4 API REST (/locations/sharing.php, /me.php, /index.php), máy chủ WebSocket dùng chung của Thiên (backend/websocket/server.php), Flutter PersonalMapScreen + LocationSharingController + GroupLocationsController.
+- Không có Firebase hoặc thư viện phụ thuộc Firebase.
+
+D. DANH SÁCH TỆP TẠO MỚI (6 tệp dự án + 1 báo cáo không commit)
+1. backend/database/migrations/007_gps_sharing_state_revision.sql
+2. backend/database/migrations/007_gps_sharing_state_revision_rollback.sql
+3. test/map/prompt_08_acceptance_test.dart
+4. docs/GPS_FINAL_ACCEPTANCE.md
+5. docs/GPS_DEMO_SCRIPT.md
+6. docs/GPS_DEFENSE_QA.md
+- Tệp báo cáo không commit: prompt_08_report.txt
+
+E. DANH SÁCH TỆP CHỈNH SỬA (15)
+- Backend (5): backend/api/locations/sharing.php, backend/core/LocationRepository.php, backend/database/schema/00_cmp177_full_schema.sql, backend/tests/gps_api_integration_test.php, backend/tests/gps_websocket_integration_test.php
+- Flutter (6): lib/features/map/models/location_sharing_models.dart, lib/features/map/services/location_api_service.dart, lib/features/map/controllers/location_sharing_controller.dart, lib/features/map/controllers/group_locations_controller.dart, lib/features/map/widgets/location_sharing_panel.dart, lib/features/map/widgets/member_location_sheet.dart
+- Tests cũ cập nhật chữ ký optional expectedStateRevision (4): test/map/group_map_test.dart, test/map/group_realtime_test.dart, test/map/group_realtime_hardening_test.dart, test/map/location_sharing_test.dart
+
+F. KẾT QUẢ FIX 08.1 ĐẾN FIX 08.8
+- FIX 08.1 (Chống request bật xử lý muộn sau tắt): ĐÃ TRIỂN KHAI & PASS (Migration 007 state_revision + HTTP 409 SHARING_STATE_CONFLICT + 3 HTTP tests #64–#66 + Flutter test).
+- FIX 08.2 (Tích hợp thu hồi GPS với Thuận): PENDING INTEGRATION (module rời/xóa đoàn của Thuận chưa có trong repo; helper LocationRepository::revokeSharingInsideTransaction() đã sẵn sàng và PASS test #16).
+- FIX 08.3 (Retry-After trên mọi đường gọi): ĐÃ TRIỂN KHAI & PASS (kiểm soát tập trung trong GroupLocationsController.fetchSnapshot() cho refresh, joined_group, reconnect, onAppResumed, overflow resync).
+- FIX 08.4 (Khôi phục Live sau snapshot lỗi): ĐÃ TRIỂN KHAI & PASS (post-join snapshot lỗi 500/timeout tự retry chu kỳ post-join có giới hạn maxSyncRetries=3 và khôi phục trạng thái "Trực tiếp" khi server phục hồi).
+- FIX 08.5 (Hộp thoại đồng ý gắn đúng tài khoản và đoàn): ĐÃ TRIỂN KHAI & PASS (chụp userId, groupId, controller, contextGeneration trước showDialog; hủy nếu ngữ cảnh đổi).
+- FIX 08.6 (Quyền riêng tư & TTL + MemberLocationSheet): ĐÃ TRIỂN KHAI & PASS (MemberLocationSheet ràng buộc cả groupId & userId, tự đóng ngay khi chuyển đoàn).
+- FIX 08.7 (Rà soát bảo mật REST & WebSocket): ĐÃ RÀ SOÁT & XÁC MINH (Bearer token, prepared statements, re-verify live trong wsBroadcastToGroup, không PII, không stack trace, không lịch sử GPS trên SQLite).
+- FIX 08.8 (Encoding & tài liệu): Toàn bộ tài liệu bàn giao tiếng Việt UTF-8 sạch, không sửa hàng loạt file không liên quan.
+
+G. CƠ CHẾ CHỐNG REQUEST BẬT CHIA SẺ XỬ LÝ MUỘN (FIX 08.1)
+- Bổ sung cột `state_revision BIGINT UNSIGNED NOT NULL DEFAULT 0` trên `location_shares` (Migration 007, giữ nguyên 17 bảng / 25 FK, tương thích ngược hoàn toàn).
+- Mọi thao tác tắt (`is_enabled=false`) hoặc thu hồi đều ưu tiên quyền riêng tư và tăng `state_revision = state_revision + 1` trong cùng transaction (`SELECT ... FOR UPDATE`).
+- Flutter gửi `expected_state_revision` khi bật chia sẻ; nếu máy chủ đã chuyển revision mới hơn (do tắt, timeout đến muộn, replay hoặc thiết bị thứ 2 tắt), máy chủ từ chối với HTTP `409 SHARING_STATE_CONFLICT` và giữ nguyên trạng thái tắt; Flutter tự đồng bộ lại trạng thái thật từ máy chủ.
+
+H. KẾT QUẢ TÍCH HỢP VỚI THUẬN
+- Trạng thái: PENDING INTEGRATION (chưa có API quản lý/rời đoàn của Thuận trong backend/api/).
+- Điểm gọi sẵn sàng: `LocationRepository::revokeSharingInsideTransaction($pdo, $groupId, $userId)` (tắt chia sẻ, tăng `state_revision`, xóa `group_locations`, ghi `location_ws_outbox` để phát `location.revoked` sau commit).
+
+I–K. RETRY-AFTER, SNAPSHOT RECOVERY, QUYỀN RIÊNG TƯ & BẢO MẬT
+- Đã xác minh bằng unit/widget test (`prompt_08_acceptance_test.dart`, `group_realtime_hardening_test.dart`) và HTTP/WebSocket integration test (`gps_api_integration_test.php` 65/65, `gps_websocket_integration_test.php` 18/18, `websocket_protocol_test.php` 12/12).
+
+L–N. THIẾT BỊ ANDROID, MÔI TRƯỜNG LAN & 38 BƯỚC E2E
+- `adb devices -l`: 0 thiết bị/emulator đang kết nối tại thời điểm chạy.
+- 38 bước kiểm thử E2E trên 2 thiết bị Android thật: NOT TESTED (đã cung cấp hướng dẫn chạy LAN & 2 thiết bị chi tiết trong docs/GPS_FINAL_ACCEPTANCE.md và docs/GPS_DEMO_SCRIPT.md).
+
+O. KẾT QUẢ ĐO ĐỘ TRỄ GPS REALTIME (20 MẪU THỰC TẾ)
+- Chỉ số đo: Thời gian từ REST API (`PUT /locations/me.php`) chấp nhận GPS -> MySQL `location_ws_outbox` -> PHP WebSocket server (poll 250ms) -> Client TCP RFC6455 nhận `location.updated` (loopback 127.0.0.1).
+- Số mẫu: 20 | Số lỗi: 0
+- Trung bình (avg): 214.0 ms
+- Trung vị (median): 221.6 ms
+- P95: 225.6 ms
+- Lớn nhất (max): 226.5 ms
+- Cấu hình: GPS update interval thiết bị = 15s (không thay đổi); WS worker poll = 250ms.
+- Lưu ý: Độ trễ đến UI trên 2 thiết bị Android qua Wi-Fi LAN vật lý chưa đo được do thiếu thiết bị (NOT TESTED).
+
+P. BẢNG TỔNG HỢP 120 TRƯỜNG HỢP NGHIỆM THU (NHÓM A–K)
+- Nhóm A (A01–A10, Snapshot & WS): 10 PASS
+- Nhóm B (B01–B10, TTL & thứ tự): 10 PASS
+- Nhóm C (C01–C10, Kết nối & Fallback): 10 PASS
+- Nhóm D (D01–D20, Giao diện): 20 PASS
+- Nhóm E (E01–E15, Quyền riêng tư): 13 PASS (gồm E05 đã kiểm thử thật phía server), 2 PENDING INTEGRATION (E08, E09)
+- Nhóm F (F01–F10, Tích hợp): 9 PASS, 1 PENDING INTEGRATION (F08)
+- Nhóm G (G01–G10, Vòng đời & Build): 10 PASS
+- Nhóm H (H01–H10, Thứ tự thao tác & Quyền riêng tư): 10 PASS
+- Nhóm I (I01–I10, Realtime hardening): 10 PASS
+- Nhóm J (J01–J10, Kiểm thử 2 thiết bị Android thật): 10 NOT TESTED
+- Nhóm K (K01–K05, Bàn giao): 5 PASS
+- TỔNG 120 TRƯỜNG HỢP: 107 PASS, 0 FAIL, 10 NOT TESTED (J01–J10), 3 PENDING INTEGRATION (E08, E09, F08), 0 BLOCKED.
+
+Q. SỐ LƯỢNG TEST TỰ ĐỘNG THỰC TẾ (SO SÁNH BASELINE PROMPT 07 = 216)
+- Flutter tests: 92 PASS, 0 FAIL (tăng +5 so với 87 ở PROMPT 07)
+- PHP GPS REST API integration: 65 PASS, 0 FAIL (tăng +3 cho FIX 08.1 so với 62)
+- PHP GPS Database regression: 37 PASS, 0 FAIL
+- PHP GPS WebSocket integration: 18 PASS, 0 FAIL (nâng cấp đo 20 mẫu latency)
+- PHP WebSocket protocol: 12 PASS, 0 FAIL
+- TỔNG TỰ ĐỘNG: 224 PASS, 0 FAIL (tăng +8 test so với baseline 216).
+
+R–T. KẾT QUẢ FLUTTER ANALYZE, FLUTTER TEST, PHP LINT & BACKEND REGRESSION
+- `flutter analyze --no-pub` (TOÀN DỰ ÁN): No issues found! (ran in 4.4s)
+- `flutter test --no-pub` (TOÀN DỰ ÁN): +92: All tests passed!
+- PHP lint (13 tệp): No syntax errors detected.
+- Toàn bộ 132 test Backend/MySQL/WebSocket (65 + 37 + 18 + 12) đều PASS trên MySQL 8.0.30 cô lập.
+
+U. KẾT QUẢ BUILD VÀ ĐƯỜNG DẪN APK
+- Entrypoint: lib/main_integration.dart
+- Lệnh build: `cd android; .\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart`
+- Kết quả: BUILD SUCCESSFUL in 1m 33s
+- Đường dẫn APK: D:\DA_laptrinhtrenthietbididong\build\app\outputs\flutter-apk\app-debug.apk
+- Kích thước: 212,177,955 bytes (~202.35 MB)
+- SHA-256: 5D6AF6A0FF4317381D82934D0D2D07F7033ED68B68527E755D67AA8A3A1E61EC
+- Ghi chú: APK debug dùng cho kiểm thử và demo, không commit vào Git.
+
+V. ẢNH CHỤP MÀN HÌNH THẬT
+- Không có ảnh chụp mới trong lượt chạy này do chưa kết nối thiết bị Android thật (`adb devices` = 0).
+
+W. TÀI LIỆU BÀN GIAO VÀ KỊCH BẢN DEMO
+- docs/GPS_FINAL_ACCEPTANCE.md (23 mục nghiệm thu đầy đủ)
+- docs/GPS_DEMO_SCRIPT.md (kịch bản demo bảo vệ 5–7 phút + phương án dự phòng sự cố mạng)
+- docs/GPS_DEFENSE_QA.md (20 câu hỏi & trả lời bảo vệ dựa trên mã nguồn thực tế)
+
+X. CÁC LỖI, GIỚI HẠN VÀ CÔNG VIỆC CHƯA HOÀN THÀNH
+1. Kiểm thử E2E trực tiếp trên 2 thiết bị/emulator Android thật (Nhóm J #J01–#J10, 38 bước E2E): NOT TESTED (chưa có thiết bị kết nối).
+2. Tích hợp `LocationRepository::revokeSharingInsideTransaction()` vào API rời/xóa đoàn của Thuận (E08, E09, F08): PENDING INTEGRATION (chờ module của Thuận hợp nhất vào repo).
+3. Chỉ hỗ trợ chia sẻ GPS ở chế độ foreground (đúng phạm vi CMP177, không chạy nền).
+
+Y. XÁC NHẬN DATABASE DÙNG CHUNG
+- XÁC NHẬN: KHÔNG chỉnh sửa, không chạy migration và không truy cập database dùng chung cmp177_tour_manager. Toàn bộ kiểm thử MySQL chạy trên instance tạm cô lập (port 3307) và đã dọn sạch.
+
+Z. GIT DIFF, GIT STATUS VÀ ĐỀ XUẤT TRẠNG THÁI NGHIỆM THU CUỐI CÙNG
+- `git diff --check`: sạch (0 lỗi whitespace).
+- `git diff --stat`: 15 files changed, 297 insertions(+), 46 deletions(-).
+- ĐỀ XUẤT TRẠNG THÁI NGHIỆM THU: CONDITIONAL ACCEPTANCE (đạt toàn bộ tiêu chí kỹ thuật, bảo mật, kiến trúc, 224/224 test tự động, 0 lỗi analyze toàn dự án, APK build thành công; còn 2 điều kiện nghiệm thu ngoài phạm vi tự động là chạy E2E 2 thiết bị Android thật và ghép điểm gọi với module rời đoàn của Thuận).
+- Đề xuất commit message (khi người dùng tự commit):
+  feat(map): add server-side sharing revision OCC, realtime hardening, acceptance docs, and QA tests
+================================================================================
