@@ -1,5 +1,7 @@
 # Cơ sở dữ liệu dùng chung CMP177
 
+Ngày 16/12/2026, máy phát triển đã áp dụng 003 cho `cmp177_tour_manager` sau khi sao lưu bằng mysqldump. Outbox 002 đã có. Cả 5 thông báo cũ nhận `general`. Hash dữ liệu các cột cũ của 16 bảng và 24 ràng buộc khóa ngoại khớp trước và sau. Database QA `cmp177_ws_test_2f389daf` đã có cả 002 và 003. Mỗi máy của thành viên cần kiểm tra schema riêng trước khi chạy migration.
+
 Schema dùng chung gồm **16 bảng và 24 ràng buộc khóa ngoại** trên MySQL 8.0. Backend PHP dùng MySQL cho dữ liệu dùng chung. Flutter dùng SQLite cho nhắc khởi hành cục bộ.
 
 | Phụ trách | Bảng |

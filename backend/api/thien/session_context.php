@@ -58,6 +58,7 @@ try {
     }, $itStmt->fetchAll());
 
     Response::ok([
+        'server_time_utc' => gmdate('Y-m-d\TH:i:s\Z'),
         'user' => $user,
         'groups' => $groups,
         'itinerary_items' => $itineraryItems,

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../features/thien/contracts/thien_integrations.dart';
@@ -73,6 +75,7 @@ class _UnifiedShellState extends State<UnifiedShell>
   GroupAnnouncement? _targetAnnouncement;
   String? _highlightedItinerary;
   int? _routingSequence;
+  int? _visibleMessage;
   bool _signingOut = false;
 
   @override
@@ -123,6 +126,12 @@ class _UnifiedShellState extends State<UnifiedShell>
     final route = widget.pending;
     final seq = widget.routeSequence;
     if (route == null || _routingSequence == seq || _signingOut) return;
+    if (route.type == NotificationRouteType.chatMessage &&
+        (route.recipientUserId == null || (route.messageId ?? 0) <= 0)) {
+      widget.onRouteConsumed(seq);
+      _showMessage('Thông báo chat thiếu người nhận hoặc mã tin nhắn.');
+      return;
+    }
     if (route.recipientUserId != null &&
         route.recipientUserId != widget.session.userId) {
       widget.onRouteConsumed(seq);
@@ -191,6 +200,12 @@ class _UnifiedShellState extends State<UnifiedShell>
         );
       }
       if (!isCurrent()) return;
+      if (targetMessage != null && _visibleMessage == targetMessage.serverId) {
+        widget.onRouteConsumed(seq);
+        return;
+      }
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() {
         _groups = groups;
         _setGroup(route.groupId);
@@ -207,10 +222,11 @@ class _UnifiedShellState extends State<UnifiedShell>
       widget.onRouteConsumed(seq);
       if (mounted && targetMessage != null) {
         final message = targetMessage;
+        _visibleMessage = message.serverId;
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text(message.senderName),
+            title: Text('${message.senderName} · #${message.serverId}'),
             content: SingleChildScrollView(child: Text(message.content)),
             actions: [
               TextButton(
@@ -220,6 +236,7 @@ class _UnifiedShellState extends State<UnifiedShell>
             ],
           ),
         );
+        if (_visibleMessage == message.serverId) _visibleMessage = null;
       }
     } on ThienApiException catch (error) {
       if (!isCurrent()) return;
@@ -554,6 +571,51 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
     super.dispose();
   }
 
+  Future<void> _testChat() async {
+    var input = '';
+    final target = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Thử thông báo chat'),
+        scrollable: true,
+        content: TextField(
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: 'Đoàn / Tin nhắn / Người nhận',
+            hintText: '${widget.group.groupId} 123 ${widget.userId}',
+          ),
+          onChanged: (value) => input = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, input),
+            child: const Text('Tạo thông báo QA'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || target == null) return;
+    final ids = target.trim().split(RegExp(r'\s+')).map(int.tryParse).toList();
+    if (ids.length != 3 || ids.any((id) => id == null || id <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nhập ba mã số dương cách nhau bằng dấu cách.'),
+        ),
+      );
+      return;
+    }
+    await widget.notifications.showImmediateNotification(
+      notificationId: 99004,
+      title: 'Chat QA #${ids[1]}',
+      body: 'Mở tin nhắn đoàn',
+      payload: NotificationRoutePayload.chatMessage(
+        groupId: ids[0]!,
+        messageId: ids[1],
+        recipientUserId: ids[2],
+      ).toJsonString(),
+    );
+  }
+
   Future<void> _testAnnouncement() async {
     final item = _announcements.items.firstOrNull;
     if (item == null) {
@@ -601,6 +663,7 @@ class _GroupCommunicationState extends State<_GroupCommunication> {
         onSendTestNotification: () => widget.onTestReminder(false),
         onScheduleShortTestReminder: () => widget.onTestReminder(true),
         onSendTestAnnouncementNotification: _testAnnouncement,
+        onTestChat: kDebugMode ? _testChat : null,
       ),
     ],
   );

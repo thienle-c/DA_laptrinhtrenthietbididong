@@ -25,6 +25,22 @@
 
 Dự án không dùng Firebase. Phiên bản kiểm tra trên máy tích hợp gồm PHP 8.1.10, MySQL 8.0.30 và Pixel 6 Emulator API 36. Thư viện nhắc cục bộ khóa ở `flutter_local_notifications 18.0.1`, SQLite ở `sqflite 2.4.6`.
 
+### Đối chiếu CMP177
+
+Workspace ngày 16/12/2026 chưa có giáo trình, slide hoặc bài thực hành của lớp để đối chiếu từng kỹ thuật. Bảng này ghi nhận phạm vi nhóm thống nhất và vai trò thực tế của thư viện.
+
+| Công nghệ | Mục đích | Bằng chứng giáo trình | Kết luận |
+| --- | --- | --- | --- |
+| Android Studio, Flutter/Dart, PHP REST, MySQL, SQLite, WebSocket | Môi trường và kiến trúc | Chờ tài liệu lớp | Nhóm thống nhất |
+| HTTP, JSON, ChangeNotifier, web_socket_channel | Trao đổi dữ liệu, trạng thái và realtime | Chờ đối chiếu | Bổ trợ |
+| sqflite, path, intl | Dữ liệu cục bộ, đường dẫn, định dạng ngày giờ | Chờ đối chiếu | Bổ trợ |
+| flutter_local_notifications, timezone | Thông báo và lịch nhắc cục bộ | Chờ đối chiếu | Bổ trợ |
+| material_ui, cupertino_icons | Thành phần giao diện và bộ biểu tượng khai báo | Chờ đối chiếu | Bổ trợ |
+| crypto, Android Keystore, Kotlin MethodChannel, elapsedRealtime và boot_count | Dấu xác minh, bảo vệ quyền và phát hiện lệch giờ | Chưa xác minh | Kỹ thuật bảo mật Android |
+| flutter_test, flutter_lints, sqflite_common_ffi | Kiểm thử, phân tích mã và SQLite trên máy phát triển | Chờ đối chiếu | Công cụ phát triển |
+
+Máy tích hợp đã áp dụng 003 trên `cmp177_tour_manager`. QA `cmp177_ws_test_2f389daf` đã có 003. Xem [ghi nhận và quy trình migration](backend/database/SCHEMA_README.md).
+
 ## Cấu trúc repository
 
 | Đường dẫn | Nội dung |
@@ -121,6 +137,10 @@ Giao diện tích hợp có lịch trình thật, chat, thông báo và nhắc k
 Emulator dùng `http://10.0.2.2:8080` và `ws://10.0.2.2:8081` để truy cập máy chạy backend. Điện thoại thật dùng IP LAN của máy tính, cùng mạng và firewall cho phép hai cổng. Có thể sửa URL ở màn hình truy cập tích hợp hoặc đặt `--dart-define=CMP177_API_BASE_URL=...` và `--dart-define=CMP177_WS_URL=...`. `localhost` trên Android chỉ chính thiết bị.
 
 ### Tài khoản kiểm thử
+
+Quyền offline yêu cầu giờ UTC từ API phiên, Android Keystore và mã fixture 64 ký tự hex. SQLite chứa lịch trình dạng rõ trong vùng dữ liệu ứng dụng. Khi đăng xuất, ứng dụng xóa quyền, bản tải và nhắc cũ. Khi hết hạn, khởi động lại thiết bị hoặc lệch hơn 60 giây so với thời gian máy chủ cộng thời gian Android đã chạy, cần xác thực online lại. Đổi múi giờ chỉ thay cách hiển thị. Khi app đang chạy, kiểm tra đồng hồ mỗi hai giây. Thay đổi giờ rồi hoàn tác giữa hai lần kiểm tra có thể không được ghi nhận. Hạn quyền vẫn dựa trên thời gian đã trôi qua.
+
+Trong bản debug tích hợp, chọn **Tin nhắn → Nhắc lịch → Công cụ kiểm thử thông báo → Thử thông báo chat**. Nhập ba số cách nhau bằng khoảng trắng theo thứ tự mã đoàn, mã tin nhắn và mã người nhận. Chạm thông báo Android để kiểm tra tài khoản và đoàn rồi mở hộp thoại đúng ID qua GET `/chat/messages.php?group_id=…&message_id=…`, kể cả tin ngoài trang hiện tại. Đây là công cụ tạo thông báo cục bộ. WebSocket cần kết nối đang hoạt động, ứng dụng tải bù qua REST khi kết nối lại.
 
 Trên database QA cục bộ trống có tên dạng `cmp177_ws_test_<8 ký tự hex>`, cấu hình biến `CMP177_DB_*` theo [script seed](backend/database/seeds/seed_cmp177.php), dùng `CMP177_DB_PASSWORD` và đặt `CMP177_ALLOW_SEED=YES`. Chạy `php backend/database/seeds/seed_cmp177.php`. Script in vị trí tệp JSON trong thư mục tạm `cmp177_test_tokens`. Nhập Bearer token vào màn hình truy cập tích hợp. Token seed có thời hạn 24 giờ. Dùng `php backend/tests/verify_cmp177_seed.php` với cùng cấu hình ngay sau seed. Database QA đã có hoạt động kiểm thử cần đối chiếu với dữ liệu thực tế của lượt chạy.
 

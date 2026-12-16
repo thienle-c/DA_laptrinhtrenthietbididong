@@ -73,6 +73,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
   Map<int, String> _offlineGroups = const {};
   int? _offlineGroup;
   Timer? _accessTimer;
+  Timer? _clockCheck;
   bool _dark = false;
   bool _endingSession = false;
   NotificationRoutePayload? _pendingRoute;
@@ -185,12 +186,14 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
         final expires = DateTime.tryParse(
           userMap['expires_at_utc'] as String? ?? '',
         );
-        final localExpiry = DateTime.now().toUtc().add(
-          OfflineItineraryAccess.maxAge,
+        final serverTime = DateTime.tryParse(
+          data['server_time_utc'] as String? ?? '',
         );
-        final validUntil = expires != null && expires.isBefore(localExpiry)
-            ? expires
-            : localExpiry;
+        final issued = serverTime ?? DateTime.now().toUtc();
+        final validUntil = OfflineItineraryAccess.deadline(
+          issued,
+          expires ?? issued.add(OfflineItineraryAccess.maxAge),
+        );
         var canDownload = false;
         try {
           final previousGrant = await _offlineAccess.read();
@@ -205,9 +208,17 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
             await _clearUserReminders(previousGrant.userId);
           }
           // Only high-entropy fixture tokens may unlock offline downloads.
-          if (expires != null && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(token)) {
+          if (serverTime != null &&
+              expires != null &&
+              DateTime.now().toUtc().difference(issued).abs() <=
+                  const Duration(seconds: 60) &&
+              RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(token)) {
+            final clock = await _offlineAccess.clock();
             await _offlineAccess.write(
               OfflineItineraryGrant(
+                issued: issued,
+                elapsed: clock.first,
+                boot: clock.last,
                 server: server,
                 userId: verifiedSession.userId,
                 fingerprint: OfflineItineraryAccess.fingerprint(token),
@@ -232,7 +243,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
           },
         );
         await viet.retainGroups(groups.map((group) => group.groupId).toSet());
-        _limitAccess(validUntil);
+        if (canDownload) _limitAccess(validUntil);
       }
 
       final rawItineraries = (data['itinerary_items'] as List<dynamic>? ?? []);
@@ -349,9 +360,14 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
   Future<bool> _openOffline(String token, String server) async {
     try {
       final grant = await _offlineAccess.read();
-      if (grant == null ||
-          !grant.matches(_serverKey(server), token) ||
-          !grant.validAt(DateTime.now().toUtc())) {
+      if (grant == null || !grant.matches(_serverKey(server), token)) {
+        return false;
+      }
+      if (!grant.accepts(
+        DateTime.now().toUtc(),
+        await _offlineAccess.clock(),
+      )) {
+        await _offlineAccess.clear();
         return false;
       }
       final repo = ItineraryRepository(
@@ -375,15 +391,34 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
 
   void _limitAccess(DateTime expiresAtUtc) {
     _accessTimer?.cancel();
-    _accessTimer = Timer(expiresAtUtc.difference(DateTime.now().toUtc()), () {
-      if (!mounted) return;
-      if (_scope != null) {
-        unawaited(_logoutOrSwitchAccount());
-      } else {
-        _navigatorKey.currentState?.popUntil((route) => route.isFirst);
-        setState(() => _offlineRepository = null);
+    _clockCheck?.cancel();
+    _accessTimer = Timer(
+      expiresAtUtc.difference(DateTime.now().toUtc()),
+      _expireAccess,
+    );
+    _clockCheck = Timer.periodic(const Duration(seconds: 2), (timer) async {
+      try {
+        final grant = await _offlineAccess.read();
+        final clock = await _offlineAccess.clock();
+        if (grant != null && grant.accepts(DateTime.now().toUtc(), clock)) {
+          return;
+        }
+      } catch (_) {
+        // A failed device clock or Keystore check requires online authentication.
       }
+      if (timer.isActive) _expireAccess();
     });
+  }
+
+  void _expireAccess() {
+    if (!mounted || _endingSession) return;
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    setState(() => _bootstrapping = true);
+    unawaited(
+      _logoutOrSwitchAccount(keepPending: true).whenComplete(() {
+        if (mounted) setState(() => _bootstrapping = false);
+      }),
+    );
   }
 
   Future<void> _logoutOrSwitchAccount({bool keepPending = false}) async {
@@ -397,7 +432,9 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
   }
 
   Future<void> _clearSession({required bool keepPending}) async {
+    _clockCheck?.cancel();
     _accessTimer?.cancel();
+    if (widget.unified) await _offlineAccess.clear();
     if (widget.unified) {
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     }
@@ -411,12 +448,12 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
         _testReminderId,
         _testScheduledReminderId,
         _testAnnouncementId,
+        99004,
       ]) {
         await _notificationGateway.cancelReminder(id);
       }
     }
     if (itineraryAccount != null) {
-      await _offlineAccess.clear();
       await _itineraryDb.remove(itineraryAccount);
     }
     await _disposeCurrentScope();
@@ -527,6 +564,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
 
   @override
   void dispose() {
+    _clockCheck?.cancel();
     _accessTimer?.cancel();
     _disposeCurrentScope();
     _authProvider.dispose();
@@ -559,6 +597,7 @@ class _ThienIntegrationAppState extends State<ThienIntegrationApp> {
                     icon: const Icon(Icons.cloud_sync_outlined),
                     onPressed: () {
                       _accessTimer?.cancel();
+                      _clockCheck?.cancel();
                       setState(() => _offlineRepository = null);
                     },
                   ),

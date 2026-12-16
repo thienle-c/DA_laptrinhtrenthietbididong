@@ -22,6 +22,10 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
+                        "clock" -> result.success(listOf(
+                            android.os.SystemClock.elapsedRealtime(),
+                            android.provider.Settings.Global.getInt(contentResolver, "boot_count")
+                        ))
                         "read" -> result.success(readGrant())
                         "write" -> {
                             val grant = call.arguments as String
