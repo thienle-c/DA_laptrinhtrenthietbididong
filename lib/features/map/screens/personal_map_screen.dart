@@ -106,7 +106,7 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final sharing = _sharingController;
-    if (sharing == null) return;
+    if (sharing == null || !_ownsSharingController) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {

@@ -1,0 +1,2787 @@
+﻿commit f1ecd1dee94fb029218fa0b24d4288f900670f67
+Author: minhthien26102005 <minhthien26102005@gmail.com>
+Date:   Wed Dec 16 13:29:42 2026 +0700
+
+    feat: implement real-time GPS location sharing repository, rate limiter, and mobile UI/API integration
+
+diff --git a/backend/core/LocationRateLimiter.php b/backend/core/LocationRateLimiter.php
+index 4c2af24..c7dd6f8 100644
+--- a/backend/core/LocationRateLimiter.php
++++ b/backend/core/LocationRateLimiter.php
+@@ -1,12 +1,20 @@
+ <?php
+ declare(strict_types=1);
+ 
++require_once __DIR__ . '/LocationApiException.php';
++
+ /**
+  * Bß╗Ö giß╗¢i hß║ín tß║ºn suß║Ñt gß╗¡i GPS ph├¡a m├íy chß╗º (sliding window 60 gi├óy) d├╣ng tß╗çp kh├│a `flock`.
+  * Kh├┤ng cß║ºn Redis hay dß╗ïch vß╗Ñ ngo├ái; t├¡nh cß║ú c├íc request bß╗ï tß╗½ chß╗æi ─æß╗â chß╗æng spam li├¬n tß╗Ñc.
+  *
+- * Giß╗¢i hß║ín kiß║┐n tr├║c: ph├╣ hß╗úp triß╗ân khai 1 m├íy chß╗º PHP (Laragon / Apache / PHP-FPM cß╗Ñc bß╗Ö);
+- * nß║┐u mß╗ƒ rß╗Öng ─æa m├íy chß╗º cß║ºn thay bß║▒ng kho l╞░u trß║íng th├íi d├╣ng chung.
++ * L╞░u ├╜ an to├án (Prompt 04 / 4.3):
++ * - Th╞░ mß╗Ñc l╞░u trß╗» mß║╖c ─æß╗ïnh nß║▒m trong `sys_get_temp_dir()`, ngo├ái document root `backend/api/` n├¬n
++ *   kh├┤ng thß╗â truy cß║¡p c├┤ng khai qua HTTP.
++ * - Kh├┤ng ├óm thß║ºm bß╗Å qua lß╗ùi l╞░u trß╗»/kh├│a tß╗çp: nß║┐u kh├┤ng tß║ío ─æ╞░ß╗úc th╞░ mß╗Ñc, kh├┤ng mß╗ƒ ─æ╞░ß╗úc tß╗çp hoß║╖c
++ *   kh├┤ng lß║Ñy ─æ╞░ß╗úc `flock`, n├⌐m `LocationApiException(503, 'RATE_LIMITER_UNAVAILABLE', ...)` m├á kh├┤ng
++ *   tiß║┐t lß╗Ö ─æ╞░ß╗¥ng dß║½n nß╗Öi bß╗Ö m├íy chß╗º.
++ * - Chß╗ë ├íp dß╗Ñng cho endpoint gß╗¡i tß╗ìa ─æß╗Ö (`me.php`), KH├öNG ├íp dß╗Ñng cho `sharing.php` ─æß╗â lß╗ùi l╞░u trß╗»
++ *   kh├┤ng bao giß╗¥ ng─ân ng╞░ß╗¥i d├╣ng thu hß╗ôi quyß╗ün chia sß║╗ vß╗ï tr├¡.
+  */
+ final class LocationRateLimiter
+ {
+@@ -29,7 +37,14 @@ final class LocationRateLimiter
+         }
+ 
+         if (!is_dir($storageDir)) {
+-            @mkdir($storageDir, 0775, true);
++            if (!@mkdir($storageDir, 0775, true) && !is_dir($storageDir)) {
++                error_log('[LocationRateLimiter] Unable to initialize rate-limit storage directory.');
++                throw new LocationApiException(
++                    503,
++                    'RATE_LIMITER_UNAVAILABLE',
++                    'Dß╗ïch vß╗Ñ kiß╗âm so├ít tß║ºn suß║Ñt tß║ím thß╗¥i kh├┤ng khß║ú dß╗Ñng. Vui l├▓ng thß╗¡ lß║íi sau.'
++                );
++            }
+         }
+ 
+         $key = hash('sha256', sprintf('gps_rl:%d:%d', $userId, $groupId));
+@@ -39,22 +54,34 @@ final class LocationRateLimiter
+ 
+         $fp = @fopen($filePath, 'c+');
+         if ($fp === false) {
+-            // Kh├┤ng chß║╖n cß╗⌐ng nß║┐u hß╗ç thß╗æng tß╗çp tß║ím gß║╖p lß╗ùi quyß╗ün ─æß╗Öt xuß║Ñt.
+-            return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
++            error_log('[LocationRateLimiter] Unable to open rate-limit bucket file.');
++            throw new LocationApiException(
++                503,
++                'RATE_LIMITER_UNAVAILABLE',
++                'Dß╗ïch vß╗Ñ kiß╗âm so├ít tß║ºn suß║Ñt tß║ím thß╗¥i kh├┤ng khß║ú dß╗Ñng. Vui l├▓ng thß╗¡ lß║íi sau.'
++            );
+         }
+ 
++        $locked = false;
+         try {
+             if (!flock($fp, LOCK_EX)) {
+-                return ['allowed' => true, 'remaining' => $limitPerMinute, 'retry_after_seconds' => 0];
++                error_log('[LocationRateLimiter] Unable to acquire exclusive lock on rate-limit bucket.');
++                throw new LocationApiException(
++                    503,
++                    'RATE_LIMITER_UNAVAILABLE',
++                    'Dß╗ïch vß╗Ñ kiß╗âm so├ít tß║ºn suß║Ñt tß║ím thß╗¥i kh├┤ng khß║ú dß╗Ñng. Vui l├▓ng thß╗¡ lß║íi sau.'
++                );
+             }
++            $locked = true;
+ 
+             rewind($fp);
+             $raw = stream_get_contents($fp);
+             $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
++            // Nß║┐u file JSON bß╗ï hß╗Ång, tß╗▒ ─æß║╖t lß║íi cß╗¡a sß╗ò rß╗ùng an to├án thay v├¼ crash hoß║╖c bß╗Å qua rate limit.
+             $timestamps = [];
+             if (is_array($decoded)) {
+                 foreach ($decoded as $ts) {
+-                    if ((is_int($ts) || is_float($ts)) && (float) $ts > $cutoff) {
++                    if ((is_int($ts) || is_float($ts)) && (float) $ts > $cutoff && (float) $ts <= ($now + 5.0)) {
+                         $timestamps[] = (float) $ts;
+                     }
+                 }
+@@ -79,7 +106,9 @@ final class LocationRateLimiter
+                 'retry_after_seconds' => 0,
+             ];
+         } finally {
+-            flock($fp, LOCK_UN);
++            if ($locked) {
++                flock($fp, LOCK_UN);
++            }
+             fclose($fp);
+         }
+     }
+@@ -90,9 +119,22 @@ final class LocationRateLimiter
+      */
+     private static function writeTimestamps($fp, array $timestamps): void
+     {
++        $encoded = json_encode(array_values($timestamps));
++        if ($encoded === false) {
++            throw new LocationApiException(
++                503,
++                'RATE_LIMITER_UNAVAILABLE',
++                'Dß╗ïch vß╗Ñ kiß╗âm so├ít tß║ºn suß║Ñt tß║ím thß╗¥i kh├┤ng khß║ú dß╗Ñng. Vui l├▓ng thß╗¡ lß║íi sau.'
++            );
++        }
+         rewind($fp);
+-        ftruncate($fp, 0);
+-        fwrite($fp, json_encode(array_values($timestamps)));
+-        fflush($fp);
++        if (!ftruncate($fp, 0) || fwrite($fp, $encoded) === false || !fflush($fp)) {
++            error_log('[LocationRateLimiter] Unable to persist rate-limit bucket.');
++            throw new LocationApiException(
++                503,
++                'RATE_LIMITER_UNAVAILABLE',
++                'Dß╗ïch vß╗Ñ kiß╗âm so├ít tß║ºn suß║Ñt tß║ím thß╗¥i kh├┤ng khß║ú dß╗Ñng. Vui l├▓ng thß╗¡ lß║íi sau.'
++            );
++        }
+     }
+ }
+diff --git a/backend/core/LocationRepository.php b/backend/core/LocationRepository.php
+index 9424e77..8c8c489 100644
+--- a/backend/core/LocationRepository.php
++++ b/backend/core/LocationRepository.php
+@@ -405,69 +405,94 @@ final class LocationRepository
+         int $ttlSeconds,
+         int $maxFutureSkewSeconds
+     ): array {
+-        self::requireActiveGroupMember($pdo, $groupId, $userId, false);
++        // ─Éß╗ìc trong c├╣ng mß╗Öt snapshot transaction (REPEATABLE READ) v├á kiß╗âm tra quyß╗ün ng╞░ß╗¥i xem
++        // trß╗▒c tiß║┐p trong c├╣ng c├óu truy vß║Ñn vß╗ï tr├¡ ─æß╗â tr├ính ch├¬nh lß╗çch quyß╗ün giß╗»a hai b╞░ß╗¢c.
++        $startedTx = !$pdo->inTransaction();
++        if ($startedTx) {
++            $pdo->beginTransaction();
++        }
++        try {
++            self::requireActiveGroupMember($pdo, $groupId, $userId, false);
++
++            $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
++            $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
++
++            $stmt = $pdo->prepare(
++                "SELECT gm.user_id,
++                        u.full_name AS display_name,
++                        gm.role,
++                        gl.latitude,
++                        gl.longitude,
++                        gl.accuracy_m,
++                        gl.captured_at_utc,
++                        gl.received_at_utc
++                 FROM location_shares ls
++                 INNER JOIN group_members gm
++                   ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
++                 INNER JOIN tour_groups tg
++                   ON tg.id = gm.group_id
++                 INNER JOIN users u
++                   ON u.id = gm.user_id
++                 INNER JOIN group_locations gl
++                   ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
++                 INNER JOIN group_members viewer_gm
++                   ON viewer_gm.group_id = tg.id
++                  AND viewer_gm.user_id = :viewer_user_id
++                  AND viewer_gm.status = 'active'
++                 INNER JOIN users viewer_u
++                   ON viewer_u.id = viewer_gm.user_id
++                  AND viewer_u.status = 'active'
++                 WHERE ls.group_id = :group_id
++                   AND ls.is_enabled = 1
++                   AND gm.status = 'active'
++                   AND tg.status = 'active'
++                   AND u.status = 'active'
++                   AND gl.consent_version = ls.consent_version
++                   AND gl.captured_at_utc >= ls.consent_updated_at_utc
++                   AND gl.received_at_utc >= ls.consent_updated_at_utc
++                   AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
++                   AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
++                   AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
++                 ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
++            );
++            $stmt->execute([
++                ':viewer_user_id' => $userId,
++                ':group_id' => $groupId,
++                ':ttl_received' => $ttlSeconds,
++                ':ttl_captured' => $ttlSeconds,
++                ':max_future_skew' => $maxFutureSkewSeconds,
++            ]);
++
++            $locations = [];
++            foreach ($stmt->fetchAll() as $row) {
++                $locations[] = [
++                    'user_id' => (int) $row['user_id'],
++                    'display_name' => (string) $row['display_name'],
++                    'role' => (string) $row['role'],
++                    'latitude' => (float) $row['latitude'],
++                    'longitude' => (float) $row['longitude'],
++                    'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
++                    'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
++                    'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
++                ];
++            }
+ 
+-        $serverTimeRaw = (string) $pdo->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f')")->fetchColumn();
+-        $serverTimeIso = LocationValidation::formatMysqlUtcToIso(substr($serverTimeRaw, 0, 23)) ?? '';
++            if ($startedTx && $pdo->inTransaction()) {
++                $pdo->commit();
++            }
+ 
+-        $stmt = $pdo->prepare(
+-            "SELECT gm.user_id,
+-                    u.full_name AS display_name,
+-                    gm.role,
+-                    gl.latitude,
+-                    gl.longitude,
+-                    gl.accuracy_m,
+-                    gl.captured_at_utc,
+-                    gl.received_at_utc
+-             FROM location_shares ls
+-             INNER JOIN group_members gm
+-               ON gm.group_id = ls.group_id AND gm.user_id = ls.user_id
+-             INNER JOIN tour_groups tg
+-               ON tg.id = gm.group_id
+-             INNER JOIN users u
+-               ON u.id = gm.user_id
+-             INNER JOIN group_locations gl
+-               ON gl.group_id = ls.group_id AND gl.user_id = ls.user_id
+-             WHERE ls.group_id = :group_id
+-               AND ls.is_enabled = 1
+-               AND gm.status = 'active'
+-               AND tg.status = 'active'
+-               AND u.status = 'active'
+-               AND gl.consent_version = ls.consent_version
+-               AND gl.captured_at_utc >= ls.consent_updated_at_utc
+-               AND gl.received_at_utc >= ls.consent_updated_at_utc
+-               AND gl.received_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_received SECOND
+-               AND gl.captured_at_utc >= UTC_TIMESTAMP(3) - INTERVAL :ttl_captured SECOND
+-               AND gl.captured_at_utc <= UTC_TIMESTAMP(3) + INTERVAL :max_future_skew SECOND
+-             ORDER BY FIELD(gm.role, 'leader', 'guide', 'member'), gl.received_at_utc DESC"
+-        );
+-        $stmt->execute([
+-            ':group_id' => $groupId,
+-            ':ttl_received' => $ttlSeconds,
+-            ':ttl_captured' => $ttlSeconds,
+-            ':max_future_skew' => $maxFutureSkewSeconds,
+-        ]);
+-
+-        $locations = [];
+-        foreach ($stmt->fetchAll() as $row) {
+-            $locations[] = [
+-                'user_id' => (int) $row['user_id'],
+-                'display_name' => (string) $row['display_name'],
+-                'role' => (string) $row['role'],
+-                'latitude' => (float) $row['latitude'],
+-                'longitude' => (float) $row['longitude'],
+-                'accuracy_m' => $row['accuracy_m'] === null ? null : (float) $row['accuracy_m'],
+-                'captured_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['captured_at_utc']) ?? '',
+-                'received_at_utc' => LocationValidation::formatMysqlUtcToIso((string) $row['received_at_utc']) ?? '',
++            return [
++                'group_id' => $groupId,
++                'server_time_utc' => $serverTimeIso,
++                'location_ttl_seconds' => $ttlSeconds,
++                'locations' => $locations,
+             ];
++        } catch (Throwable $e) {
++            if ($startedTx && $pdo->inTransaction()) {
++                $pdo->rollBack();
++            }
++            throw $e;
+         }
+-
+-        return [
+-            'group_id' => $groupId,
+-            'server_time_utc' => $serverTimeIso,
+-            'location_ttl_seconds' => $ttlSeconds,
+-            'locations' => $locations,
+-        ];
+     }
+ 
+     /**
+diff --git a/backend/docs/gps_api.postman_collection.json b/backend/docs/gps_api.postman_collection.json
+index 8cb264a..aea5107 100644
+--- a/backend/docs/gps_api.postman_collection.json
++++ b/backend/docs/gps_api.postman_collection.json
+@@ -1,18 +1,33 @@
+ {
+   "info": {
+     "name": "CMP177 - GPS & Location Sharing API (Thiß╗çn)",
+-    "description": "Postman Collection cho 4 REST API ph├ón hß╗ç GPS (Prompt 03). Sß╗¡ dß╗Ñng biß║┐n m├┤i tr╞░ß╗¥ng, kh├┤ng chß╗⌐a token hay mß║¡t khß║⌐u thß║¡t.",
++    "description": "Postman Collection cho 4 REST API ph├ón hß╗ç GPS (Prompt 03/04). Tß╗▒ ─æß╗Öng tß║ío timestamp UTC hiß╗çn tß║íi v├á ─æß╗ông bß╗Ö consent_version tß╗½ response. Kh├┤ng chß╗⌐a token hay mß║¡t khß║⌐u thß║¡t.",
+     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+   },
+   "variable": [
+     { "key": "base_url", "value": "http://127.0.0.1:8080" },
+     { "key": "bearer_token", "value": "YOUR_ACCESS_TOKEN" },
+     { "key": "group_id", "value": "10" },
+-    { "key": "consent_version", "value": "1" }
++    { "key": "consent_version", "value": "1" },
++    { "key": "captured_at_utc", "value": "" }
+   ],
+   "item": [
+     {
+       "name": "API 01 - Lß║Ñy trß║íng th├íi chia sß║╗ vß╗ï tr├¡",
++      "event": [
++        {
++          "listen": "test",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "const json = pm.response.json();",
++              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
++              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "}"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "GET",
+         "header": [
+@@ -29,6 +44,20 @@
+     },
+     {
+       "name": "API 02a - Bß║¡t chia sß║╗ vß╗ï tr├¡",
++      "event": [
++        {
++          "listen": "test",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "const json = pm.response.json();",
++              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number') {",
++              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "}"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "PUT",
+         "header": [
+@@ -71,6 +100,17 @@
+     },
+     {
+       "name": "API 03 - Gß╗¡i vß╗ï tr├¡ GPS c├í nh├ón",
++      "event": [
++        {
++          "listen": "prerequest",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "pm.collectionVariables.set('captured_at_utc', new Date().toISOString());"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "PUT",
+         "header": [
+@@ -80,7 +120,7 @@
+         ],
+         "body": {
+           "mode": "raw",
+-          "raw": "{\n  \"latitude\": 10.8017000,\n  \"longitude\": 106.7145000,\n  \"accuracy_m\": 8.5,\n  \"captured_at_utc\": \"2026-12-16T05:30:00.123Z\",\n  \"consent_version\": {{consent_version}}\n}"
++          "raw": "{\n  \"latitude\": 10.8017000,\n  \"longitude\": 106.7145000,\n  \"accuracy_m\": 8.5,\n  \"captured_at_utc\": \"{{captured_at_utc}}\",\n  \"consent_version\": {{consent_version}}\n}"
+         },
+         "url": {
+           "raw": "{{base_url}}/locations/me.php?group_id={{group_id}}",
+diff --git a/backend/tests/gps_api_integration_test.php b/backend/tests/gps_api_integration_test.php
+index 0c2804d..48f19a0 100644
+--- a/backend/tests/gps_api_integration_test.php
++++ b/backend/tests/gps_api_integration_test.php
+@@ -26,6 +26,7 @@ if (!preg_match('/^cmp177_gps_api_test_[a-f0-9]{8}$/', $dbName)) {
+ 
+ $rootDir = dirname(__DIR__, 2);
+ require_once $rootDir . '/backend/core/LocationRepository.php';
++require_once $rootDir . '/backend/core/LocationRateLimiter.php';
+ require_once $rootDir . '/backend/core/LocationApiException.php';
+ 
+ /**
+@@ -645,6 +646,45 @@ try {
+     $chk60 = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('location_shares','group_locations') AND CONSTRAINT_TYPE = 'CHECK'")->fetchColumn();
+     $check(60, 'Schema & Migration 005 t╞░╞íng th├¡ch 100% vß╗¢i API mß╗¢i', $chk60 === 5);
+ 
++    // 61: Prompt 04 (4.3) - Rate limiter gß║╖p lß╗ùi l╞░u trß╗» n├⌐m 503 RATE_LIMITER_UNAVAILABLE v├á kh├┤ng lß╗Ö ─æ╞░ß╗¥ng dß║½n m├íy chß╗º.
++    $badFileAsDir = tempnam(sys_get_temp_dir(), 'cmp177_rl_bad_');
++    $rl503Code = '';
++    $rl503Status = 0;
++    $rl503NoPathLeak = false;
++    try {
++        LocationRateLimiter::consume($badFileAsDir . DIRECTORY_SEPARATOR . 'sub', 1, 10, 5);
++    } catch (LocationApiException $e) {
++        $rl503Status = $e->getHttpStatus();
++        $rl503Code = $e->getErrorCode();
++        $rl503NoPathLeak = !str_contains($e->getMessage(), $badFileAsDir) && !str_contains($e->getMessage(), ':\\');
++    } finally {
++        if (is_string($badFileAsDir) && is_file($badFileAsDir)) {
++            @unlink($badFileAsDir);
++        }
++    }
++    $check(61, '[P04-4.3] Rate limiter lß╗ùi l╞░u trß╗» -> 503 RATE_LIMITER_UNAVAILABLE kh├┤ng lß╗Ö ─æ╞░ß╗¥ng dß║½n', $rl503Status === 503 && $rl503Code === 'RATE_LIMITER_UNAVAILABLE' && $rl503NoPathLeak);
++
++    // 62: Prompt 04 (4.3) - Rate limiter tß╗▒ phß╗Ñc hß╗ôi an to├án khi file JSON bß╗ï hß╗Ång.
++    $corruptRlDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cmp177_rl_corrupt_' . bin2hex(random_bytes(4));
++    mkdir($corruptRlDir, 0775, true);
++    $corruptKey = hash('sha256', 'gps_rl:99:10');
++    file_put_contents($corruptRlDir . DIRECTORY_SEPARATOR . $corruptKey . '.json', '{BROKEN_JSON');
++    $rlRec1 = LocationRateLimiter::consume($corruptRlDir, 99, 10, 1);
++    $rlRec2 = LocationRateLimiter::consume($corruptRlDir, 99, 10, 1);
++    @unlink($corruptRlDir . DIRECTORY_SEPARATOR . $corruptKey . '.json');
++    @rmdir($corruptRlDir);
++    $check(62, '[P04-4.3] Rate limiter phß╗Ñc hß╗ôi khi file JSON bß╗ï hß╗Ång v├á vß║½n giß╗¢i hß║ín tß║ºn suß║Ñt', $rlRec1['allowed'] === true && $rlRec2['allowed'] === false);
++
++    // 63: Prompt 04 (4.4) - Postman Collection d├╣ng timestamp ─æß╗Öng & ─æß╗ông bß╗Ö consent_version, kh├┤ng chß╗⌐a token thß║¡t.
++    $postmanRaw = file_get_contents($rootDir . '/backend/docs/gps_api.postman_collection.json') ?: '';
++    $postmanJson = json_decode($postmanRaw, true);
++    $okPostman = is_array($postmanJson)
++        && str_contains($postmanRaw, 'new Date().toISOString()')
++        && str_contains($postmanRaw, '{{captured_at_utc}}')
++        && str_contains($postmanRaw, "pm.collectionVariables.set('consent_version'")
++        && str_contains($postmanRaw, 'YOUR_ACCESS_TOKEN');
++    $check(63, '[P04-4.4] Postman Collection d├╣ng timestamp ─æß╗Öng & consent_version thß║¡t, kh├┤ng token thß║¡t', $okPostman);
++
+     // Dß╗ìn dß║╣p DB kiß╗âm thß╗¡ c├┤ lß║¡p.
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+ 
+diff --git a/lib/app/unified_shell.dart b/lib/app/unified_shell.dart
+index ad74508..713fd7a 100644
+--- a/lib/app/unified_shell.dart
++++ b/lib/app/unified_shell.dart
+@@ -358,13 +358,18 @@ class _UnifiedShellState extends State<UnifiedShell>
+                         subtitle: 'Chß╗¥ t├¡ch hß╗úp tß╗½ Thuß║¡n',
+                       ),
+                       InfoCard(
+-                        title: 'Bß║ún ─æß╗ô v├á vß╗ï tr├¡ c├í nh├ón',
+-                        subtitle: 'Xem bß║ún ─æß╗ô OpenStreetMap v├á ─æß╗ïnh vß╗ï GPS',
++                        title: 'Bß║ún ─æß╗ô v├á chia sß║╗ vß╗ï tr├¡',
++                        subtitle: 'Bß║ún ─æß╗ô OpenStreetMap, GPS c├í nh├ón v├á chia sß║╗ theo ─æo├án',
+                         icon: Icons.map_outlined,
+                         onTap: () => Navigator.of(context).push(
+                           MaterialPageRoute<void>(
+-                            builder: (_) =>
+-                                PersonalMapScreen(groupName: group?.groupName),
++                            builder: (_) => PersonalMapScreen(
++                              groupId: group?.groupId,
++                              groupName: group?.groupName,
++                              apiConfig: widget.http.config,
++                              authProvider: widget.auth,
++                              onSessionExpired: _logout,
++                            ),
+                           ),
+                         ),
+                       ),
+diff --git a/lib/features/map/controllers/location_sharing_controller.dart b/lib/features/map/controllers/location_sharing_controller.dart
+new file mode 100644
+index 0000000..b991a58
+--- /dev/null
++++ b/lib/features/map/controllers/location_sharing_controller.dart
+@@ -0,0 +1,739 @@
++import 'dart:async';
++
++import 'package:flutter/foundation.dart';
++import 'package:latlong2/latlong.dart';
++
++import '../../thien/contracts/thien_integrations.dart';
++import '../models/location_sharing_models.dart';
++import '../models/personal_location.dart';
++import '../services/location_api_service.dart';
++import '../services/pending_revoke_store.dart';
++import '../services/personal_gps_service.dart';
++
++/// C├íc trß║íng th├íi ─æß║ºy ─æß╗º cß╗ºa luß╗ông chia sß║╗ vß╗ï tr├¡ GPS theo ─æo├án (Prompt 04).
++enum LocationSharingPhase {
++  loading,
++  disabled,
++  enabling,
++  activeWaitingGps,
++  activeSharing,
++  activeGpsInterrupted,
++  disabling,
++  pendingServerDisable,
++  noGpsPermission,
++  noActiveGroup,
++  sessionExpired,
++  error,
++}
++
++/// ─Éiß╗üu phß╗æi to├án bß╗Ö trß║íng th├íi chia sß║╗ vß╗ï tr├¡, `consent_version`, v├▓ng ─æß╗¥i foreground,
++/// gß╗¡i GPS ─æß╗ïnh kß╗│ v├á chß╗æng race condition cho ph├ón hß╗ç cß╗ºa Thiß╗çn.
++class LocationSharingController extends ChangeNotifier {
++  LocationSharingController({
++    required AuthSessionProvider authProvider,
++    required LocationApiService apiService,
++    required PersonalGpsService gpsService,
++    PendingRevokeStore? pendingRevokeStore,
++    int? initialGroupId,
++    this.updateInterval = const Duration(seconds: 15),
++    this.minDistanceMeters = 10.0,
++    this.ttlSeconds = 180,
++    this.maxFutureSkewSeconds = 60,
++    DateTime Function()? clockUtc,
++    VoidCallback? onSessionExpired,
++  }) : _auth = authProvider,
++       _api = apiService,
++       _gps = gpsService,
++       _pendingRevokeStore = pendingRevokeStore ?? InMemoryPendingRevokeStore(),
++       _groupId = initialGroupId,
++       _clockUtc = clockUtc ?? (() => DateTime.now().toUtc()),
++       _sessionExpiredCallback = onSessionExpired;
++
++  final AuthSessionProvider _auth;
++  final LocationApiService _api;
++  final PersonalGpsService _gps;
++  final PendingRevokeStore _pendingRevokeStore;
++  final Duration updateInterval;
++  final double minDistanceMeters;
++  final int ttlSeconds;
++  final int maxFutureSkewSeconds;
++  final DateTime Function() _clockUtc;
++  final VoidCallback? _sessionExpiredCallback;
++
++  static const Distance _distance = Distance();
++
++  int? _groupId;
++  LocationSharingPhase _phase = LocationSharingPhase.loading;
++  LocationSharingState? _serverState;
++  DateTime? _lastConfirmedServerAtUtc;
++  PersonalLocation? _lastSentLocation;
++  DateTime? _lastSendAttemptAtUtc;
++  DateTime? _rateLimitUntilUtc;
++  String? _statusDetail;
++  LocationErrorType? _gpsErrorType;
++
++  int _generation = 0;
++  bool _disposed = false;
++  bool _isSendingLocation = false;
++  bool _isPausedInBackground = false;
++  StreamSubscription<PersonalLocation>? _gpsSubscription;
++  Timer? _heartbeatTimer;
++
++  int? get groupId => _groupId;
++  LocationSharingPhase get phase => _phase;
++  LocationSharingState? get serverState => _serverState;
++  int get consentVersion => _serverState?.consentVersion ?? 0;
++  bool get isServerSharingEnabled => _serverState?.isEnabled ?? false;
++  DateTime? get lastConfirmedServerAtUtc => _lastConfirmedServerAtUtc;
++  String? get statusDetail => _statusDetail;
++  LocationErrorType? get gpsErrorType => _gpsErrorType;
++  bool get isBusy =>
++      _phase == LocationSharingPhase.loading ||
++      _phase == LocationSharingPhase.enabling ||
++      _phase == LocationSharingPhase.disabling;
++
++  /// C├┤ng tß║»c chß╗ë bß║¡t khi trß║íng th├íi chia sß║╗ thß╗▒c sß╗▒ ─æang bß║¡t hoß║╖c ─æang bß║¡t/tß║»t chuyß╗ân tiß║┐p.
++  bool get switchValue =>
++      _phase == LocationSharingPhase.enabling ||
++      _phase == LocationSharingPhase.activeWaitingGps ||
++      _phase == LocationSharingPhase.activeSharing ||
++      _phase == LocationSharingPhase.activeGpsInterrupted;
++
++  bool get hasActiveTimer => _heartbeatTimer != null;
++  bool get hasActiveSubscription => _gpsSubscription != null;
++
++  String get statusLabel => switch (_phase) {
++    LocationSharingPhase.loading => '─Éang tß║úi trß║íng th├íi chia sß║╗...',
++    LocationSharingPhase.disabled => 'Ch╞░a chia sß║╗ vß╗ï tr├¡',
++    LocationSharingPhase.enabling => '─Éang bß║¡t chia sß║╗...',
++    LocationSharingPhase.activeWaitingGps => '─Éang chß╗¥ vß╗ï tr├¡ GPS',
++    LocationSharingPhase.activeSharing => '─Éang chia sß║╗ vß╗ï tr├¡ vß╗¢i ─æo├án',
++    LocationSharingPhase.activeGpsInterrupted =>
++      _statusDetail ?? 'Mß║Ñt kß║┐t nß╗æi ΓÇô tß║ím dß╗½ng cß║¡p nhß║¡t',
++    LocationSharingPhase.disabling => '─Éang tß║»t chia sß║╗...',
++    LocationSharingPhase.pendingServerDisable =>
++      '─É├ú dß╗½ng gß╗¡i vß╗ï tr├¡, ─æang chß╗¥ x├íc nhß║¡n tß║»t',
++    LocationSharingPhase.noGpsPermission =>
++      _gpsErrorType == LocationErrorType.serviceDisabled
++          ? 'Vui l├▓ng bß║¡t GPS'
++          : 'Ch╞░a cß║Ñp quyß╗ün GPS',
++    LocationSharingPhase.noActiveGroup => 'Bß║ín ch╞░a thuß╗Öc ─æo├án ─æang hoß║ít ─æß╗Öng',
++    LocationSharingPhase.sessionExpired => 'Phi├¬n ─æ─âng nhß║¡p ─æ├ú hß║┐t hß║ín',
++    LocationSharingPhase.error =>
++      _statusDetail ?? 'Kh├┤ng thß╗â kß║┐t nß╗æi m├íy chß╗º chia sß║╗ vß╗ï tr├¡',
++  };
++
++  /// Khß╗ƒi tß║ío v├á ─æß╗ông bß╗Ö trß║íng th├íi tß╗½ m├íy chß╗º (╞░u ti├¬n xß╗¡ l├╜ y├¬u cß║ºu tß║»t ─æang chß╗¥ nß║┐u c├│).
++  Future<void> initialize() async {
++    if (_disposed) return;
++    final gen = ++_generation;
++    _stopGpsTracking();
++
++    final session = _auth.currentSession;
++    if (session == null || session.accessToken.trim().isEmpty) {
++      _setState(LocationSharingPhase.sessionExpired);
++      return;
++    }
++
++    final gid = _groupId;
++    if (gid == null || gid <= 0) {
++      _serverState = null;
++      _setState(LocationSharingPhase.noActiveGroup);
++      return;
++    }
++
++    _setState(LocationSharingPhase.loading);
++
++    // ╞»u ti├¬n ─æß║⌐y y├¬u cß║ºu tß║»t chia sß║╗ ─æang chß╗¥ (tß╗½ l├║c mß║Ñt mß║íng) tr╞░ß╗¢c khi ─æß╗ông bß╗Ö.
++    final hasPending = await _pendingRevokeStore.hasPendingRevoke(
++      userId: session.userId,
++      groupId: gid,
++    );
++    if (!_isGenerationValid(gen)) return;
++    if (hasPending) {
++      await _flushPendingRevoke(
++        userId: session.userId,
++        groupId: gid,
++        generation: gen,
++      );
++      return;
++    }
++
++    await _syncFromServer(groupId: gid, generation: gen);
++  }
++
++  /// ─Éß╗òi ─æo├án hiß╗çn tß║íi: dß╗½ng ngay GPS, hß╗ºy phi├¬n c┼⌐, x├│a consent_version c┼⌐ v├á ─æß╗ông bß╗Ö ─æo├án mß╗¢i.
++  Future<void> switchGroup(int? newGroupId) async {
++    if (_disposed || _groupId == newGroupId) return;
++    _groupId = newGroupId;
++    _serverState = null;
++    _lastConfirmedServerAtUtc = null;
++    _lastSentLocation = null;
++    _rateLimitUntilUtc = null;
++    _statusDetail = null;
++    _gpsErrorType = null;
++    await initialize();
++  }
++
++  /// Bß║¡t chia sß║╗ vß╗ï tr├¡ theo ─æ├║ng luß╗ông 12 b╞░ß╗¢c (Prompt 04 mß╗Ñc VII).
++  Future<void> enableSharing() async {
++    if (_disposed || _phase == LocationSharingPhase.enabling) return;
++
++    final session = _auth.currentSession;
++    if (session == null || session.accessToken.trim().isEmpty) {
++      _setState(LocationSharingPhase.sessionExpired);
++      _sessionExpiredCallback?.call();
++      return;
++    }
++
++    final gid = _groupId;
++    if (gid == null || gid <= 0) {
++      _setState(LocationSharingPhase.noActiveGroup);
++      return;
++    }
++
++    // Kh├┤ng cho bß║¡t lß║íi tr╞░ß╗¢c khi xß╗¡ l├╜ xong y├¬u cß║ºu thu hß╗ôi ─æang chß╗¥.
++    final hasPending = await _pendingRevokeStore.hasPendingRevoke(
++      userId: session.userId,
++      groupId: gid,
++    );
++    if (_disposed) return;
++    if (hasPending) {
++      final gen = ++_generation;
++      await _flushPendingRevoke(
++        userId: session.userId,
++        groupId: gid,
++        generation: gen,
++      );
++      if (!_isGenerationValid(gen) ||
++          _phase == LocationSharingPhase.pendingServerDisable) {
++        return;
++      }
++    }
++
++    final gen = ++_generation;
++    _stopGpsTracking();
++    _gpsErrorType = null;
++    _statusDetail = null;
++    _setState(LocationSharingPhase.enabling);
++
++    // Kiß╗âm tra GPS service & quyß╗ün truy cß║¡p vß╗ï tr├¡ tr╞░ß╗¢c khi bß║¡t tr├¬n m├íy chß╗º.
++    final initialFix = await _gps.getCurrentLocation();
++    if (!_isGenerationValid(gen)) return;
++
++    if (!initialFix.isSuccess || initialFix.location == null) {
++      _gpsErrorType = initialFix.errorType;
++      _statusDetail = initialFix.errorMessage;
++      if (initialFix.errorType == LocationErrorType.serviceDisabled ||
++          initialFix.errorType == LocationErrorType.permissionDenied ||
++          initialFix.errorType == LocationErrorType.permissionDeniedForever) {
++        _setState(LocationSharingPhase.noGpsPermission);
++      } else {
++        _setState(LocationSharingPhase.error);
++      }
++      return;
++    }
++
++    try {
++      final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
++      if (!_isGenerationValid(gen)) return;
++
++      _serverState = state;
++      _lastConfirmedServerAtUtc = null;
++      _lastSentLocation = null;
++      _rateLimitUntilUtc = null;
++
++      if (!state.isEnabled || state.consentVersion < 1) {
++        _setState(LocationSharingPhase.disabled);
++        return;
++      }
++
++      _setState(LocationSharingPhase.activeWaitingGps);
++      _startForegroundGpsLoop(groupId: gid, generation: gen);
++
++      // Gß╗¡i tß╗ìa ─æß╗Ö hß╗úp lß╗ç ─æß║ºu ti├¬n (nß║┐u timestamp lß║Ñy sau consent_updated_at_utc,
++      // ng╞░ß╗úc lß║íi lß║Ñy mß║½u mß╗¢i ngay sau khi m├íy chß╗º x├íc nhß║¡n bß║¡t ─æß╗â khß╗¢p quy tß║»c backend).
++      final firstLoc = initialFix.location!;
++      final consentTime = state.consentUpdatedAtUtc;
++      if (consentTime != null &&
++          firstLoc.capturedAt.toUtc().isBefore(consentTime)) {
++        final freshFix = await _gps.getCurrentLocation();
++        if (!_isGenerationValid(gen)) return;
++        if (freshFix.isSuccess && freshFix.location != null) {
++          await _maybeSendLocation(
++            location: freshFix.location!,
++            groupId: gid,
++            generation: gen,
++            force: true,
++          );
++        } else {
++          _gpsErrorType = freshFix.errorType;
++          _statusDetail =
++              freshFix.errorMessage ?? '─Éang chß╗¥ vß╗ï tr├¡ GPS hß╗úp lß╗ç.';
++          _setState(LocationSharingPhase.activeGpsInterrupted);
++        }
++      } else {
++        await _maybeSendLocation(
++          location: firstLoc,
++          groupId: gid,
++          generation: gen,
++          force: true,
++        );
++      }
++    } on LocationApiException catch (e) {
++      if (!_isGenerationValid(gen)) return;
++      if (e.kind == LocationApiErrorKind.timeout) {
++        // Nß║┐u bß║¡t bß╗ï timeout, ─æß╗ông bß╗Ö lß║íi trß║íng th├íi m├íy chß╗º tr╞░ß╗¢c khi kß║┐t luß║¡n.
++        await _syncFromServer(groupId: gid, generation: gen);
++        return;
++      }
++      _handleApiError(e, whileSharing: false);
++    }
++  }
++
++  /// Tß║»t chia sß║╗ vß╗ï tr├¡: dß╗½ng GPS cß╗Ñc bß╗Ö ngay lß║¡p tß╗⌐c, hß╗ºy phi├¬n v├á x├íc nhß║¡n vß╗¢i m├íy chß╗º.
++  Future<void> disableSharing() async {
++    if (_disposed) return;
++
++    final gen = ++_generation;
++    _stopGpsTracking();
++    _lastConfirmedServerAtUtc = null;
++    _lastSentLocation = null;
++    _rateLimitUntilUtc = null;
++    _statusDetail = null;
++    _gpsErrorType = null;
++
++    final session = _auth.currentSession;
++    final gid = _groupId;
++    if (session == null || session.accessToken.trim().isEmpty) {
++      _serverState = null;
++      _setState(LocationSharingPhase.sessionExpired);
++      return;
++    }
++    if (gid == null || gid <= 0) {
++      _serverState = null;
++      _setState(LocationSharingPhase.noActiveGroup);
++      return;
++    }
++
++    _setState(LocationSharingPhase.disabling);
++
++    try {
++      final state = await _api.setSharingEnabled(
++        groupId: gid,
++        isEnabled: false,
++      );
++      if (!_isGenerationValid(gen)) return;
++
++      await _pendingRevokeStore.clearPendingRevoke(
++        userId: session.userId,
++        groupId: gid,
++      );
++      if (!_isGenerationValid(gen)) return;
++
++      _serverState = state;
++      _setState(LocationSharingPhase.disabled);
++    } on LocationApiException catch (e) {
++      if (!_isGenerationValid(gen)) return;
++      if (e.isNetworkOrTimeout) {
++        await _pendingRevokeStore.markPendingRevoke(
++          userId: session.userId,
++          groupId: gid,
++        );
++        if (!_isGenerationValid(gen)) return;
++        _statusDetail = '─É├ú dß╗½ng gß╗¡i vß╗ï tr├¡ tr├¬n thiß║┐t bß╗ï. Sß║╜ x├íc nhß║¡n tß║»t vß╗¢i m├íy chß╗º khi c├│ mß║íng.';
++        _setState(LocationSharingPhase.pendingServerDisable);
++        return;
++      }
++      _handleApiError(e, whileSharing: false);
++    }
++  }
++
++  /// Khi ß╗⌐ng dß╗Ñng chuyß╗ân background: dß╗½ng ngay GPS v├á timer, kh├┤ng tuy├¬n bß╗æ ─æang ph├ít trß╗▒c tiß║┐p.
++  void onAppPaused() {
++    if (_disposed) return;
++    _isPausedInBackground = true;
++    _generation++;
++    _stopGpsTracking();
++    if (switchValue) {
++      _statusDetail = 'Tß║ím dß╗½ng cß║¡p nhß║¡t khi ß╗⌐ng dß╗Ñng ß╗ƒ nß╗ün.';
++      _setState(LocationSharingPhase.activeGpsInterrupted);
++    }
++  }
++
++  /// Khi ß╗⌐ng dß╗Ñng quay lß║íi foreground: xß╗¡ l├╜ pending revoke v├á ─æß╗ông bß╗Ö lß║íi m├íy chß╗º.
++  Future<void> onAppResumed() async {
++    if (_disposed || !_isPausedInBackground) return;
++    _isPausedInBackground = false;
++    await initialize();
++  }
++
++  /// Cß╗æ gß║»ng thu hß╗ôi chia sß║╗ tr╞░ß╗¢c khi ─æ─âng xuß║Ñt vß╗¢i timeout ngß║»n (kh├┤ng chß║╖n ─æ─âng xuß║Ñt khi offline).
++  Future<bool> revokeBeforeLogout() async {
++    _generation++;
++    _stopGpsTracking();
++
++    final session = _auth.currentSession;
++    final gid = _groupId;
++    if (session == null ||
++        session.accessToken.trim().isEmpty ||
++        gid == null ||
++        gid <= 0) {
++      return true;
++    }
++
++    final needsRevoke =
++        isServerSharingEnabled ||
++        _phase == LocationSharingPhase.pendingServerDisable ||
++        await _pendingRevokeStore.hasPendingRevoke(
++          userId: session.userId,
++          groupId: gid,
++        );
++    if (!needsRevoke) {
++      return true;
++    }
++
++    try {
++      await _api.setSharingEnabled(
++        groupId: gid,
++        isEnabled: false,
++        overrideAccessToken: session.accessToken,
++        timeout: const Duration(seconds: 4),
++      );
++      await _pendingRevokeStore.clearPendingRevoke(
++        userId: session.userId,
++        groupId: gid,
++      );
++      _serverState = null;
++      _setState(LocationSharingPhase.disabled);
++      return true;
++    } on LocationApiException catch (e) {
++      if (e.isNetworkOrTimeout) {
++        await _pendingRevokeStore.markPendingRevoke(
++          userId: session.userId,
++          groupId: gid,
++        );
++      }
++      return false;
++    } catch (_) {
++      return false;
++    }
++  }
++
++  Future<bool> openLocationSettings() => _gps.openLocationSettings();
++
++  Future<bool> openAppSettings() => _gps.openAppSettings();
++
++  Future<void> _flushPendingRevoke({
++    required int userId,
++    required int groupId,
++    required int generation,
++  }) async {
++    _setState(LocationSharingPhase.disabling);
++    try {
++      final state = await _api.setSharingEnabled(
++        groupId: groupId,
++        isEnabled: false,
++      );
++      if (!_isGenerationValid(generation)) return;
++      await _pendingRevokeStore.clearPendingRevoke(
++        userId: userId,
++        groupId: groupId,
++      );
++      if (!_isGenerationValid(generation)) return;
++      _serverState = state;
++      _statusDetail = null;
++      _setState(LocationSharingPhase.disabled);
++    } on LocationApiException catch (e) {
++      if (!_isGenerationValid(generation)) return;
++      if (e.isNetworkOrTimeout) {
++        _statusDetail = '─É├ú dß╗½ng gß╗¡i vß╗ï tr├¡ tr├¬n thiß║┐t bß╗ï, ch╞░a li├¬n lß║íc ─æ╞░ß╗úc m├íy chß╗º ─æß╗â x├íc nhß║¡n tß║»t.';
++        _setState(LocationSharingPhase.pendingServerDisable);
++        return;
++      }
++      if (e.kind == LocationApiErrorKind.forbidden) {
++        // Kh├┤ng c├▓n thuß╗Öc ─æo├án th├¼ kh├┤ng cß║ºn giß╗» cß╗¥ chß╗¥ nß╗»a.
++        await _pendingRevokeStore.clearPendingRevoke(
++          userId: userId,
++          groupId: groupId,
++        );
++      }
++      _handleApiError(e, whileSharing: false);
++    }
++  }
++
++  Future<void> _syncFromServer({
++    required int groupId,
++    required int generation,
++  }) async {
++    try {
++      final state = await _api.getSharingState(groupId: groupId);
++      if (!_isGenerationValid(generation)) return;
++      _serverState = state;
++      _statusDetail = null;
++      _gpsErrorType = null;
++
++      if (!state.isEnabled || state.consentVersion < 1) {
++        _stopGpsTracking();
++        _lastConfirmedServerAtUtc = null;
++        _setState(LocationSharingPhase.disabled);
++        return;
++      }
++
++      // M├íy chß╗º x├íc nhß║¡n ─æang bß║¡t: kiß╗âm tra lß║íi quyß╗ün GPS tr╞░ß╗¢c khi ph├ít tiß║┐p ß╗ƒ foreground.
++      final fix = await _gps.getCurrentLocation();
++      if (!_isGenerationValid(generation)) return;
++      if (!fix.isSuccess || fix.location == null) {
++        _gpsErrorType = fix.errorType;
++        _statusDetail = fix.errorMessage;
++        _setState(LocationSharingPhase.activeGpsInterrupted);
++        return;
++      }
++
++      _setState(LocationSharingPhase.activeWaitingGps);
++      _startForegroundGpsLoop(groupId: groupId, generation: generation);
++      await _maybeSendLocation(
++        location: fix.location!,
++        groupId: groupId,
++        generation: generation,
++        force: true,
++      );
++    } on LocationApiException catch (e) {
++      if (!_isGenerationValid(generation)) return;
++      _handleApiError(e, whileSharing: false);
++    }
++  }
++
++  void _startForegroundGpsLoop({
++    required int groupId,
++    required int generation,
++  }) {
++    // Lu├┤n hß╗ºy timer & subscription c┼⌐ ─æß╗â ─æß║úm bß║úo kh├┤ng bao giß╗¥ r├▓ rß╗ë hoß║╖c nh├ón ─æ├┤i.
++    _stopGpsTracking();
++
++    _gpsSubscription = _gps
++        .watchPosition(distanceFilterMeters: minDistanceMeters.round())
++        .listen(
++          (location) {
++            if (!_isGenerationValid(generation)) return;
++            unawaited(
++              _maybeSendLocation(
++                location: location,
++                groupId: groupId,
++                generation: generation,
++              ),
++            );
++          },
++          onError: (_) {
++            if (!_isGenerationValid(generation)) return;
++            _statusDetail = 'T├¡n hiß╗çu GPS tß║ím gi├ín ─æoß║ín.';
++            _setState(LocationSharingPhase.activeGpsInterrupted);
++          },
++        );
++
++    // Timer ─æß╗ïnh kß╗│ gi├║p ng╞░ß╗¥i d├╣ng ─æß╗⌐ng y├¬n vß║½n lß║Ñy mß║½u GPS mß╗¢i v├á kh├┤ng bß╗ï hß║┐t hß║ín TTL sai.
++    _heartbeatTimer = Timer.periodic(updateInterval, (_) {
++      if (!_isGenerationValid(generation)) return;
++      unawaited(_pollFreshSample(groupId: groupId, generation: generation));
++    });
++  }
++
++  Future<void> _pollFreshSample({
++    required int groupId,
++    required int generation,
++  }) async {
++    if (_isSendingLocation || !_isGenerationValid(generation)) return;
++    final res = await _gps.getCurrentLocation();
++    if (!_isGenerationValid(generation)) return;
++    if (!res.isSuccess || res.location == null) {
++      _gpsErrorType = res.errorType;
++      _statusDetail = res.errorMessage ?? 'Kh├┤ng lß║Ñy ─æ╞░ß╗úc t├¡n hiß╗çu GPS mß╗¢i.';
++      _setState(LocationSharingPhase.activeGpsInterrupted);
++      return;
++    }
++    await _maybeSendLocation(
++      location: res.location!,
++      groupId: groupId,
++      generation: generation,
++    );
++  }
++
++  Future<void> _maybeSendLocation({
++    required PersonalLocation location,
++    required int groupId,
++    required int generation,
++    bool force = false,
++  }) async {
++    if (!_isGenerationValid(generation) || _isSendingLocation) return;
++
++    final state = _serverState;
++    if (state == null || !state.isEnabled || state.consentVersion < 1) {
++      return;
++    }
++
++    final now = _clockUtc();
++    if (_rateLimitUntilUtc != null && now.isBefore(_rateLimitUntilUtc!)) {
++      return;
++    }
++
++    // Kiß╗âm tra tß╗ìa ─æß╗Ö, ─æß╗Ö ch├¡nh x├íc v├á ─æß╗Ö t╞░╞íi cß╗Ñc bß╗Ö tr╞░ß╗¢c khi gß╗¡i.
++    if (!_isValidCoordinate(location)) {
++      return;
++    }
++
++    final capturedUtc = location.capturedAt.toUtc();
++    final ageSeconds = now.difference(capturedUtc).inSeconds;
++    if (ageSeconds > ttlSeconds || ageSeconds < -maxFutureSkewSeconds) {
++      // Kh├┤ng gß╗¡i lß║íi tß╗ìa ─æß╗Ö offline ─æ├ú qu├í hß║ín hoß║╖c ─æß╗ông hß╗ô t╞░╞íng lai bß║Ñt hß╗úp l├╜.
++      return;
++    }
++
++    if (!force && _lastSendAttemptAtUtc != null) {
++      final elapsed = now.difference(_lastSendAttemptAtUtc!);
++      final movedMeters = _lastSentLocation == null
++          ? double.infinity
++          : _distance.as(
++              LengthUnit.Meter,
++              _lastSentLocation!.latLng,
++              location.latLng,
++            );
++      if (elapsed < updateInterval && movedMeters < minDistanceMeters) {
++        return;
++      }
++    }
++
++    _isSendingLocation = true;
++    _lastSendAttemptAtUtc = now;
++
++    try {
++      final result = await _api.updateMyLocation(
++        LocationUpdateRequest(
++          groupId: groupId,
++          latitude: location.latitude,
++          longitude: location.longitude,
++          accuracyM: location.accuracyMeters,
++          capturedAtUtc: capturedUtc,
++          consentVersion: state.consentVersion,
++        ),
++      );
++      if (!_isGenerationValid(generation)) return;
++
++      _lastSentLocation = location;
++      _lastConfirmedServerAtUtc = result.receivedAtUtc;
++      _gpsErrorType = null;
++      _statusDetail = null;
++      _setState(LocationSharingPhase.activeSharing);
++    } on LocationApiException catch (e) {
++      if (!_isGenerationValid(generation)) return;
++      if (e.kind == LocationApiErrorKind.rateLimited) {
++        final waitSec = (e.retryAfterSeconds ?? 15).clamp(1, 120);
++        _rateLimitUntilUtc = _clockUtc().add(Duration(seconds: waitSec));
++        _statusDetail =
++            'Gß╗¡i vß╗ï tr├¡ h╞íi nhanh, tß║ím chß╗¥ ${waitSec}s theo giß╗¢i hß║ín m├íy chß╗º.';
++        _setState(LocationSharingPhase.activeGpsInterrupted);
++        return;
++      }
++      if (e.kind == LocationApiErrorKind.sharingDisabled ||
++          e.kind == LocationApiErrorKind.consentVersionMismatch) {
++        // Dß╗½ng gß╗¡i GPS ngay v├á ─æß╗ông bß╗Ö lß║íi trß║íng th├íi tß╗½ m├íy chß╗º.
++        _stopGpsTracking();
++        await _syncFromServer(groupId: groupId, generation: generation);
++        return;
++      }
++      _handleApiError(e, whileSharing: true);
++    } finally {
++      _isSendingLocation = false;
++    }
++  }
++
++  bool _isValidCoordinate(PersonalLocation loc) {
++    if (loc.latitude.isNaN ||
++        loc.latitude.isInfinite ||
++        loc.latitude < -90 ||
++        loc.latitude > 90) {
++      return false;
++    }
++    if (loc.longitude.isNaN ||
++        loc.longitude.isInfinite ||
++        loc.longitude < -180 ||
++        loc.longitude > 180) {
++      return false;
++    }
++    if (loc.accuracyMeters.isNaN ||
++        loc.accuracyMeters.isInfinite ||
++        loc.accuracyMeters < 0 ||
++        loc.accuracyMeters > 999999.99) {
++      return false;
++    }
++    return true;
++  }
++
++  void _handleApiError(
++    LocationApiException error, {
++    required bool whileSharing,
++  }) {
++    switch (error.kind) {
++      case LocationApiErrorKind.unauthorized:
++        _stopGpsTracking();
++        _serverState = null;
++        _statusDetail = error.message;
++        _setState(LocationSharingPhase.sessionExpired);
++        _sessionExpiredCallback?.call();
++      case LocationApiErrorKind.forbidden:
++        _stopGpsTracking();
++        _serverState = null;
++        _statusDetail = error.message;
++        _setState(LocationSharingPhase.noActiveGroup);
++      case LocationApiErrorKind.network:
++      case LocationApiErrorKind.timeout:
++        _statusDetail = 'Mß║Ñt kß║┐t nß╗æi ΓÇô tß║ím dß╗½ng cß║¡p nhß║¡t';
++        if (whileSharing && isServerSharingEnabled) {
++          _setState(LocationSharingPhase.activeGpsInterrupted);
++        } else {
++          _setState(LocationSharingPhase.error);
++        }
++      case LocationApiErrorKind.sharingDisabled:
++        _stopGpsTracking();
++        _statusDetail = error.message;
++        _setState(LocationSharingPhase.disabled);
++      case LocationApiErrorKind.consentVersionMismatch:
++      case LocationApiErrorKind.validation:
++      case LocationApiErrorKind.rateLimited:
++      case LocationApiErrorKind.server:
++        _statusDetail = error.message;
++        if (whileSharing && isServerSharingEnabled) {
++          _setState(LocationSharingPhase.activeGpsInterrupted);
++        } else {
++          _setState(LocationSharingPhase.error);
++        }
++    }
++  }
++
++  bool _isGenerationValid(int generation) =>
++      !_disposed && generation == _generation;
++
++  void _stopGpsTracking() {
++    _heartbeatTimer?.cancel();
++    _heartbeatTimer = null;
++    final sub = _gpsSubscription;
++    _gpsSubscription = null;
++    if (sub != null) {
++      unawaited(sub.cancel());
++    }
++  }
++
++  void _setState(LocationSharingPhase next) {
++    _phase = next;
++    if (!_disposed) {
++      notifyListeners();
++    }
++  }
++
++  @override
++  void dispose() {
++    _disposed = true;
++    _generation++;
++    _stopGpsTracking();
++    super.dispose();
++  }
++}
+diff --git a/lib/features/map/models/location_sharing_models.dart b/lib/features/map/models/location_sharing_models.dart
+new file mode 100644
+index 0000000..d887df1
+--- /dev/null
++++ b/lib/features/map/models/location_sharing_models.dart
+@@ -0,0 +1,195 @@
++/// Trß║íng th├íi chia sß║╗ vß╗ï tr├¡ ─æ╞░ß╗úc x├íc nhß║¡n tß╗½ PHP REST API (MySQL).
++class LocationSharingState {
++  const LocationSharingState({
++    required this.groupId,
++    required this.isEnabled,
++    required this.consentVersion,
++    required this.consentUpdatedAtUtc,
++  });
++
++  final int groupId;
++  final bool isEnabled;
++  final int consentVersion;
++  final DateTime? consentUpdatedAtUtc;
++
++  factory LocationSharingState.fromJson(Map<String, dynamic> json) {
++    final rawGroupId = json['group_id'];
++    final rawEnabled = json['is_enabled'];
++    final rawVersion = json['consent_version'];
++    final rawUpdated = json['consent_updated_at_utc'];
++
++    if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
++      throw const FormatException('Dß╗» liß╗çu trß║íng th├íi chia sß║╗ kh├┤ng hß╗úp lß╗ç.');
++    }
++
++    DateTime? parsedUpdated;
++    if (rawUpdated != null) {
++      if (rawUpdated is! String) {
++        throw const FormatException(
++          'Thß╗¥i ─æiß╗âm consent_updated_at_utc sai kiß╗âu.',
++        );
++      }
++      parsedUpdated = DateTime.parse(rawUpdated).toUtc();
++    }
++
++    return LocationSharingState(
++      groupId: rawGroupId.toInt(),
++      isEnabled: rawEnabled,
++      consentVersion: rawVersion.toInt(),
++      consentUpdatedAtUtc: parsedUpdated,
++    );
++  }
++}
++
++/// Payload gß╗¡i tß╗ìa ─æß╗Ö GPS c├í nh├ón l├¬n API 03 (`PUT /locations/me.php`).
++/// Kh├┤ng chß╗⌐a `user_id` hoß║╖c `role` ΓÇö m├íy chß╗º lu├┤n lß║Ñy danh t├¡nh tß╗½ Bearer token.
++class LocationUpdateRequest {
++  const LocationUpdateRequest({
++    required this.groupId,
++    required this.latitude,
++    required this.longitude,
++    required this.accuracyM,
++    required this.capturedAtUtc,
++    required this.consentVersion,
++  });
++
++  final int groupId;
++  final double latitude;
++  final double longitude;
++  final double? accuracyM;
++  final DateTime capturedAtUtc;
++  final int consentVersion;
++
++  Map<String, dynamic> toJson() {
++    final utc = capturedAtUtc.toUtc();
++    return <String, dynamic>{
++      'latitude': double.parse(latitude.toStringAsFixed(7)),
++      'longitude': double.parse(longitude.toStringAsFixed(7)),
++      'accuracy_m': accuracyM == null
++          ? null
++          : double.parse(accuracyM!.toStringAsFixed(2)),
++      'captured_at_utc': formatUtcIso8601Ms(utc),
++      'consent_version': consentVersion,
++    };
++  }
++
++  static String formatUtcIso8601Ms(DateTime dt) {
++    final u = dt.toUtc();
++    final y = u.year.toString().padLeft(4, '0');
++    final m = u.month.toString().padLeft(2, '0');
++    final d = u.day.toString().padLeft(2, '0');
++    final h = u.hour.toString().padLeft(2, '0');
++    final min = u.minute.toString().padLeft(2, '0');
++    final s = u.second.toString().padLeft(2, '0');
++    final ms = u.millisecond.toString().padLeft(3, '0');
++    return '$y-$m-${d}T$h:$min:$s.${ms}Z';
++  }
++}
++
++enum LocationUpdateStatus { updated, ignoredStaleOrDuplicate }
++
++/// Kß║┐t quß║ú phß║ún hß╗ôi tß╗½ API 03 (`PUT /locations/me.php`).
++class LocationUpdateResult {
++  const LocationUpdateResult({
++    required this.status,
++    required this.groupId,
++    required this.userId,
++    required this.consentVersion,
++    required this.latitude,
++    required this.longitude,
++    required this.accuracyM,
++    required this.capturedAtUtc,
++    required this.receivedAtUtc,
++  });
++
++  final LocationUpdateStatus status;
++  final int groupId;
++  final int userId;
++  final int consentVersion;
++  final double latitude;
++  final double longitude;
++  final double? accuracyM;
++  final DateTime capturedAtUtc;
++  final DateTime receivedAtUtc;
++
++  factory LocationUpdateResult.fromJson(Map<String, dynamic> json) {
++    final rawStatus = json['status'];
++    final rawGroupId = json['group_id'];
++    final rawUserId = json['user_id'];
++    final rawVersion = json['consent_version'];
++    final rawLat = json['latitude'];
++    final rawLng = json['longitude'];
++    final rawAcc = json['accuracy_m'];
++    final rawCap = json['captured_at_utc'];
++    final rawRec = json['received_at_utc'];
++
++    if (rawStatus is! String ||
++        rawGroupId is! num ||
++        rawUserId is! num ||
++        rawVersion is! num ||
++        rawLat is! num ||
++        rawLng is! num ||
++        rawCap is! String ||
++        rawRec is! String) {
++      throw const FormatException(
++        'Dß╗» liß╗çu phß║ún hß╗ôi cß║¡p nhß║¡t GPS kh├┤ng hß╗úp lß╗ç.',
++      );
++    }
++
++    final LocationUpdateStatus status;
++    if (rawStatus == 'updated') {
++      status = LocationUpdateStatus.updated;
++    } else if (rawStatus == 'ignored_stale_or_duplicate') {
++      status = LocationUpdateStatus.ignoredStaleOrDuplicate;
++    } else {
++      throw FormatException('Trß║íng th├íi cß║¡p nhß║¡t GPS kh├┤ng hß╗úp lß╗ç: $rawStatus');
++    }
++
++    return LocationUpdateResult(
++      status: status,
++      groupId: rawGroupId.toInt(),
++      userId: rawUserId.toInt(),
++      consentVersion: rawVersion.toInt(),
++      latitude: rawLat.toDouble(),
++      longitude: rawLng.toDouble(),
++      accuracyM: rawAcc is num ? rawAcc.toDouble() : null,
++      capturedAtUtc: DateTime.parse(rawCap).toUtc(),
++      receivedAtUtc: DateTime.parse(rawRec).toUtc(),
++    );
++  }
++}
++
++enum LocationApiErrorKind {
++  network,
++  timeout,
++  unauthorized,
++  forbidden,
++  sharingDisabled,
++  consentVersionMismatch,
++  validation,
++  rateLimited,
++  server,
++}
++
++class LocationApiException implements Exception {
++  const LocationApiException({
++    required this.kind,
++    required this.code,
++    required this.message,
++    this.statusCode,
++    this.retryAfterSeconds,
++  });
++
++  final LocationApiErrorKind kind;
++  final String code;
++  final String message;
++  final int? statusCode;
++  final int? retryAfterSeconds;
++
++  bool get isNetworkOrTimeout =>
++      kind == LocationApiErrorKind.network ||
++      kind == LocationApiErrorKind.timeout;
++
++  @override
++  String toString() => 'LocationApiException($code): $message';
++}
+diff --git a/lib/features/map/screens/personal_map_screen.dart b/lib/features/map/screens/personal_map_screen.dart
+index 00c9838..d81ddd3 100644
+--- a/lib/features/map/screens/personal_map_screen.dart
++++ b/lib/features/map/screens/personal_map_screen.dart
+@@ -5,19 +5,30 @@ import 'package:intl/intl.dart';
+ import 'package:latlong2/latlong.dart';
+ import 'package:material_ui/material_ui.dart';
+ 
++import '../../thien/contracts/thien_integrations.dart';
++import '../../thien/services/thien_api_config.dart';
+ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
++import '../controllers/location_sharing_controller.dart';
+ import '../controllers/personal_map_controller.dart';
+ import '../models/personal_location.dart';
++import '../services/location_api_service.dart';
++import '../services/pending_revoke_store.dart';
+ import '../services/personal_gps_service.dart';
++import '../widgets/location_sharing_panel.dart';
+ 
+-/// M├án h├¼nh bß║ún ─æß╗ô OpenStreetMap v├á ─æß╗ïnh vß╗ï GPS c├í nh├ón (Giai ─æoß║ín 1).
++/// M├án h├¼nh bß║ún ─æß╗ô OpenStreetMap, ─æß╗ïnh vß╗ï GPS c├í nh├ón v├á chia sß║╗ vß╗ï tr├¡ theo ─æo├án (Giai ─æoß║ín 1 & 4).
+ class PersonalMapScreen extends StatefulWidget {
+   const PersonalMapScreen({
+     super.key,
++    this.groupId,
+     this.groupName,
+     this.gpsService,
+     this.tileProvider,
+     this.autoLocateOnStart = true,
++    this.sharingController,
++    this.apiConfig,
++    this.authProvider,
++    this.onSessionExpired,
+   });
+ 
+   static const String osmTileUrl =
+@@ -29,36 +40,92 @@ class PersonalMapScreen extends StatefulWidget {
+   static const double minZoom = 3.0;
+   static const double maxZoom = 19.0;
+ 
++  final int? groupId;
+   final String? groupName;
+   final PersonalGpsService? gpsService;
+   final TileProvider? tileProvider;
+   final bool autoLocateOnStart;
++  final LocationSharingController? sharingController;
++  final ThienApiConfig? apiConfig;
++  final AuthSessionProvider? authProvider;
++  final VoidCallback? onSessionExpired;
+ 
+   @override
+   State<PersonalMapScreen> createState() => _PersonalMapScreenState();
+ }
+ 
+-class _PersonalMapScreenState extends State<PersonalMapScreen> {
++class _PersonalMapScreenState extends State<PersonalMapScreen>
++    with WidgetsBindingObserver {
++  late final PersonalGpsService _gpsService;
+   late final PersonalMapController _controller;
+   late final MapController _mapController;
++  LocationSharingController? _sharingController;
++  HttpLocationApiService? _ownedApiService;
++  SqlitePendingRevokeStore? _ownedRevokeStore;
++  bool _ownsSharingController = false;
+   int _tileReloadVersion = 0;
+ 
+   @override
+   void initState() {
+     super.initState();
+-    _controller = PersonalMapController(gpsService: widget.gpsService);
++    WidgetsBinding.instance.addObserver(this);
++    _gpsService = widget.gpsService ?? const GeolocatorPersonalGpsService();
++    _controller = PersonalMapController(gpsService: _gpsService);
+     _mapController = MapController();
+-    if (widget.autoLocateOnStart) {
+-      WidgetsBinding.instance.addPostFrameCallback((_) {
+-        if (mounted) {
+-          unawaited(_locateAndCenter());
+-        }
+-      });
++
++    if (widget.sharingController != null) {
++      _sharingController = widget.sharingController;
++    } else if (widget.apiConfig != null && widget.authProvider != null) {
++      _ownedApiService = HttpLocationApiService(
++        config: widget.apiConfig!,
++        authProvider: widget.authProvider!,
++      );
++      _ownedRevokeStore = SqlitePendingRevokeStore();
++      _sharingController = LocationSharingController(
++        authProvider: widget.authProvider!,
++        apiService: _ownedApiService!,
++        gpsService: _gpsService,
++        pendingRevokeStore: _ownedRevokeStore,
++        initialGroupId: widget.groupId,
++        onSessionExpired: widget.onSessionExpired,
++      );
++      _ownsSharingController = true;
++    }
++
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (!mounted) return;
++      if (widget.autoLocateOnStart) {
++        unawaited(_locateAndCenter());
++      }
++      if (_ownsSharingController && _sharingController != null) {
++        unawaited(_sharingController!.initialize());
++      }
++    });
++  }
++
++  @override
++  void didChangeAppLifecycleState(AppLifecycleState state) {
++    final sharing = _sharingController;
++    if (sharing == null) return;
++    if (state == AppLifecycleState.paused ||
++        state == AppLifecycleState.inactive ||
++        state == AppLifecycleState.detached) {
++      sharing.onAppPaused();
++    } else if (state == AppLifecycleState.resumed) {
++      unawaited(sharing.onAppResumed());
+     }
+   }
+ 
+   @override
+   void dispose() {
++    WidgetsBinding.instance.removeObserver(this);
++    if (_ownsSharingController) {
++      _sharingController?.dispose();
++    }
++    _ownedApiService?.close();
++    if (_ownedRevokeStore != null) {
++      unawaited(_ownedRevokeStore!.close());
++    }
+     _controller.dispose();
+     _mapController.dispose();
+     super.dispose();
+@@ -287,6 +354,11 @@ class _PersonalMapScreenState extends State<PersonalMapScreen> {
+                     ],
+                   ),
+                 ),
++                if (_sharingController case final sharing?)
++                  LocationSharingPanel(
++                    controller: sharing,
++                    groupName: widget.groupName,
++                  ),
+                 _buildBottomStatusCard(context, location),
+               ],
+             );
+diff --git a/lib/features/map/services/location_api_service.dart b/lib/features/map/services/location_api_service.dart
+new file mode 100644
+index 0000000..aa36324
+--- /dev/null
++++ b/lib/features/map/services/location_api_service.dart
+@@ -0,0 +1,240 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:io';
++
++import 'package:http/http.dart' as http;
++
++import '../../thien/contracts/thien_integrations.dart';
++import '../../thien/services/thien_api_config.dart';
++import '../models/location_sharing_models.dart';
++
++/// Giao diß╗çn gß╗ìi PHP REST API cho t├¡nh n─âng chia sß║╗ vß╗ï tr├¡ (Prompt 04).
++abstract class LocationApiService {
++  Future<LocationSharingState> getSharingState({required int groupId});
++
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    String? overrideAccessToken,
++    Duration? timeout,
++  });
++
++  Future<LocationUpdateResult> updateMyLocation(LocationUpdateRequest request);
++}
++
++/// Triß╗ân khai HTTP thß╗▒c tß║┐ t├íi sß╗¡ dß╗Ñng `ThienApiConfig` v├á `AuthSessionProvider`.
++/// Kh├┤ng hardcode URL/token, kh├┤ng log Bearer token hoß║╖c tß╗ìa ─æß╗Ö ch├¡nh x├íc.
++class HttpLocationApiService implements LocationApiService {
++  HttpLocationApiService({
++    required this.config,
++    required this.authProvider,
++    http.Client? httpClient,
++    this.requestTimeout = const Duration(seconds: 12),
++  }) : _client = httpClient ?? http.Client(),
++       _ownsClient = httpClient == null;
++
++  final ThienApiConfig config;
++  final AuthSessionProvider authProvider;
++  final http.Client _client;
++  final bool _ownsClient;
++  final Duration requestTimeout;
++
++  void close() {
++    if (_ownsClient) {
++      _client.close();
++    }
++  }
++
++  @override
++  Future<LocationSharingState> getSharingState({required int groupId}) async {
++    final data = await _send(
++      method: 'GET',
++      path: '/locations/sharing.php',
++      queryParameters: {'group_id': groupId.toString()},
++    );
++    return _parseOrThrow(() => LocationSharingState.fromJson(data));
++  }
++
++  @override
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    String? overrideAccessToken,
++    Duration? timeout,
++  }) async {
++    final data = await _send(
++      method: 'PUT',
++      path: '/locations/sharing.php',
++      queryParameters: {'group_id': groupId.toString()},
++      body: <String, dynamic>{'is_enabled': isEnabled},
++      overrideAccessToken: overrideAccessToken,
++      timeoutOverride: timeout,
++    );
++    return _parseOrThrow(() => LocationSharingState.fromJson(data));
++  }
++
++  @override
++  Future<LocationUpdateResult> updateMyLocation(
++    LocationUpdateRequest request,
++  ) async {
++    final data = await _send(
++      method: 'PUT',
++      path: '/locations/me.php',
++      queryParameters: {'group_id': request.groupId.toString()},
++      body: request.toJson(),
++    );
++    return _parseOrThrow(() => LocationUpdateResult.fromJson(data));
++  }
++
++  T _parseOrThrow<T>(T Function() parser) {
++    try {
++      return parser();
++    } on FormatException {
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.server,
++        code: 'INVALID_RESPONSE_FORMAT',
++        message: 'Dß╗» liß╗çu phß║ún hß╗ôi tß╗½ m├íy chß╗º kh├┤ng ─æ├║ng ─æß╗ïnh dß║íng.',
++      );
++    }
++  }
++
++  Future<Map<String, dynamic>> _send({
++    required String method,
++    required String path,
++    Map<String, String>? queryParameters,
++    Map<String, dynamic>? body,
++    String? overrideAccessToken,
++    Duration? timeoutOverride,
++  }) async {
++    final token =
++        (overrideAccessToken ?? authProvider.currentSession?.accessToken ?? '')
++            .trim();
++    if (token.isEmpty) {
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.unauthorized,
++        code: 'NO_SESSION',
++        message: 'Phi├¬n ─æ─âng nhß║¡p ─æ├ú hß║┐t hß║ín. Vui l├▓ng ─æ─âng nhß║¡p lß║íi.',
++        statusCode: 401,
++      );
++    }
++
++    final normalizedBase = config.apiBaseUrl.endsWith('/')
++        ? config.apiBaseUrl.substring(0, config.apiBaseUrl.length - 1)
++        : config.apiBaseUrl;
++    final normalizedPath = path.startsWith('/') ? path : '/$path';
++    final uri = Uri.parse('$normalizedBase$normalizedPath')
++        .replace(queryParameters: queryParameters);
++
++    final headers = <String, String>{
++      'Accept': 'application/json',
++      'Authorization': 'Bearer $token',
++      if (body != null) 'Content-Type': 'application/json; charset=utf-8',
++    };
++
++    final effectiveTimeout = timeoutOverride ?? requestTimeout;
++    try {
++      final http.Response response;
++      if (method == 'PUT') {
++        response = await _client
++            .put(uri, headers: headers, body: jsonEncode(body ?? const {}))
++            .timeout(effectiveTimeout);
++      } else {
++        response = await _client
++            .get(uri, headers: headers)
++            .timeout(effectiveTimeout);
++      }
++      return _parseHttpResponse(response);
++    } on TimeoutException {
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.timeout,
++        code: 'TIMEOUT',
++        message: 'Kß║┐t nß╗æi m├íy chß╗º qu├í thß╗¥i gian chß╗¥.',
++      );
++    } on SocketException {
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.network,
++        code: 'NETWORK_ERROR',
++        message: 'Mß║Ñt kß║┐t nß╗æi mß║íng hoß║╖c kh├┤ng thß╗â li├¬n hß╗ç m├íy chß╗º.',
++      );
++    } on http.ClientException {
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.network,
++        code: 'CLIENT_NETWORK_ERROR',
++        message: 'Lß╗ùi kß║┐t nß╗æi mß║íng khi gß╗¡i y├¬u cß║ºu tß╗¢i m├íy chß╗º.',
++      );
++    }
++  }
++
++  Map<String, dynamic> _parseHttpResponse(http.Response response) {
++    Map<String, dynamic> decoded;
++    try {
++      final raw = jsonDecode(utf8.decode(response.bodyBytes));
++      if (raw is! Map<String, dynamic>) {
++        throw const FormatException('Root JSON is not an object');
++      }
++      decoded = raw;
++    } catch (_) {
++      throw LocationApiException(
++        kind: LocationApiErrorKind.server,
++        code: 'INVALID_JSON_RESPONSE',
++        message:
++            'M├íy chß╗º trß║ú vß╗ü dß╗» liß╗çu kh├┤ng hß╗úp lß╗ç (HTTP ${response.statusCode}).',
++        statusCode: response.statusCode,
++      );
++    }
++
++    if (decoded['ok'] == true &&
++        response.statusCode >= 200 &&
++        response.statusCode < 300) {
++      final data = decoded['data'];
++      if (data is Map<String, dynamic>) {
++        return data;
++      }
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.server,
++        code: 'MISSING_DATA_OBJECT',
++        message: 'Phß║ún hß╗ôi m├íy chß╗º thiß║┐u tr╞░ß╗¥ng data hß╗úp lß╗ç.',
++      );
++    }
++
++    final errorObj = decoded['error'];
++    final code = errorObj is Map<String, dynamic>
++        ? (errorObj['code'] as String?) ?? 'HTTP_${response.statusCode}'
++        : 'HTTP_${response.statusCode}';
++    final message = errorObj is Map<String, dynamic>
++        ? (errorObj['message'] as String?) ?? 'Y├¬u cß║ºu thß║Ñt bß║íi.'
++        : 'Y├¬u cß║ºu thß║Ñt bß║íi (HTTP ${response.statusCode}).';
++
++    final retryAfterHeader = response.headers['retry-after'];
++    final retryAfterSeconds = retryAfterHeader == null
++        ? null
++        : int.tryParse(retryAfterHeader.trim());
++
++    final LocationApiErrorKind kind;
++    if (response.statusCode == 401) {
++      kind = LocationApiErrorKind.unauthorized;
++    } else if (response.statusCode == 403) {
++      kind = LocationApiErrorKind.forbidden;
++    } else if (response.statusCode == 409 &&
++        code == 'LOCATION_SHARING_DISABLED') {
++      kind = LocationApiErrorKind.sharingDisabled;
++    } else if (response.statusCode == 409 &&
++        code == 'CONSENT_VERSION_MISMATCH') {
++      kind = LocationApiErrorKind.consentVersionMismatch;
++    } else if (response.statusCode == 429 || code == 'RATE_LIMIT_EXCEEDED') {
++      kind = LocationApiErrorKind.rateLimited;
++    } else if (response.statusCode == 400 || response.statusCode == 422) {
++      kind = LocationApiErrorKind.validation;
++    } else {
++      kind = LocationApiErrorKind.server;
++    }
++
++    throw LocationApiException(
++      kind: kind,
++      code: code,
++      message: message,
++      statusCode: response.statusCode,
++      retryAfterSeconds: retryAfterSeconds,
++    );
++  }
++}
+diff --git a/lib/features/map/services/pending_revoke_store.dart b/lib/features/map/services/pending_revoke_store.dart
+new file mode 100644
+index 0000000..3ea39bc
+--- /dev/null
++++ b/lib/features/map/services/pending_revoke_store.dart
+@@ -0,0 +1,135 @@
++import 'package:path/path.dart' as p;
++import 'package:sqflite/sqflite.dart';
++
++/// L╞░u cß╗Ñc bß╗Ö duy nhß║Ñt cß╗¥ y├¬u cß║ºu tß║»t chia sß║╗ ─æang chß╗¥ x├íc nhß║¡n tß╗½ m├íy chß╗º
++/// theo ─æ├║ng cß║╖p `(userId, groupId)`. Tuyß╗çt ─æß╗æi KH├öNG l╞░u tß╗ìa ─æß╗Ö GPS v├áo SQLite.
++abstract class PendingRevokeStore {
++  Future<bool> hasPendingRevoke({required int userId, required int groupId});
++
++  Future<void> markPendingRevoke({required int userId, required int groupId});
++
++  Future<void> clearPendingRevoke({required int userId, required int groupId});
++}
++
++/// Triß╗ân khai trong bß╗Ö nhß╗¢ phß╗Ñc vß╗Ñ kiß╗âm thß╗¡ ─æ╞ín vß╗ï/widget.
++class InMemoryPendingRevokeStore implements PendingRevokeStore {
++  final Set<String> _keys = <String>{};
++
++  String _key(int userId, int groupId) => '$userId:$groupId';
++
++  @override
++  Future<bool> hasPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    return _keys.contains(_key(userId, groupId));
++  }
++
++  @override
++  Future<void> markPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    _keys.add(_key(userId, groupId));
++  }
++
++  @override
++  Future<void> clearPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    _keys.remove(_key(userId, groupId));
++  }
++}
++
++/// Triß╗ân khai SQLite cß╗Ñc bß╗Ö chß╗ë l╞░u cß╗¥ `(user_id, group_id)` cho y├¬u cß║ºu thu hß╗ôi chia sß║╗ ─æang chß╗¥.
++class SqlitePendingRevokeStore implements PendingRevokeStore {
++  SqlitePendingRevokeStore({DatabaseFactory? databaseFactoryOverride})
++    : _factoryOverride = databaseFactoryOverride;
++
++  static const String _dbName = 'cmp177_location_pending_revokes.db';
++  static const String _table = 'pending_location_revokes';
++
++  final DatabaseFactory? _factoryOverride;
++  Database? _db;
++
++  Future<Database> _open() async {
++    final existing = _db;
++    if (existing != null && existing.isOpen) {
++      return existing;
++    }
++
++    final factory = _factoryOverride ?? databaseFactory;
++    final dir = await factory.getDatabasesPath();
++    final dbPath = p.join(dir, _dbName);
++
++    final db = await factory.openDatabase(
++      dbPath,
++      options: OpenDatabaseOptions(
++        version: 1,
++        onCreate: (db, _) async {
++          await db.execute('''
++            CREATE TABLE $_table (
++              user_id INTEGER NOT NULL,
++              group_id INTEGER NOT NULL,
++              created_at_utc TEXT NOT NULL,
++              PRIMARY KEY (user_id, group_id)
++            )
++          ''');
++        },
++      ),
++    );
++    _db = db;
++    return db;
++  }
++
++  @override
++  Future<bool> hasPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    final db = await _open();
++    final rows = await db.query(
++      _table,
++      columns: ['group_id'],
++      where: 'user_id = ? AND group_id = ?',
++      whereArgs: [userId, groupId],
++      limit: 1,
++    );
++    return rows.isNotEmpty;
++  }
++
++  @override
++  Future<void> markPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    final db = await _open();
++    await db.insert(_table, {
++      'user_id': userId,
++      'group_id': groupId,
++      'created_at_utc': DateTime.now().toUtc().toIso8601String(),
++    }, conflictAlgorithm: ConflictAlgorithm.replace);
++  }
++
++  @override
++  Future<void> clearPendingRevoke({
++    required int userId,
++    required int groupId,
++  }) async {
++    final db = await _open();
++    await db.delete(
++      _table,
++      where: 'user_id = ? AND group_id = ?',
++      whereArgs: [userId, groupId],
++    );
++  }
++
++  Future<void> close() async {
++    final db = _db;
++    _db = null;
++    if (db != null && db.isOpen) {
++      await db.close();
++    }
++  }
++}
+diff --git a/lib/features/map/widgets/location_sharing_panel.dart b/lib/features/map/widgets/location_sharing_panel.dart
+new file mode 100644
+index 0000000..4ddc0de
+--- /dev/null
++++ b/lib/features/map/widgets/location_sharing_panel.dart
+@@ -0,0 +1,222 @@
++import 'package:intl/intl.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
++import '../controllers/location_sharing_controller.dart';
++import '../models/personal_location.dart';
++
++/// Khu vß╗▒c quß║ún l├╜ bß║¡t/tß║»t chia sß║╗ vß╗ï tr├¡ theo ─æo├án tr├¬n m├án h├¼nh bß║ún ─æß╗ô (Prompt 04).
++class LocationSharingPanel extends StatelessWidget {
++  const LocationSharingPanel({
++    super.key,
++    required this.controller,
++    this.groupName,
++    this.requireConsentDialog = true,
++  });
++
++  final LocationSharingController controller;
++  final String? groupName;
++  final bool requireConsentDialog;
++
++  Future<void> _handleToggle(BuildContext context, bool nextValue) async {
++    if (!nextValue) {
++      await controller.disableSharing();
++      return;
++    }
++
++    if (requireConsentDialog) {
++      final confirmed = await showDialog<bool>(
++        context: context,
++        builder: (dialogContext) => AlertDialog(
++          title: const Text('Bß║¡t chia sß║╗ vß╗ï tr├¡'),
++          content: Text(
++            'Vß╗ï tr├¡ GPS cß╗ºa bß║ín sß║╜ ─æ╞░ß╗úc chia sß║╗ vß╗¢i th├ánh vi├¬n ─æang hoß║ít ─æß╗Öng '
++            'trong ${groupName != null && groupName!.trim().isNotEmpty ? '─æo├án "$groupName"' : '─æo├án hiß╗çn tß║íi'} '
++            'chß╗ë khi bß║ín mß╗ƒ ß╗⌐ng dß╗Ñng. Bß║ín c├│ thß╗â tß║»t bß║Ñt kß╗│ l├║c n├áo.',
++          ),
++          actions: [
++            TextButton(
++              onPressed: () => Navigator.of(dialogContext).pop(false),
++              child: const Text('Hß╗ºy'),
++            ),
++            FilledButton(
++              onPressed: () => Navigator.of(dialogContext).pop(true),
++              child: const Text('─Éß╗ông ├╜ chia sß║╗'),
++            ),
++          ],
++        ),
++      );
++      if (confirmed != true) return;
++    }
++
++    await controller.enableSharing();
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final colorScheme = Theme.of(context).colorScheme;
++    final timeFormat = DateFormat('HH:mm:ss');
++
++    return ListenableBuilder(
++      listenable: controller,
++      builder: (context, _) {
++        final phase = controller.phase;
++        final canToggle =
++            !controller.isBusy &&
++            phase != LocationSharingPhase.noActiveGroup &&
++            phase != LocationSharingPhase.sessionExpired &&
++            phase != LocationSharingPhase.pendingServerDisable;
++
++        final Color pillColor = switch (phase) {
++          LocationSharingPhase.activeSharing => const Color(0xFF16A34A),
++          LocationSharingPhase.activeWaitingGps ||
++          LocationSharingPhase.enabling ||
++          LocationSharingPhase.disabling ||
++          LocationSharingPhase.loading => colorScheme.primary,
++          LocationSharingPhase.pendingServerDisable ||
++          LocationSharingPhase.activeGpsInterrupted => const Color(0xFFD97706),
++          LocationSharingPhase.disabled => colorScheme.onSurfaceVariant,
++          LocationSharingPhase.noGpsPermission ||
++          LocationSharingPhase.noActiveGroup ||
++          LocationSharingPhase.sessionExpired ||
++          LocationSharingPhase.error => colorScheme.error,
++        };
++
++        return Container(
++          width: double.infinity,
++          decoration: BoxDecoration(
++            color: colorScheme.surfaceContainerLow,
++            border: Border(
++              top: BorderSide(
++                color: colorScheme.outlineVariant.withValues(alpha: 0.6),
++              ),
++            ),
++          ),
++          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
++          child: Column(
++            crossAxisAlignment: CrossAxisAlignment.start,
++            mainAxisSize: MainAxisSize.min,
++            children: [
++              Row(
++                children: [
++                  Icon(
++                    Icons.share_location_outlined,
++                    size: 20,
++                    color: colorScheme.primary,
++                  ),
++                  const SizedBox(width: 8),
++                  Expanded(
++                    child: Text(
++                      'Chia sß║╗ vß╗ï tr├¡',
++                      style: Theme.of(context).textTheme.titleSmall
++                          ?.copyWith(fontWeight: FontWeight.w700),
++                    ),
++                  ),
++                  if (controller.isBusy)
++                    const Padding(
++                      padding: EdgeInsets.only(right: 8),
++                      child: SizedBox(
++                        width: 16,
++                        height: 16,
++                        child: CircularProgressIndicator(strokeWidth: 2),
++                      ),
++                    ),
++                  Switch(
++                    value: controller.switchValue,
++                    onChanged: canToggle
++                        ? (value) => _handleToggle(context, value)
++                        : null,
++                  ),
++                ],
++              ),
++              const SizedBox(height: 4),
++              Wrap(
++                spacing: 8,
++                runSpacing: 6,
++                crossAxisAlignment: WrapCrossAlignment.center,
++                children: [
++                  StatusPill(controller.statusLabel, color: pillColor),
++                  if (controller.lastConfirmedServerAtUtc
++                      case final DateTime syncedUtc)
++                    Text(
++                      'Cß║¡p nhß║¡t m├íy chß╗º: ${timeFormat.format(syncedUtc.toLocal())}',
++                      style: Theme.of(context).textTheme.bodySmall
++                          ?.copyWith(color: colorScheme.onSurfaceVariant),
++                    ),
++                ],
++              ),
++              if (controller.statusDetail != null &&
++                  controller.statusDetail != controller.statusLabel) ...[
++                const SizedBox(height: 6),
++                Text(
++                  controller.statusDetail!,
++                  style: Theme.of(context).textTheme.bodySmall
++                      ?.copyWith(color: colorScheme.onSurfaceVariant),
++                ),
++              ],
++              _buildActionRow(context, phase),
++            ],
++          ),
++        );
++      },
++    );
++  }
++
++  Widget _buildActionRow(BuildContext context, LocationSharingPhase phase) {
++    final actions = <Widget>[];
++
++    if (phase == LocationSharingPhase.noGpsPermission) {
++      if (controller.gpsErrorType == LocationErrorType.serviceDisabled) {
++        actions.add(
++          OutlinedButton.icon(
++            onPressed: controller.openLocationSettings,
++            icon: const Icon(Icons.settings_outlined, size: 16),
++            label: const Text('Mß╗ƒ c├ái ─æß║╖t GPS'),
++          ),
++        );
++      } else if (controller.gpsErrorType ==
++          LocationErrorType.permissionDeniedForever) {
++        actions.add(
++          OutlinedButton.icon(
++            onPressed: controller.openAppSettings,
++            icon: const Icon(Icons.app_settings_alt_outlined, size: 16),
++            label: const Text('Mß╗ƒ c├ái ─æß║╖t quyß╗ün'),
++          ),
++        );
++      }
++      actions.add(
++        FilledButton.tonalIcon(
++          onPressed: controller.enableSharing,
++          icon: const Icon(Icons.refresh, size: 16),
++          label: const Text('Thß╗¡ lß║íi'),
++        ),
++      );
++    } else if (phase == LocationSharingPhase.pendingServerDisable) {
++      actions.add(
++        FilledButton.tonalIcon(
++          onPressed: controller.initialize,
++          icon: const Icon(Icons.cloud_done_outlined, size: 16),
++          label: const Text('Thß╗¡ x├íc nhß║¡n tß║»t'),
++        ),
++      );
++    } else if (phase == LocationSharingPhase.error ||
++        phase == LocationSharingPhase.activeGpsInterrupted) {
++      actions.add(
++        OutlinedButton.icon(
++          onPressed: controller.initialize,
++          icon: const Icon(Icons.sync, size: 16),
++          label: const Text('─Éß╗ông bß╗Ö lß║íi'),
++        ),
++      );
++    }
++
++    if (actions.isEmpty) {
++      return const SizedBox.shrink();
++    }
++
++    return Padding(
++      padding: const EdgeInsets.only(top: 8),
++      child: Wrap(spacing: 8, runSpacing: 8, children: actions),
++    );
++  }
++}
+diff --git a/test/map/location_sharing_test.dart b/test/map/location_sharing_test.dart
+new file mode 100644
+index 0000000..b4c211d
+--- /dev/null
++++ b/test/map/location_sharing_test.dart
+@@ -0,0 +1,615 @@
++import 'dart:async';
++import 'dart:convert';
++
++import 'package:android_project1/features/map/controllers/location_sharing_controller.dart';
++import 'package:android_project1/features/map/models/location_sharing_models.dart';
++import 'package:android_project1/features/map/models/personal_location.dart';
++import 'package:android_project1/features/map/services/location_api_service.dart';
++import 'package:android_project1/features/map/services/pending_revoke_store.dart';
++import 'package:android_project1/features/map/services/personal_gps_service.dart';
++import 'package:android_project1/features/map/widgets/location_sharing_panel.dart';
++import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
++import 'package:android_project1/features/thien/models/auth_session.dart';
++import 'package:android_project1/features/thien/services/thien_api_config.dart';
++import 'package:android_project1/ui_preview/theme/preview_theme.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:http/http.dart' as http;
++import 'package:http/testing.dart';
++import 'package:material_ui/material_ui.dart';
++
++class _FakeGpsService implements PersonalGpsService {
++  _FakeGpsService({required this.onGetCurrent});
++
++  Future<LocationResult> Function() onGetCurrent;
++  final StreamController<PersonalLocation> _stream =
++      StreamController<PersonalLocation>.broadcast();
++  int watchCalls = 0;
++  int activeListeners = 0;
++
++  @override
++  Future<bool> isLocationServiceEnabled() async => true;
++
++  @override
++  Future<LocationResult> getCurrentLocation({
++    Duration timeout = const Duration(seconds: 15),
++  }) => onGetCurrent();
++
++  @override
++  Stream<PersonalLocation> watchPosition({int distanceFilterMeters = 5}) {
++    watchCalls++;
++    late StreamController<PersonalLocation> proxy;
++    StreamSubscription<PersonalLocation>? inner;
++    proxy = StreamController<PersonalLocation>(
++      onListen: () {
++        activeListeners++;
++        inner = _stream.stream.listen(proxy.add, onError: proxy.addError);
++      },
++      onCancel: () async {
++        activeListeners--;
++        await inner?.cancel();
++      },
++    );
++    return proxy.stream;
++  }
++
++  void emitPosition(PersonalLocation loc) {
++    if (!_stream.isClosed) {
++      _stream.add(loc);
++    }
++  }
++
++  @override
++  Future<bool> openLocationSettings() async => true;
++
++  @override
++  Future<bool> openAppSettings() async => true;
++
++  Future<void> dispose() => _stream.close();
++}
++
++class _FakeLocationApiService implements LocationApiService {
++  Future<LocationSharingState> Function(int groupId)? onGetSharingState;
++  Future<LocationSharingState> Function(int groupId, bool isEnabled)?
++  onSetSharingEnabled;
++  Future<LocationUpdateResult> Function(LocationUpdateRequest request)?
++  onUpdateMyLocation;
++
++  final List<LocationUpdateRequest> sentUpdates = <LocationUpdateRequest>[];
++  final List<bool> toggleCalls = <bool>[];
++
++  @override
++  Future<LocationSharingState> getSharingState({required int groupId}) async {
++    if (onGetSharingState != null) {
++      return onGetSharingState!(groupId);
++    }
++    return LocationSharingState(
++      groupId: groupId,
++      isEnabled: false,
++      consentVersion: 0,
++      consentUpdatedAtUtc: null,
++    );
++  }
++
++  @override
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    String? overrideAccessToken,
++    Duration? timeout,
++  }) async {
++    toggleCalls.add(isEnabled);
++    if (onSetSharingEnabled != null) {
++      return onSetSharingEnabled!(groupId, isEnabled);
++    }
++    return LocationSharingState(
++      groupId: groupId,
++      isEnabled: isEnabled,
++      consentVersion: isEnabled ? 1 : 0,
++      consentUpdatedAtUtc: DateTime.now().toUtc(),
++    );
++  }
++
++  @override
++  Future<LocationUpdateResult> updateMyLocation(
++    LocationUpdateRequest request,
++  ) async {
++    sentUpdates.add(request);
++    if (onUpdateMyLocation != null) {
++      return onUpdateMyLocation!(request);
++    }
++    return LocationUpdateResult(
++      status: LocationUpdateStatus.updated,
++      groupId: request.groupId,
++      userId: 10,
++      consentVersion: request.consentVersion,
++      latitude: request.latitude,
++      longitude: request.longitude,
++      accuracyM: request.accuracyM,
++      capturedAtUtc: request.capturedAtUtc,
++      receivedAtUtc: DateTime.now().toUtc(),
++    );
++  }
++}
++
++void main() {
++  const testSession = AuthSession(
++    userId: 10,
++    fullName: 'Th├ánh vi├¬n kiß╗âm thß╗¡',
++    role: 'user',
++    accessToken: 'test_token_only',
++  );
++
++  const testConfig = ThienApiConfig(
++    apiBaseUrl: 'http://127.0.0.1:8080',
++    wsUrl: 'ws://127.0.0.1:8081',
++  );
++
++  group('Flutter Unit Tests (API Service & Models)', () {
++    test('Parse response trß║íng th├íi chia sß║╗ & consent_version', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final mockHttp = MockClient((request) async {
++        expect(request.method, 'GET');
++        expect(request.url.path, '/locations/sharing.php');
++        expect(request.url.queryParameters['group_id'], '10');
++        expect(request.headers['Authorization'], 'Bearer test_token_only');
++        return http.Response(
++          jsonEncode({
++            'ok': true,
++            'data': {
++              'group_id': 10,
++              'is_enabled': true,
++              'consent_version': 3,
++              'consent_updated_at_utc': '2026-12-16T05:30:00.123Z',
++            },
++          }),
++          200,
++        );
++      });
++
++      final api = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: mockHttp,
++      );
++      final state = await api.getSharingState(groupId: 10);
++      expect(state.groupId, 10);
++      expect(state.isEnabled, isTrue);
++      expect(state.consentVersion, 3);
++      expect(state.consentUpdatedAtUtc, isNotNull);
++    });
++
++    test('Tß║ío payload GPS hß╗úp lß╗ç (UTC Z, kh├┤ng gß╗¡i user_id/role)', () {
++      final req = LocationUpdateRequest(
++        groupId: 10,
++        latitude: 10.80123456,
++        longitude: 106.71234567,
++        accuracyM: 8.543,
++        capturedAtUtc: DateTime.utc(2026, 12, 16, 5, 30, 0, 123),
++        consentVersion: 2,
++      );
++      final json = req.toJson();
++      expect(json['latitude'], 10.8012346);
++      expect(json['longitude'], 106.7123457);
++      expect(json['accuracy_m'], 8.54);
++      expect(json['captured_at_utc'], '2026-12-16T05:30:00.123Z');
++      expect(json['consent_version'], 2);
++      expect(json.containsKey('user_id'), isFalse);
++      expect(json.containsKey('role'), isFalse);
++    });
++
++    test('Xß╗¡ l├╜ JSON kh├┤ng hß╗úp lß╗ç tß╗½ m├íy chß╗º', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final api = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        httpClient: MockClient((_) async => http.Response('NOT_JSON', 500)),
++      );
++      await expectLater(
++        () => api.getSharingState(groupId: 10),
++        throwsA(
++          isA<LocationApiException>().having(
++            (e) => e.code,
++            'code',
++            'INVALID_JSON_RESPONSE',
++          ),
++        ),
++      );
++    });
++
++    test('Xß╗¡ l├╜ API timeout', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final api = HttpLocationApiService(
++        config: testConfig,
++        authProvider: auth,
++        requestTimeout: const Duration(milliseconds: 20),
++        httpClient: MockClient((_) async {
++          await Future<void>.delayed(const Duration(milliseconds: 100));
++          return http.Response('{}', 200);
++        }),
++      );
++      await expectLater(
++        () => api.getSharingState(groupId: 10),
++        throwsA(
++          isA<LocationApiException>().having(
++            (e) => e.kind,
++            'kind',
++            LocationApiErrorKind.timeout,
++          ),
++        ),
++      );
++    });
++
++    test(
++      'Xß╗¡ l├╜ lß╗ùi 401, 403, 429 Retry-After v├á 409 consent_version',
++      () async {
++        final auth = DevMockAuthSessionProvider(initialSession: testSession);
++        final cases =
++            <(int, String, Map<String, String>, LocationApiErrorKind)>[
++              (
++                401,
++                'SESSION_EXPIRED',
++                const {},
++                LocationApiErrorKind.unauthorized,
++              ),
++              (
++                403,
++                'GROUP_ACCESS_DENIED',
++                const {},
++                LocationApiErrorKind.forbidden,
++              ),
++              (
++                429,
++                'RATE_LIMIT_EXCEEDED',
++                const {'retry-after': '12'},
++                LocationApiErrorKind.rateLimited,
++              ),
++              (
++                409,
++                'CONSENT_VERSION_MISMATCH',
++                const {},
++                LocationApiErrorKind.consentVersionMismatch,
++              ),
++            ];
++
++        for (final (status, code, headers, expectedKind) in cases) {
++          final api = HttpLocationApiService(
++            config: testConfig,
++            authProvider: auth,
++            httpClient: MockClient(
++              (_) async => http.Response(
++                jsonEncode({
++                  'ok': false,
++                  'error': {'code': code, 'message': 'err'},
++                }),
++                status,
++                headers: headers,
++              ),
++            ),
++          );
++          try {
++            await api.getSharingState(groupId: 10);
++            fail('Expected LocationApiException for HTTP $status');
++          } on LocationApiException catch (e) {
++            expect(e.kind, expectedKind);
++            if (status == 429) {
++              expect(e.retryAfterSeconds, 12);
++            }
++          }
++        }
++      },
++    );
++  });
++
++  group('Controller & Widget Tests (LocationSharingController)', () {
++    test('Trß║íng th├íi mß║╖c ─æß╗ïnh, ─æß╗ông bß╗Ö backend, bß║¡t/tß║»t th├ánh c├┤ng v├á 1 timer/subscription', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final api = _FakeLocationApiService()
++        ..onSetSharingEnabled = (gid, enabled) async => LocationSharingState(
++          groupId: gid,
++          isEnabled: enabled,
++          consentVersion: enabled ? 1 : 1,
++          consentUpdatedAtUtc: nowUtc,
++        );
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        initialGroupId: 10,
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      expect(controller.phase, LocationSharingPhase.disabled);
++      expect(api.sentUpdates, isEmpty);
++
++      await controller.enableSharing();
++      expect(controller.phase, LocationSharingPhase.activeSharing);
++      expect(controller.consentVersion, 1);
++      expect(api.sentUpdates.length, 1);
++      expect(api.sentUpdates.first.consentVersion, 1);
++      expect(controller.hasActiveTimer, isTrue);
++      expect(controller.hasActiveSubscription, isTrue);
++      expect(gps.activeListeners, 1);
++
++      await controller.disableSharing();
++      expect(controller.phase, LocationSharingPhase.disabled);
++      expect(controller.hasActiveTimer, isFalse);
++      expect(controller.hasActiveSubscription, isFalse);
++      expect(gps.activeListeners, 0);
++    });
++
++    test('Response bß║¡t chia sß║╗ ─æß║┐n muß╗Ön sau khi ─æ├ú tß║»t kh├┤ng ghi ─æ├¿ trß║íng th├íi mß╗¢i', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc,
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      final enableCompleter = Completer<LocationSharingState>();
++      final api = _FakeLocationApiService()
++        ..onSetSharingEnabled = (gid, enabled) {
++          if (enabled) return enableCompleter.future;
++          return Future.value(
++            LocationSharingState(
++              groupId: gid,
++              isEnabled: false,
++              consentVersion: 1,
++              consentUpdatedAtUtc: nowUtc,
++            ),
++          );
++        };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        initialGroupId: 10,
++        clockUtc: () => nowUtc,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      final enableFuture = controller.enableSharing();
++      await Future<void>.delayed(Duration.zero);
++
++      // Ng╞░ß╗¥i d├╣ng bß║Ñm tß║»t trong l├║c request bß║¡t ch╞░a trß║ú vß╗ü.
++      await controller.disableSharing();
++      expect(controller.phase, LocationSharingPhase.disabled);
++
++      // Response bß║¡t c┼⌐ ─æß║┐n muß╗Ön -> phß║úi bß╗ï bß╗Å qua.
++      enableCompleter.complete(
++        LocationSharingState(
++          groupId: 10,
++          isEnabled: true,
++          consentVersion: 2,
++          consentUpdatedAtUtc: nowUtc,
++        ),
++      );
++      await enableFuture;
++      expect(controller.phase, LocationSharingPhase.disabled);
++      expect(controller.hasActiveSubscription, isFalse);
++      expect(api.sentUpdates, isEmpty);
++    });
++
++    test('Tß║»t chia sß║╗ khi mß║Ñt mß║íng -> l╞░u pending revoke v├á kh├┤ng tß╗▒ bß║¡t lß║íi khi c├│ mß║íng', () async {
++      final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++      final auth = DevMockAuthSessionProvider(initialSession: testSession);
++      final revokeStore = InMemoryPendingRevokeStore();
++      final gps = _FakeGpsService(
++        onGetCurrent: () async => LocationResult.success(
++          PersonalLocation(
++            latitude: 10.8017,
++            longitude: 106.7145,
++            accuracyMeters: 8.0,
++            capturedAt: nowUtc.add(const Duration(seconds: 1)),
++          ),
++        ),
++      );
++      addTearDown(gps.dispose);
++
++      var offline = false;
++      final api = _FakeLocationApiService()
++        ..onSetSharingEnabled = (gid, enabled) async {
++          if (offline) {
++            throw const LocationApiException(
++              kind: LocationApiErrorKind.network,
++              code: 'NETWORK_ERROR',
++              message: 'Mß║Ñt kß║┐t nß╗æi mß║íng',
++            );
++          }
++          return LocationSharingState(
++            groupId: gid,
++            isEnabled: enabled,
++            consentVersion: 1,
++            consentUpdatedAtUtc: nowUtc,
++          );
++        };
++
++      final controller = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: gps,
++        pendingRevokeStore: revokeStore,
++        initialGroupId: 10,
++        clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++      );
++      addTearDown(controller.dispose);
++
++      await controller.initialize();
++      await controller.enableSharing();
++      expect(controller.phase, LocationSharingPhase.activeSharing);
++
++      // Mß║Ñt mß║íng khi bß║Ñm tß║»t.
++      offline = true;
++      await controller.disableSharing();
++      expect(controller.phase, LocationSharingPhase.pendingServerDisable);
++      expect(controller.hasActiveSubscription, isFalse);
++      expect(controller.hasActiveTimer, isFalse);
++      expect(
++        await revokeStore.hasPendingRevoke(userId: 10, groupId: 10),
++        isTrue,
++      );
++
++      // C├│ mß║íng lß║íi v├á ─æß╗ông bß╗Ö -> ─æß║⌐y x├íc nhß║¡n tß║»t, giß╗» trß║íng th├íi disabled (kh├┤ng tß╗▒ bß║¡t lß║íi).
++      offline = false;
++      await controller.initialize();
++      expect(controller.phase, LocationSharingPhase.disabled);
++      expect(
++        await revokeStore.hasPendingRevoke(userId: 10, groupId: 10),
++        isFalse,
++      );
++    });
++
++    test(
++      'Kh├┤ng gß╗¡i tß╗ìa ─æß╗Ö offline ─æ├ú qu├í hß║ín TTL v├á hß╗ºy sß║ích t├íc vß╗Ñ khi dispose',
++      () async {
++        final nowUtc = DateTime.utc(2026, 12, 16, 6, 10, 0);
++        final auth = DevMockAuthSessionProvider(initialSession: testSession);
++        final gps = _FakeGpsService(
++          onGetCurrent: () async => LocationResult.success(
++            PersonalLocation(
++              latitude: 10.8017,
++              longitude: 106.7145,
++              accuracyMeters: 8.0,
++              // Mß║½u qu├í hß║ín 400s (> TTL 180s)
++              capturedAt: nowUtc.subtract(const Duration(seconds: 400)),
++            ),
++          ),
++        );
++        addTearDown(gps.dispose);
++
++        final api = _FakeLocationApiService()
++          ..onSetSharingEnabled = (gid, enabled) async => LocationSharingState(
++            groupId: gid,
++            isEnabled: enabled,
++            consentVersion: 1,
++            consentUpdatedAtUtc: nowUtc.subtract(const Duration(seconds: 500)),
++          );
++
++        final controller = LocationSharingController(
++          authProvider: auth,
++          apiService: api,
++          gpsService: gps,
++          initialGroupId: 10,
++          clockUtc: () => nowUtc,
++        );
++
++        await controller.initialize();
++        await controller.enableSharing();
++        // Mß║½u GPS qu├í hß║ín bß╗ï loß║íi bß╗Å cß╗Ñc bß╗Ö, kh├┤ng gß╗¡i l├¬n API.
++        expect(api.sentUpdates, isEmpty);
++        expect(controller.hasActiveTimer, isTrue);
++
++        controller.dispose();
++        await Future<void>.delayed(Duration.zero);
++        expect(controller.hasActiveTimer, isFalse);
++        expect(gps.activeListeners, 0);
++      },
++    );
++
++    testWidgets(
++      'LocationSharingPanel hiß╗ân thß╗ï dialog ─æß╗ông ├╜ v├á trß║íng th├íi chß╗¥ x├íc nhß║¡n tß║»t',
++      (tester) async {
++        final nowUtc = DateTime.utc(2026, 12, 16, 6, 0, 0);
++        final auth = DevMockAuthSessionProvider(initialSession: testSession);
++        final gps = _FakeGpsService(
++          onGetCurrent: () async => LocationResult.success(
++            PersonalLocation(
++              latitude: 10.8017,
++              longitude: 106.7145,
++              accuracyMeters: 8.0,
++              capturedAt: nowUtc.add(const Duration(seconds: 1)),
++            ),
++          ),
++        );
++        addTearDown(gps.dispose);
++
++        var failDisable = false;
++        final api = _FakeLocationApiService()
++          ..onSetSharingEnabled = (gid, enabled) async {
++            if (!enabled && failDisable) {
++              throw const LocationApiException(
++                kind: LocationApiErrorKind.network,
++                code: 'NETWORK_ERROR',
++                message: 'Mß║Ñt mß║íng',
++              );
++            }
++            return LocationSharingState(
++              groupId: gid,
++              isEnabled: enabled,
++              consentVersion: 1,
++              consentUpdatedAtUtc: nowUtc,
++            );
++          };
++
++        final controller = LocationSharingController(
++          authProvider: auth,
++          apiService: api,
++          gpsService: gps,
++          initialGroupId: 10,
++          clockUtc: () => nowUtc.add(const Duration(seconds: 2)),
++        );
++        addTearDown(controller.dispose);
++        await controller.initialize();
++
++        await tester.pumpWidget(
++          MaterialApp(
++            theme: previewTheme(Brightness.light),
++            home: Scaffold(
++              body: LocationSharingPanel(
++                controller: controller,
++                groupName: '─Éo├án ─É├á Lß║ít',
++              ),
++            ),
++          ),
++        );
++        await tester.pumpAndSettle();
++
++        expect(find.text('Chia sß║╗ vß╗ï tr├¡'), findsOneWidget);
++        expect(find.text('Ch╞░a chia sß║╗ vß╗ï tr├¡'), findsOneWidget);
++
++        // Bß║¡t c├┤ng tß║»c -> hiß╗çn dialog ─æß╗ông ├╜ chia sß║╗.
++        await tester.tap(find.byType(Switch));
++        await tester.pumpAndSettle();
++        expect(find.text('Bß║¡t chia sß║╗ vß╗ï tr├¡'), findsOneWidget);
++        await tester.tap(find.text('─Éß╗ông ├╜ chia sß║╗'));
++        await tester.pumpAndSettle();
++
++        expect(find.text('─Éang chia sß║╗ vß╗ï tr├¡ vß╗¢i ─æo├án'), findsOneWidget);
++
++        // Tß║»t khi mß║Ñt mß║íng -> hiß╗çn trß║íng th├íi ─æang chß╗¥ x├íc nhß║¡n tß║»t.
++        failDisable = true;
++        await tester.tap(find.byType(Switch));
++        await tester.pumpAndSettle();
++        expect(
++          find.text('─É├ú dß╗½ng gß╗¡i vß╗ï tr├¡, ─æang chß╗¥ x├íc nhß║¡n tß║»t'),
++          findsOneWidget,
++        );
++        expect(find.text('Thß╗¡ x├íc nhß║¡n tß║»t'), findsOneWidget);
++      },
++    );
++  });
++}

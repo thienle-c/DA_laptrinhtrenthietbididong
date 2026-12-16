@@ -10,7 +10,7 @@ import '../services/location_api_service.dart';
 import '../services/pending_revoke_store.dart';
 import '../services/personal_gps_service.dart';
 
-/// Các trạng thái đầy đủ của luồng chia sẻ vị trí GPS theo đoàn (Prompt 04).
+/// Các trạng thái đầy đủ của luồng chia sẻ vị trí GPS theo đoàn (Prompt 04 / 04.1).
 enum LocationSharingPhase {
   loading,
   disabled,
@@ -26,8 +26,8 @@ enum LocationSharingPhase {
   error,
 }
 
-/// Điều phối toàn bộ trạng thái chia sẻ vị trí, `consent_version`, vòng đời foreground,
-/// gửi GPS định kỳ và chống race condition cho phân hệ của Thiện.
+/// Điều phối toàn bộ trạng thái chia sẻ vị trí, `consent_version`, tuần tự hóa thao tác,
+/// vòng đời foreground cấp ứng dụng, pending revoke bền vững và chống race condition.
 class LocationSharingController extends ChangeNotifier {
   LocationSharingController({
     required AuthSessionProvider authProvider,
@@ -39,6 +39,12 @@ class LocationSharingController extends ChangeNotifier {
     this.minDistanceMeters = 10.0,
     this.ttlSeconds = 180,
     this.maxFutureSkewSeconds = 60,
+    this.pendingRevokeRetryDelays = const [
+      Duration(seconds: 5),
+      Duration(seconds: 10),
+      Duration(seconds: 20),
+      Duration(seconds: 40),
+    ],
     DateTime Function()? clockUtc,
     VoidCallback? onSessionExpired,
   }) : _auth = authProvider,
@@ -57,6 +63,7 @@ class LocationSharingController extends ChangeNotifier {
   final double minDistanceMeters;
   final int ttlSeconds;
   final int maxFutureSkewSeconds;
+  final List<Duration> pendingRevokeRetryDelays;
   final DateTime Function() _clockUtc;
   final VoidCallback? _sessionExpiredCallback;
 
@@ -73,11 +80,16 @@ class LocationSharingController extends ChangeNotifier {
   LocationErrorType? _gpsErrorType;
 
   int _generation = 0;
+  int _sendToken = 0;
   bool _disposed = false;
   bool _isSendingLocation = false;
+  bool _isPollingSample = false;
   bool _isPausedInBackground = false;
+  int _pendingRevokeRetryAttempt = 0;
+  Future<void> _stateQueue = Future<void>.value();
   StreamSubscription<PersonalLocation>? _gpsSubscription;
   Timer? _heartbeatTimer;
+  Timer? _pendingRevokeRetryTimer;
 
   int? get groupId => _groupId;
   LocationSharingPhase get phase => _phase;
@@ -85,6 +97,7 @@ class LocationSharingController extends ChangeNotifier {
   int get consentVersion => _serverState?.consentVersion ?? 0;
   bool get isServerSharingEnabled => _serverState?.isEnabled ?? false;
   DateTime? get lastConfirmedServerAtUtc => _lastConfirmedServerAtUtc;
+  PersonalLocation? get lastConfirmedLocation => _lastSentLocation;
   String? get statusDetail => _statusDetail;
   LocationErrorType? get gpsErrorType => _gpsErrorType;
   bool get isBusy =>
@@ -92,7 +105,6 @@ class LocationSharingController extends ChangeNotifier {
       _phase == LocationSharingPhase.enabling ||
       _phase == LocationSharingPhase.disabling;
 
-  /// Công tắc chỉ bật khi trạng thái chia sẻ thực sự đang bật hoặc đang bật/tắt chuyển tiếp.
   bool get switchValue =>
       _phase == LocationSharingPhase.enabling ||
       _phase == LocationSharingPhase.activeWaitingGps ||
@@ -101,6 +113,7 @@ class LocationSharingController extends ChangeNotifier {
 
   bool get hasActiveTimer => _heartbeatTimer != null;
   bool get hasActiveSubscription => _gpsSubscription != null;
+  bool get hasPendingRevokeRetryTimer => _pendingRevokeRetryTimer != null;
 
   String get statusLabel => switch (_phase) {
     LocationSharingPhase.loading => 'Đang tải trạng thái chia sẻ...',
@@ -123,14 +136,29 @@ class LocationSharingController extends ChangeNotifier {
       _statusDetail ?? 'Không thể kết nối máy chủ chia sẻ vị trí',
   };
 
-  /// Khởi tạo và đồng bộ trạng thái từ máy chủ (ưu tiên xử lý yêu cầu tắt đang chờ nếu có).
-  Future<void> initialize() async {
-    if (_disposed) return;
+  /// Tuần tự hóa mọi thao tác thay đổi trạng thái chia sẻ để tránh race condition.
+  Future<void> _enqueueStateOp(Future<void> Function() action) {
+    final next = _stateQueue.then((_) => action());
+    _stateQueue = next.catchError((_) {});
+    return next;
+  }
+
+  /// Khởi tạo và đồng bộ trạng thái từ máy chủ (ưu tiên xử lý pending revoke trước).
+  Future<void> initialize() {
+    if (_disposed) return Future<void>.value();
     final gen = ++_generation;
     _stopGpsTracking();
+    _cancelPendingRevokeRetry();
+
+    return _enqueueStateOp(() => _initializeInternal(gen));
+  }
+
+  Future<void> _initializeInternal(int gen) async {
+    if (_disposed || gen != _generation) return;
 
     final session = _auth.currentSession;
     if (session == null || session.accessToken.trim().isEmpty) {
+      _serverState = null;
       _setState(LocationSharingPhase.sessionExpired);
       return;
     }
@@ -144,12 +172,18 @@ class LocationSharingController extends ChangeNotifier {
 
     _setState(LocationSharingPhase.loading);
 
-    // Ưu tiên đẩy yêu cầu tắt chia sẻ đang chờ (từ lúc mất mạng) trước khi đồng bộ.
-    final hasPending = await _pendingRevokeStore.hasPendingRevoke(
+    final hasPending = await _safeHasPendingRevoke(
       userId: session.userId,
       groupId: gid,
     );
-    if (!_isGenerationValid(gen)) return;
+    if (!_isValidContext(
+      generation: gen,
+      userId: session.userId,
+      groupId: gid,
+    )) {
+      return;
+    }
+
     if (hasPending) {
       await _flushPendingRevoke(
         userId: session.userId,
@@ -159,25 +193,41 @@ class LocationSharingController extends ChangeNotifier {
       return;
     }
 
-    await _syncFromServer(groupId: gid, generation: gen);
+    await _syncFromServer(
+      userId: session.userId,
+      groupId: gid,
+      generation: gen,
+    );
   }
 
-  /// Đổi đoàn hiện tại: dừng ngay GPS, hủy phiên cũ, xóa consent_version cũ và đồng bộ đoàn mới.
-  Future<void> switchGroup(int? newGroupId) async {
-    if (_disposed || _groupId == newGroupId) return;
+  /// Đổi đoàn hiện tại: dừng ngay GPS, xóa toàn bộ trạng thái/consent_version/rate limit cũ.
+  Future<void> switchGroup(int? newGroupId) {
+    if (_disposed || _groupId == newGroupId) return Future<void>.value();
     _groupId = newGroupId;
+    final gen = ++_generation;
+    _stopGpsTracking();
+    _cancelPendingRevokeRetry();
     _serverState = null;
     _lastConfirmedServerAtUtc = null;
     _lastSentLocation = null;
+    _lastSendAttemptAtUtc = null;
     _rateLimitUntilUtc = null;
     _statusDetail = null;
     _gpsErrorType = null;
-    await initialize();
+    _pendingRevokeRetryAttempt = 0;
+
+    return _enqueueStateOp(() => _initializeInternal(gen));
   }
 
-  /// Bật chia sẻ vị trí theo đúng luồng 12 bước (Prompt 04 mục VII).
-  Future<void> enableSharing() async {
-    if (_disposed || _phase == LocationSharingPhase.enabling) return;
+  /// Bật chia sẻ vị trí theo luồng tuần tự an toàn.
+  Future<void> enableSharing() {
+    if (_disposed) return Future<void>.value();
+    final gen = ++_generation;
+    return _enqueueStateOp(() => _enableSharingInternal(gen));
+  }
+
+  Future<void> _enableSharingInternal(int gen) async {
+    if (_disposed || gen != _generation) return;
 
     final session = _auth.currentSession;
     if (session == null || session.accessToken.trim().isEmpty) {
@@ -192,34 +242,48 @@ class LocationSharingController extends ChangeNotifier {
       return;
     }
 
-    // Không cho bật lại trước khi xử lý xong yêu cầu thu hồi đang chờ.
-    final hasPending = await _pendingRevokeStore.hasPendingRevoke(
+    // Không tự bật lại chia sẻ nếu vẫn còn yêu cầu thu hồi chưa được máy chủ xác nhận.
+    final hasPending = await _safeHasPendingRevoke(
       userId: session.userId,
       groupId: gid,
     );
-    if (_disposed) return;
+    if (!_isValidContext(
+      generation: gen,
+      userId: session.userId,
+      groupId: gid,
+    )) {
+      return;
+    }
     if (hasPending) {
-      final gen = ++_generation;
       await _flushPendingRevoke(
         userId: session.userId,
         groupId: gid,
         generation: gen,
       );
-      if (!_isGenerationValid(gen) ||
+      if (!_isValidContext(
+            generation: gen,
+            userId: session.userId,
+            groupId: gid,
+          ) ||
           _phase == LocationSharingPhase.pendingServerDisable) {
         return;
       }
     }
 
-    final gen = ++_generation;
     _stopGpsTracking();
+    _cancelPendingRevokeRetry();
     _gpsErrorType = null;
     _statusDetail = null;
     _setState(LocationSharingPhase.enabling);
 
-    // Kiểm tra GPS service & quyền truy cập vị trí trước khi bật trên máy chủ.
     final initialFix = await _gps.getCurrentLocation();
-    if (!_isGenerationValid(gen)) return;
+    if (!_isValidContext(
+      generation: gen,
+      userId: session.userId,
+      groupId: gid,
+    )) {
+      return;
+    }
 
     if (!initialFix.isSuccess || initialFix.location == null) {
       _gpsErrorType = initialFix.errorType;
@@ -236,11 +300,23 @@ class LocationSharingController extends ChangeNotifier {
 
     try {
       final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
-      if (!_isGenerationValid(gen)) return;
+      if (!_isValidContext(
+        generation: gen,
+        userId: session.userId,
+        groupId: gid,
+      )) {
+        return;
+      }
+      if (state.groupId != gid) {
+        _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
+        _setState(LocationSharingPhase.error);
+        return;
+      }
 
       _serverState = state;
       _lastConfirmedServerAtUtc = null;
       _lastSentLocation = null;
+      _lastSendAttemptAtUtc = null;
       _rateLimitUntilUtc = null;
 
       if (!state.isEnabled || state.consentVersion < 1) {
@@ -249,19 +325,28 @@ class LocationSharingController extends ChangeNotifier {
       }
 
       _setState(LocationSharingPhase.activeWaitingGps);
-      _startForegroundGpsLoop(groupId: gid, generation: gen);
+      _startForegroundGpsLoop(
+        userId: session.userId,
+        groupId: gid,
+        generation: gen,
+      );
 
-      // Gửi tọa độ hợp lệ đầu tiên (nếu timestamp lấy sau consent_updated_at_utc,
-      // ngược lại lấy mẫu mới ngay sau khi máy chủ xác nhận bật để khớp quy tắc backend).
       final firstLoc = initialFix.location!;
       final consentTime = state.consentUpdatedAtUtc;
       if (consentTime != null &&
           firstLoc.capturedAt.toUtc().isBefore(consentTime)) {
         final freshFix = await _gps.getCurrentLocation();
-        if (!_isGenerationValid(gen)) return;
+        if (!_isValidContext(
+          generation: gen,
+          userId: session.userId,
+          groupId: gid,
+        )) {
+          return;
+        }
         if (freshFix.isSuccess && freshFix.location != null) {
           await _maybeSendLocation(
             location: freshFix.location!,
+            userId: session.userId,
             groupId: gid,
             generation: gen,
             force: true,
@@ -275,33 +360,54 @@ class LocationSharingController extends ChangeNotifier {
       } else {
         await _maybeSendLocation(
           location: firstLoc,
+          userId: session.userId,
           groupId: gid,
           generation: gen,
           force: true,
         );
       }
     } on LocationApiException catch (e) {
-      if (!_isGenerationValid(gen)) return;
+      if (!_isValidContext(
+        generation: gen,
+        userId: session.userId,
+        groupId: gid,
+      )) {
+        return;
+      }
       if (e.kind == LocationApiErrorKind.timeout) {
-        // Nếu bật bị timeout, đồng bộ lại trạng thái máy chủ trước khi kết luận.
-        await _syncFromServer(groupId: gid, generation: gen);
+        // Nếu request bật bị timeout nhưng máy chủ có thể đã thực thi, đồng bộ lại trạng thái thật.
+        await _syncFromServer(
+          userId: session.userId,
+          groupId: gid,
+          generation: gen,
+        );
         return;
       }
       _handleApiError(e, whileSharing: false);
     }
   }
 
-  /// Tắt chia sẻ vị trí: dừng GPS cục bộ ngay lập tức, hủy phiên và xác nhận với máy chủ.
-  Future<void> disableSharing() async {
-    if (_disposed) return;
-
+  /// Tắt chia sẻ an toàn (FIX 01):
+  /// 1) Dừng GPS & hủy generation cũ ngay lập tức.
+  /// 2) Lưu pending revoke xuống SQLite TRƯỚC khi gọi API tắt.
+  /// 3) Chỉ xóa pending revoke khi máy chủ xác nhận `is_enabled == false`.
+  Future<void> disableSharing() {
+    if (_disposed) return Future<void>.value();
     final gen = ++_generation;
     _stopGpsTracking();
+    _cancelPendingRevokeRetry();
     _lastConfirmedServerAtUtc = null;
     _lastSentLocation = null;
+    _lastSendAttemptAtUtc = null;
     _rateLimitUntilUtc = null;
-    _statusDetail = null;
     _gpsErrorType = null;
+    _pendingRevokeRetryAttempt = 0;
+
+    return _enqueueStateOp(() => _disableSharingInternal(gen));
+  }
+
+  Future<void> _disableSharingInternal(int gen) async {
+    if (_disposed || gen != _generation) return;
 
     final session = _auth.currentSession;
     final gid = _groupId;
@@ -316,63 +422,76 @@ class LocationSharingController extends ChangeNotifier {
       return;
     }
 
+    // Lưu pending revoke TRƯỚC khi gọi API để bảo vệ cả khi app bị đóng đột ngột.
+    final persisted = await _safeMarkPendingRevoke(
+      userId: session.userId,
+      groupId: gid,
+    );
+    if (!_isValidContext(
+      generation: gen,
+      userId: session.userId,
+      groupId: gid,
+    )) {
+      return;
+    }
+
+    _statusDetail = persisted
+        ? null
+        : 'Không thể lưu trạng thái tắt cục bộ; đã dừng gửi GPS trên thiết bị.';
     _setState(LocationSharingPhase.disabling);
 
-    try {
-      final state = await _api.setSharingEnabled(
-        groupId: gid,
-        isEnabled: false,
-      );
-      if (!_isGenerationValid(gen)) return;
-
-      await _pendingRevokeStore.clearPendingRevoke(
-        userId: session.userId,
-        groupId: gid,
-      );
-      if (!_isGenerationValid(gen)) return;
-
-      _serverState = state;
-      _setState(LocationSharingPhase.disabled);
-    } on LocationApiException catch (e) {
-      if (!_isGenerationValid(gen)) return;
-      if (e.isNetworkOrTimeout) {
-        await _pendingRevokeStore.markPendingRevoke(
-          userId: session.userId,
-          groupId: gid,
-        );
-        if (!_isGenerationValid(gen)) return;
-        _statusDetail = 'Đã dừng gửi vị trí trên thiết bị. Sẽ xác nhận tắt với máy chủ khi có mạng.';
-        _setState(LocationSharingPhase.pendingServerDisable);
-        return;
-      }
-      _handleApiError(e, whileSharing: false);
-    }
+    await _sendDisableAndConfirm(
+      userId: session.userId,
+      groupId: gid,
+      generation: gen,
+      storagePersisted: persisted,
+    );
   }
 
-  /// Khi ứng dụng chuyển background: dừng ngay GPS và timer, không tuyên bố đang phát trực tiếp.
+  /// Khi ứng dụng xuống nền: dừng GPS & timer retry ngay, không tuyên bố đang phát trực tiếp.
   void onAppPaused() {
     if (_disposed) return;
     _isPausedInBackground = true;
     _generation++;
     _stopGpsTracking();
+    _cancelPendingRevokeRetry();
     if (switchValue) {
       _statusDetail = 'Tạm dừng cập nhật khi ứng dụng ở nền.';
       _setState(LocationSharingPhase.activeGpsInterrupted);
     }
   }
 
-  /// Khi ứng dụng quay lại foreground: xử lý pending revoke và đồng bộ lại máy chủ.
+  /// Khi ứng dụng quay lại foreground: xử lý pending revoke trước rồi đồng bộ lại máy chủ.
   Future<void> onAppResumed() async {
     if (_disposed || !_isPausedInBackground) return;
     _isPausedInBackground = false;
+    _pendingRevokeRetryAttempt = 0;
     await initialize();
   }
 
-  /// Cố gắng thu hồi chia sẻ trước khi đăng xuất với timeout ngắn (không chặn đăng xuất khi offline).
-  Future<bool> revokeBeforeLogout() async {
+  /// Thu hồi chia sẻ trước khi đăng xuất (FIX 03):
+  /// - Dừng GPS ngay trước khi xóa token.
+  /// - Lưu pending revoke trước khi gọi API tắt bằng token hiện tại (timeout 4s).
+  /// - Không chặn đăng xuất khi mất mạng; không dùng token tài khoản mới cho tài khoản cũ.
+  Future<bool> revokeBeforeLogout() {
+    if (_disposed) return Future<bool>.value(true);
     _generation++;
     _stopGpsTracking();
+    _cancelPendingRevokeRetry();
 
+    final completer = Completer<bool>();
+    unawaited(
+      _enqueueStateOp(() async {
+        final ok = await _revokeBeforeLogoutInternal();
+        if (!completer.isCompleted) {
+          completer.complete(ok);
+        }
+      }),
+    );
+    return completer.future;
+  }
+
+  Future<bool> _revokeBeforeLogoutInternal() async {
     final session = _auth.currentSession;
     final gid = _groupId;
     if (session == null ||
@@ -382,40 +501,38 @@ class LocationSharingController extends ChangeNotifier {
       return true;
     }
 
+    final hasPending = await _safeHasPendingRevoke(
+      userId: session.userId,
+      groupId: gid,
+    );
     final needsRevoke =
         isServerSharingEnabled ||
         _phase == LocationSharingPhase.pendingServerDisable ||
-        await _pendingRevokeStore.hasPendingRevoke(
-          userId: session.userId,
-          groupId: gid,
-        );
+        hasPending;
     if (!needsRevoke) {
       return true;
     }
 
+    await _safeMarkPendingRevoke(userId: session.userId, groupId: gid);
+
     try {
-      await _api.setSharingEnabled(
+      final state = await _api.setSharingEnabled(
         groupId: gid,
         isEnabled: false,
         overrideAccessToken: session.accessToken,
         timeout: const Duration(seconds: 4),
       );
-      await _pendingRevokeStore.clearPendingRevoke(
-        userId: session.userId,
-        groupId: gid,
-      );
-      _serverState = null;
-      _setState(LocationSharingPhase.disabled);
-      return true;
-    } on LocationApiException catch (e) {
-      if (e.isNetworkOrTimeout) {
-        await _pendingRevokeStore.markPendingRevoke(
-          userId: session.userId,
-          groupId: gid,
-        );
+      if (state.groupId == gid && !state.isEnabled) {
+        await _safeClearPendingRevoke(userId: session.userId, groupId: gid);
+        _serverState = null;
+        if (!_disposed) {
+          _setState(LocationSharingPhase.disabled);
+        }
+        return true;
       }
       return false;
     } catch (_) {
+      // Giữ nguyên pending revoke cho đúng (userId, groupId) để xử lý khi tài khoản này đăng nhập lại.
       return false;
     }
   }
@@ -430,45 +547,136 @@ class LocationSharingController extends ChangeNotifier {
     required int generation,
   }) async {
     _setState(LocationSharingPhase.disabling);
+    await _sendDisableAndConfirm(
+      userId: userId,
+      groupId: groupId,
+      generation: generation,
+      storagePersisted: true,
+    );
+  }
+
+  Future<void> _sendDisableAndConfirm({
+    required int userId,
+    required int groupId,
+    required int generation,
+    required bool storagePersisted,
+  }) async {
     try {
       final state = await _api.setSharingEnabled(
         groupId: groupId,
         isEnabled: false,
       );
-      if (!_isGenerationValid(generation)) return;
-      await _pendingRevokeStore.clearPendingRevoke(
+      if (!_isValidContext(
+        generation: generation,
         userId: userId,
         groupId: groupId,
-      );
-      if (!_isGenerationValid(generation)) return;
+      )) {
+        return;
+      }
+      if (state.groupId != groupId || state.isEnabled) {
+        // Máy chủ chưa xác nhận is_enabled=false -> giữ pending revoke.
+        _statusDetail =
+            'Máy chủ chưa xác nhận tắt chia sẻ. Đã dừng gửi GPS trên thiết bị.';
+        _setState(LocationSharingPhase.pendingServerDisable);
+        _schedulePendingRevokeRetry(generation);
+        return;
+      }
+
+      await _safeClearPendingRevoke(userId: userId, groupId: groupId);
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
+      _pendingRevokeRetryAttempt = 0;
       _serverState = state;
       _statusDetail = null;
       _setState(LocationSharingPhase.disabled);
     } on LocationApiException catch (e) {
-      if (!_isGenerationValid(generation)) return;
-      if (e.isNetworkOrTimeout) {
-        _statusDetail = 'Đã dừng gửi vị trí trên thiết bị, chưa liên lạc được máy chủ để xác nhận tắt.';
-        _setState(LocationSharingPhase.pendingServerDisable);
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
         return;
       }
-      if (e.kind == LocationApiErrorKind.forbidden) {
-        // Không còn thuộc đoàn thì không cần giữ cờ chờ nữa.
-        await _pendingRevokeStore.clearPendingRevoke(
-          userId: userId,
-          groupId: groupId,
-        );
+      if (e.kind == LocationApiErrorKind.unauthorized) {
+        // Giữ pending revoke theo (userId, groupId) cho lần đăng nhập lại của đúng tài khoản.
+        _statusDetail = e.message;
+        _setState(LocationSharingPhase.sessionExpired);
+        _sessionExpiredCallback?.call();
+        return;
       }
-      _handleApiError(e, whileSharing: false);
+      // Giữ pending revoke khi mất mạng, timeout, 500, 503, 403 chưa rõ nguyên nhân hoặc JSON lỗi.
+      final storageNote = storagePersisted
+          ? ''
+          : ' (Lưu ý: bộ nhớ cục bộ lỗi nên trạng thái chờ không lưu qua lần mở lại.)';
+      _statusDetail =
+          'Đã dừng gửi vị trí trên thiết bị, chưa xác nhận tắt với máy chủ (${e.code}).$storageNote';
+      _setState(LocationSharingPhase.pendingServerDisable);
+      if (e.isNetworkOrTimeout || e.kind == LocationApiErrorKind.server) {
+        _schedulePendingRevokeRetry(generation);
+      }
     }
   }
 
+  void _schedulePendingRevokeRetry(int generation) {
+    _cancelPendingRevokeRetry();
+    if (_disposed || _isPausedInBackground) return;
+    if (_pendingRevokeRetryAttempt >= pendingRevokeRetryDelays.length) {
+      return;
+    }
+    final delay = pendingRevokeRetryDelays[_pendingRevokeRetryAttempt];
+    _pendingRevokeRetryAttempt++;
+    _pendingRevokeRetryTimer = Timer(delay, () {
+      _pendingRevokeRetryTimer = null;
+      if (_disposed || _isPausedInBackground || generation != _generation) {
+        return;
+      }
+      if (_phase != LocationSharingPhase.pendingServerDisable) return;
+      final session = _auth.currentSession;
+      final gid = _groupId;
+      if (session == null || gid == null || gid <= 0) return;
+      unawaited(
+        _enqueueStateOp(() async {
+          if (!_isValidContext(
+            generation: generation,
+            userId: session.userId,
+            groupId: gid,
+          )) {
+            return;
+          }
+          await _flushPendingRevoke(
+            userId: session.userId,
+            groupId: gid,
+            generation: generation,
+          );
+        }),
+      );
+    });
+  }
+
   Future<void> _syncFromServer({
+    required int userId,
     required int groupId,
     required int generation,
   }) async {
     try {
       final state = await _api.getSharingState(groupId: groupId);
-      if (!_isGenerationValid(generation)) return;
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
+      if (state.groupId != groupId) {
+        _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
+        _setState(LocationSharingPhase.error);
+        return;
+      }
       _serverState = state;
       _statusDetail = null;
       _gpsErrorType = null;
@@ -480,9 +688,14 @@ class LocationSharingController extends ChangeNotifier {
         return;
       }
 
-      // Máy chủ xác nhận đang bật: kiểm tra lại quyền GPS trước khi phát tiếp ở foreground.
       final fix = await _gps.getCurrentLocation();
-      if (!_isGenerationValid(generation)) return;
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
       if (!fix.isSuccess || fix.location == null) {
         _gpsErrorType = fix.errorType;
         _statusDetail = fix.errorMessage;
@@ -491,80 +704,157 @@ class LocationSharingController extends ChangeNotifier {
       }
 
       _setState(LocationSharingPhase.activeWaitingGps);
-      _startForegroundGpsLoop(groupId: groupId, generation: generation);
+      _startForegroundGpsLoop(
+        userId: userId,
+        groupId: groupId,
+        generation: generation,
+      );
       await _maybeSendLocation(
         location: fix.location!,
+        userId: userId,
         groupId: groupId,
         generation: generation,
         force: true,
       );
     } on LocationApiException catch (e) {
-      if (!_isGenerationValid(generation)) return;
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
       _handleApiError(e, whileSharing: false);
     }
   }
 
   void _startForegroundGpsLoop({
+    required int userId,
     required int groupId,
     required int generation,
   }) {
-    // Luôn hủy timer & subscription cũ để đảm bảo không bao giờ rò rỉ hoặc nhân đôi.
     _stopGpsTracking();
 
     _gpsSubscription = _gps
         .watchPosition(distanceFilterMeters: minDistanceMeters.round())
         .listen(
           (location) {
-            if (!_isGenerationValid(generation)) return;
+            if (!_isValidContext(
+              generation: generation,
+              userId: userId,
+              groupId: groupId,
+            )) {
+              return;
+            }
             unawaited(
               _maybeSendLocation(
                 location: location,
+                userId: userId,
                 groupId: groupId,
                 generation: generation,
               ),
             );
           },
           onError: (_) {
-            if (!_isGenerationValid(generation)) return;
+            if (!_isValidContext(
+              generation: generation,
+              userId: userId,
+              groupId: groupId,
+            )) {
+              return;
+            }
             _statusDetail = 'Tín hiệu GPS tạm gián đoạn.';
             _setState(LocationSharingPhase.activeGpsInterrupted);
           },
         );
 
-    // Timer định kỳ giúp người dùng đứng yên vẫn lấy mẫu GPS mới và không bị hết hạn TTL sai.
     _heartbeatTimer = Timer.periodic(updateInterval, (_) {
-      if (!_isGenerationValid(generation)) return;
-      unawaited(_pollFreshSample(groupId: groupId, generation: generation));
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
+      _checkTtlFreshness();
+      unawaited(
+        _pollFreshSample(
+          userId: userId,
+          groupId: groupId,
+          generation: generation,
+        ),
+      );
     });
   }
 
+  void _checkTtlFreshness() {
+    final lastServer = _lastConfirmedServerAtUtc;
+    if (lastServer == null || _phase != LocationSharingPhase.activeSharing) {
+      return;
+    }
+    final ageSec = _clockUtc().difference(lastServer).inSeconds;
+    if (ageSec >= ttlSeconds) {
+      _statusDetail = 'Vị trí trên máy chủ đã quá hạn – đang chờ tín hiệu mới.';
+      _setState(LocationSharingPhase.activeGpsInterrupted);
+    }
+  }
+
   Future<void> _pollFreshSample({
+    required int userId,
     required int groupId,
     required int generation,
   }) async {
-    if (_isSendingLocation || !_isGenerationValid(generation)) return;
-    final res = await _gps.getCurrentLocation();
-    if (!_isGenerationValid(generation)) return;
-    if (!res.isSuccess || res.location == null) {
-      _gpsErrorType = res.errorType;
-      _statusDetail = res.errorMessage ?? 'Không lấy được tín hiệu GPS mới.';
-      _setState(LocationSharingPhase.activeGpsInterrupted);
+    if (_isPollingSample ||
+        _isSendingLocation ||
+        !_isValidContext(
+          generation: generation,
+          userId: userId,
+          groupId: groupId,
+        )) {
       return;
     }
-    await _maybeSendLocation(
-      location: res.location!,
-      groupId: groupId,
-      generation: generation,
-    );
+    _isPollingSample = true;
+    try {
+      final res = await _gps.getCurrentLocation();
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
+      if (!res.isSuccess || res.location == null) {
+        _gpsErrorType = res.errorType;
+        _statusDetail = res.errorMessage ?? 'Không lấy được tín hiệu GPS mới.';
+        _setState(LocationSharingPhase.activeGpsInterrupted);
+        return;
+      }
+      await _maybeSendLocation(
+        location: res.location!,
+        userId: userId,
+        groupId: groupId,
+        generation: generation,
+      );
+    } finally {
+      _isPollingSample = false;
+    }
   }
 
   Future<void> _maybeSendLocation({
     required PersonalLocation location,
+    required int userId,
     required int groupId,
     required int generation,
     bool force = false,
   }) async {
-    if (!_isGenerationValid(generation) || _isSendingLocation) return;
+    if (!_isValidContext(
+          generation: generation,
+          userId: userId,
+          groupId: groupId,
+        ) ||
+        _isSendingLocation) {
+      return;
+    }
 
     final state = _serverState;
     if (state == null || !state.isEnabled || state.consentVersion < 1) {
@@ -576,15 +866,19 @@ class LocationSharingController extends ChangeNotifier {
       return;
     }
 
-    // Kiểm tra tọa độ, độ chính xác và độ tươi cục bộ trước khi gửi.
     if (!_isValidCoordinate(location)) {
       return;
     }
 
     final capturedUtc = location.capturedAt.toUtc();
+    final consentTime = state.consentUpdatedAtUtc;
+    if (consentTime != null && capturedUtc.isBefore(consentTime)) {
+      // Không gửi tọa độ chụp trước thời điểm cấp consent, không làm giả timestamp.
+      return;
+    }
+
     final ageSeconds = now.difference(capturedUtc).inSeconds;
     if (ageSeconds > ttlSeconds || ageSeconds < -maxFutureSkewSeconds) {
-      // Không gửi lại tọa độ offline đã quá hạn hoặc đồng hồ tương lai bất hợp lý.
       return;
     }
 
@@ -602,6 +896,7 @@ class LocationSharingController extends ChangeNotifier {
       }
     }
 
+    final sendToken = ++_sendToken;
     _isSendingLocation = true;
     _lastSendAttemptAtUtc = now;
 
@@ -616,15 +911,51 @@ class LocationSharingController extends ChangeNotifier {
           consentVersion: state.consentVersion,
         ),
       );
-      if (!_isGenerationValid(generation)) return;
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
 
-      _lastSentLocation = location;
-      _lastConfirmedServerAtUtc = result.receivedAtUtc;
-      _gpsErrorType = null;
-      _statusDetail = null;
-      _setState(LocationSharingPhase.activeSharing);
+      // Kiểm tra phản hồi khớp đúng group_id, user_id và consent_version hiện tại (FIX 05).
+      if (result.groupId != groupId ||
+          result.userId != userId ||
+          result.consentVersion != state.consentVersion) {
+        _stopGpsTracking();
+        await _syncFromServer(
+          userId: userId,
+          groupId: groupId,
+          generation: generation,
+        );
+        return;
+      }
+
+      // Phân biệt rõ updated và ignored_stale_or_duplicate (FIX 05).
+      if (result.status == LocationUpdateStatus.updated) {
+        _lastSentLocation = PersonalLocation(
+          latitude: result.latitude,
+          longitude: result.longitude,
+          accuracyMeters: result.accuracyM ?? location.accuracyMeters,
+          capturedAt: result.capturedAtUtc,
+        );
+        _lastConfirmedServerAtUtc = result.receivedAtUtc;
+        _gpsErrorType = null;
+        _statusDetail = null;
+        _setState(LocationSharingPhase.activeSharing);
+      } else {
+        // ignored_stale_or_duplicate: không làm mới thời điểm cập nhật và kiểm tra lại TTL.
+        _checkTtlFreshness();
+      }
     } on LocationApiException catch (e) {
-      if (!_isGenerationValid(generation)) return;
+      if (!_isValidContext(
+        generation: generation,
+        userId: userId,
+        groupId: groupId,
+      )) {
+        return;
+      }
       if (e.kind == LocationApiErrorKind.rateLimited) {
         final waitSec = (e.retryAfterSeconds ?? 15).clamp(1, 120);
         _rateLimitUntilUtc = _clockUtc().add(Duration(seconds: waitSec));
@@ -635,14 +966,19 @@ class LocationSharingController extends ChangeNotifier {
       }
       if (e.kind == LocationApiErrorKind.sharingDisabled ||
           e.kind == LocationApiErrorKind.consentVersionMismatch) {
-        // Dừng gửi GPS ngay và đồng bộ lại trạng thái từ máy chủ.
         _stopGpsTracking();
-        await _syncFromServer(groupId: groupId, generation: generation);
+        await _syncFromServer(
+          userId: userId,
+          groupId: groupId,
+          generation: generation,
+        );
         return;
       }
       _handleApiError(e, whileSharing: true);
     } finally {
-      _isSendingLocation = false;
+      if (_sendToken == sendToken) {
+        _isSendingLocation = false;
+      }
     }
   }
 
@@ -709,10 +1045,65 @@ class LocationSharingController extends ChangeNotifier {
     }
   }
 
-  bool _isGenerationValid(int generation) =>
-      !_disposed && generation == _generation;
+  Future<bool> _safeHasPendingRevoke({
+    required int userId,
+    required int groupId,
+  }) async {
+    try {
+      return await _pendingRevokeStore.hasPendingRevoke(
+        userId: userId,
+        groupId: groupId,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _safeMarkPendingRevoke({
+    required int userId,
+    required int groupId,
+  }) async {
+    try {
+      await _pendingRevokeStore.markPendingRevoke(
+        userId: userId,
+        groupId: groupId,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _safeClearPendingRevoke({
+    required int userId,
+    required int groupId,
+  }) async {
+    try {
+      await _pendingRevokeStore.clearPendingRevoke(
+        userId: userId,
+        groupId: groupId,
+      );
+    } catch (_) {
+      // Bỏ qua lỗi xóa cục bộ sau khi máy chủ đã xác nhận tắt.
+    }
+  }
+
+  bool _isValidContext({
+    required int generation,
+    required int userId,
+    required int groupId,
+  }) {
+    if (_disposed || generation != _generation || _groupId != groupId) {
+      return false;
+    }
+    final currentUser = _auth.currentSession;
+    return currentUser != null && currentUser.userId == userId;
+  }
 
   void _stopGpsTracking() {
+    _sendToken++;
+    _isSendingLocation = false;
+    _isPollingSample = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     final sub = _gpsSubscription;
@@ -720,6 +1111,11 @@ class LocationSharingController extends ChangeNotifier {
     if (sub != null) {
       unawaited(sub.cancel());
     }
+  }
+
+  void _cancelPendingRevokeRetry() {
+    _pendingRevokeRetryTimer?.cancel();
+    _pendingRevokeRetryTimer = null;
   }
 
   void _setState(LocationSharingPhase next) {
@@ -734,6 +1130,7 @@ class LocationSharingController extends ChangeNotifier {
     _disposed = true;
     _generation++;
     _stopGpsTracking();
+    _cancelPendingRevokeRetry();
     super.dispose();
   }
 }

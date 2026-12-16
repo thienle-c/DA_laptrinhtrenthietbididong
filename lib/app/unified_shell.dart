@@ -19,7 +19,11 @@ import '../features/thien/services/chat_websocket_client.dart';
 import '../features/thien/services/local_notification_gateway.dart';
 import '../features/thien/services/thien_api_exception.dart';
 import '../features/thien/services/thien_http_client.dart';
+import '../features/map/controllers/location_sharing_controller.dart';
 import '../features/map/screens/personal_map_screen.dart';
+import '../features/map/services/location_api_service.dart';
+import '../features/map/services/pending_revoke_store.dart';
+import '../features/map/services/personal_gps_service.dart';
 import '../features/viet/repositories/itinerary_repository.dart';
 import '../features/viet/screens/itinerary_screen.dart';
 import '../ui_preview/widgets/preview_widgets.dart'
@@ -44,6 +48,7 @@ class UnifiedShell extends StatefulWidget {
     required this.pending,
     required this.routeSequence,
     required this.onRouteConsumed,
+    this.locationSharingController,
   });
 
   final AuthSession session;
@@ -60,6 +65,7 @@ class UnifiedShell extends StatefulWidget {
   final NotificationRoutePayload? pending;
   final int routeSequence;
   final ValueChanged<int> onRouteConsumed;
+  final LocationSharingController? locationSharingController;
 
   @override
   State<UnifiedShell> createState() => _UnifiedShellState();
@@ -75,6 +81,11 @@ class _UnifiedShellState extends State<UnifiedShell>
   String? _highlightedItinerary;
   int? _routingSequence;
   bool _signingOut = false;
+  late final LocationSharingController _locationSharing;
+  HttpLocationApiService? _ownedLocationApi;
+  SqlitePendingRevokeStore? _ownedRevokeStore;
+  bool _ownsLocationSharing = false;
+  bool _locationSharingInitialized = false;
 
   @override
   void initState() {
@@ -82,6 +93,24 @@ class _UnifiedShellState extends State<UnifiedShell>
     WidgetsBinding.instance.addObserver(this);
     _groups = widget.groups;
     _groupId = _groups.firstOrNull?.groupId;
+    if (widget.locationSharingController != null) {
+      _locationSharing = widget.locationSharingController!;
+    } else {
+      _ownedLocationApi = HttpLocationApiService(
+        config: widget.http.config,
+        authProvider: widget.auth,
+      );
+      _ownedRevokeStore = SqlitePendingRevokeStore();
+      _locationSharing = LocationSharingController(
+        authProvider: widget.auth,
+        apiService: _ownedLocationApi!,
+        gpsService: const GeolocatorPersonalGpsService(),
+        pendingRevokeStore: _ownedRevokeStore,
+        initialGroupId: _groupId,
+        onSessionExpired: () => unawaited(widget.onSessionExpired()),
+      );
+      _ownsLocationSharing = true;
+    }
     _scheduleRoute();
   }
 
@@ -93,12 +122,28 @@ class _UnifiedShellState extends State<UnifiedShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _scheduleRoute();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _locationSharing.onAppPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      _scheduleRoute();
+      if (_locationSharingInitialized) {
+        unawaited(_locationSharing.onAppResumed());
+      }
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_ownsLocationSharing) {
+      _locationSharing.dispose();
+    }
+    _ownedLocationApi?.close();
+    if (_ownedRevokeStore != null) {
+      unawaited(_ownedRevokeStore!.close());
+    }
     super.dispose();
   }
 
@@ -118,6 +163,9 @@ class _UnifiedShellState extends State<UnifiedShell>
     _groupId = id;
     _targetAnnouncement = null;
     _highlightedItinerary = null;
+    if (_locationSharingInitialized) {
+      unawaited(_locationSharing.switchGroup(id));
+    }
   }
 
   Future<void> _routeNotification() async {
@@ -241,6 +289,7 @@ class _UnifiedShellState extends State<UnifiedShell>
   Future<void> _logout() async {
     if (_signingOut) return;
     setState(() => _signingOut = true);
+    await _locationSharing.revokeBeforeLogout();
     await widget.onLogout();
   }
 
@@ -361,17 +410,26 @@ class _UnifiedShellState extends State<UnifiedShell>
                         title: 'Bản đồ và chia sẻ vị trí',
                         subtitle: 'Bản đồ OpenStreetMap, GPS cá nhân và chia sẻ theo đoàn',
                         icon: Icons.map_outlined,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => PersonalMapScreen(
-                              groupId: group?.groupId,
-                              groupName: group?.groupName,
-                              apiConfig: widget.http.config,
-                              authProvider: widget.auth,
-                              onSessionExpired: _logout,
+                        onTap: () {
+                          if (!_locationSharingInitialized) {
+                            _locationSharingInitialized = true;
+                            unawaited(_locationSharing.initialize());
+                          } else if (_locationSharing.groupId !=
+                              group?.groupId) {
+                            unawaited(
+                              _locationSharing.switchGroup(group?.groupId),
+                            );
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => PersonalMapScreen(
+                                groupId: group?.groupId,
+                                groupName: group?.groupName,
+                                sharingController: _locationSharing,
+                              ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ]),
                     if (group == null)

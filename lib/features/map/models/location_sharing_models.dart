@@ -21,6 +21,15 @@ class LocationSharingState {
     if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
       throw const FormatException('Dữ liệu trạng thái chia sẻ không hợp lệ.');
     }
+    final groupId = rawGroupId.toInt();
+    final consentVersion = rawVersion.toInt();
+    if (groupId < 1 ||
+        consentVersion < 0 ||
+        (rawEnabled && consentVersion < 1)) {
+      throw const FormatException(
+        'group_id hoặc consent_version trong phản hồi không hợp lệ.',
+      );
+    }
 
     DateTime? parsedUpdated;
     if (rawUpdated != null) {
@@ -33,9 +42,9 @@ class LocationSharingState {
     }
 
     return LocationSharingState(
-      groupId: rawGroupId.toInt(),
+      groupId: groupId,
       isEnabled: rawEnabled,
-      consentVersion: rawVersion.toInt(),
+      consentVersion: consentVersion,
       consentUpdatedAtUtc: parsedUpdated,
     );
   }
@@ -145,14 +154,37 @@ class LocationUpdateResult {
       throw FormatException('Trạng thái cập nhật GPS không hợp lệ: $rawStatus');
     }
 
+    final groupId = rawGroupId.toInt();
+    final userId = rawUserId.toInt();
+    final consentVersion = rawVersion.toInt();
+    final lat = rawLat.toDouble();
+    final lng = rawLng.toDouble();
+    final acc = rawAcc is num ? rawAcc.toDouble() : null;
+    if (groupId < 1 ||
+        userId < 1 ||
+        consentVersion < 1 ||
+        lat.isNaN ||
+        lat.isInfinite ||
+        lat < -90 ||
+        lat > 90 ||
+        lng.isNaN ||
+        lng.isInfinite ||
+        lng < -180 ||
+        lng > 180 ||
+        (acc != null && (acc.isNaN || acc.isInfinite || acc < 0))) {
+      throw const FormatException(
+        'Giá trị phản hồi cập nhật GPS không hợp lệ.',
+      );
+    }
+
     return LocationUpdateResult(
       status: status,
-      groupId: rawGroupId.toInt(),
-      userId: rawUserId.toInt(),
-      consentVersion: rawVersion.toInt(),
-      latitude: rawLat.toDouble(),
-      longitude: rawLng.toDouble(),
-      accuracyM: rawAcc is num ? rawAcc.toDouble() : null,
+      groupId: groupId,
+      userId: userId,
+      consentVersion: consentVersion,
+      latitude: lat,
+      longitude: lng,
+      accuracyM: acc,
       capturedAtUtc: DateTime.parse(rawCap).toUtc(),
       receivedAtUtc: DateTime.parse(rawRec).toUtc(),
     );

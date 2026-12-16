@@ -166,6 +166,11 @@ class HttpLocationApiService implements LocationApiService {
   }
 
   Map<String, dynamic> _parseHttpResponse(http.Response response) {
+    final retryAfterHeader = response.headers['retry-after'];
+    final retryAfterSeconds = retryAfterHeader == null
+        ? null
+        : int.tryParse(retryAfterHeader.trim());
+
     Map<String, dynamic> decoded;
     try {
       final raw = jsonDecode(utf8.decode(response.bodyBytes));
@@ -174,6 +179,31 @@ class HttpLocationApiService implements LocationApiService {
       }
       decoded = raw;
     } catch (_) {
+      if (response.statusCode == 401) {
+        throw const LocationApiException(
+          kind: LocationApiErrorKind.unauthorized,
+          code: 'HTTP_401_NON_JSON',
+          message: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.',
+          statusCode: 401,
+        );
+      }
+      if (response.statusCode == 403) {
+        throw const LocationApiException(
+          kind: LocationApiErrorKind.forbidden,
+          code: 'HTTP_403_NON_JSON',
+          message: 'Bạn không có quyền truy cập chức năng này.',
+          statusCode: 403,
+        );
+      }
+      if (response.statusCode == 429) {
+        throw LocationApiException(
+          kind: LocationApiErrorKind.rateLimited,
+          code: 'HTTP_429_NON_JSON',
+          message: 'Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau.',
+          statusCode: 429,
+          retryAfterSeconds: retryAfterSeconds,
+        );
+      }
       throw LocationApiException(
         kind: LocationApiErrorKind.server,
         code: 'INVALID_JSON_RESPONSE',
@@ -198,17 +228,16 @@ class HttpLocationApiService implements LocationApiService {
     }
 
     final errorObj = decoded['error'];
-    final code = errorObj is Map<String, dynamic>
-        ? (errorObj['code'] as String?) ?? 'HTTP_${response.statusCode}'
+    final rawCode = errorObj is Map<String, dynamic> ? errorObj['code'] : null;
+    final rawMessage = errorObj is Map<String, dynamic>
+        ? errorObj['message']
+        : null;
+    final code = rawCode is String && rawCode.trim().isNotEmpty
+        ? rawCode.trim()
         : 'HTTP_${response.statusCode}';
-    final message = errorObj is Map<String, dynamic>
-        ? (errorObj['message'] as String?) ?? 'Yêu cầu thất bại.'
+    final message = rawMessage is String && rawMessage.trim().isNotEmpty
+        ? rawMessage.trim()
         : 'Yêu cầu thất bại (HTTP ${response.statusCode}).';
-
-    final retryAfterHeader = response.headers['retry-after'];
-    final retryAfterSeconds = retryAfterHeader == null
-        ? null
-        : int.tryParse(retryAfterHeader.trim());
 
     final LocationApiErrorKind kind;
     if (response.statusCode == 401) {

@@ -128,7 +128,8 @@ final class LocationRateLimiter
             );
         }
         rewind($fp);
-        if (!ftruncate($fp, 0) || fwrite($fp, $encoded) === false || !fflush($fp)) {
+        $written = fwrite($fp, $encoded);
+        if (!ftruncate($fp, strlen($encoded)) || $written === false || $written !== strlen($encoded) || !fflush($fp)) {
             error_log('[LocationRateLimiter] Unable to persist rate-limit bucket.');
             throw new LocationApiException(
                 503,
