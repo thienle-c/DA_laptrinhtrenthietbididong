@@ -175,5 +175,6 @@ php backend/tests/websocket_protocol_test.php
 
 - Flutter truy cập dữ liệu qua PHP. MySQL chỉ nhận kết nối từ backend hoặc công cụ quản trị được phép.
 - HTTP/WS chỉ dùng cho môi trường phát triển đáng tin cậy. Triển khai qua mạng không đáng tin cậy cần HTTPS/WSS. WebSocket chỉ gửi đến kết nối đang mở. Android có thể trì hoãn hoặc ngăn nhắc lịch sau force-stop.
+- Luồng gửi chat chính của Flutter dùng WebSocket (lưu MySQL trước khi broadcast). Endpoint `POST /chat/messages.php` chỉ là đường dự phòng lưu MySQL và không broadcast realtime ngay sang các kết nối WebSocket đang mở.
 - Pull cập nhật trước khi sửa. Giữ thay đổi trong phân hệ phụ trách và thống nhất thay đổi schema/API với cả nhóm.
 - Rà `git status` và diff trước khi commit. Giữ `.env`, `config.php`, token, log, APK, cache và skill global bên ngoài Git.
