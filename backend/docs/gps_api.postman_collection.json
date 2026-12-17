@@ -9,6 +9,7 @@
     { "key": "bearer_token", "value": "YOUR_ACCESS_TOKEN" },
     { "key": "group_id", "value": "10" },
     { "key": "consent_version", "value": "1" },
+    { "key": "state_revision", "value": "0" },
     { "key": "captured_at_utc", "value": "" }
   ],
   "item": [
@@ -21,8 +22,13 @@
             "type": "text/javascript",
             "exec": [
               "const json = pm.response.json();",
-              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
-              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
+              "if (json && json.ok && json.data) {",
+              "  if (typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
+              "    pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
+              "  }",
+              "  if (typeof json.data.state_revision === 'number' && json.data.state_revision >= 0) {",
+              "    pm.collectionVariables.set('state_revision', String(json.data.state_revision));",
+              "  }",
               "}"
             ]
           }
@@ -51,8 +57,13 @@
             "type": "text/javascript",
             "exec": [
               "const json = pm.response.json();",
-              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number') {",
-              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
+              "if (json && json.ok && json.data) {",
+              "  if (typeof json.data.consent_version === 'number') {",
+              "    pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
+              "  }",
+              "  if (typeof json.data.state_revision === 'number' && json.data.state_revision >= 0) {",
+              "    pm.collectionVariables.set('state_revision', String(json.data.state_revision));",
+              "  }",
               "}"
             ]
           }
@@ -67,7 +78,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"is_enabled\": true\n}"
+          "raw": "{\n  \"is_enabled\": true,\n  \"expected_state_revision\": {{state_revision}}\n}"
         },
         "url": {
           "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
@@ -79,6 +90,20 @@
     },
     {
       "name": "API 02b - Tắt chia sẻ vị trí",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json && json.ok && json.data && typeof json.data.state_revision === 'number' && json.data.state_revision >= 0) {",
+              "  pm.collectionVariables.set('state_revision', String(json.data.state_revision));",
+              "}"
+            ]
+          }
+        }
+      ],
       "request": {
         "method": "PUT",
         "header": [

@@ -16,6 +16,7 @@ abstract class LocationApiService {
   Future<LocationSharingState> setSharingEnabled({
     required int groupId,
     required bool isEnabled,
+    int? expectedStateRevision,
     String? overrideAccessToken,
     Duration? timeout,
   });
@@ -62,14 +63,27 @@ class HttpLocationApiService implements LocationApiService {
   Future<LocationSharingState> setSharingEnabled({
     required int groupId,
     required bool isEnabled,
+    int? expectedStateRevision,
     String? overrideAccessToken,
     Duration? timeout,
   }) async {
+    // FIX 08.1.2: Không cho phép gửi request bật chia sẻ khi thiếu hoặc sai state_revision.
+    if (isEnabled &&
+        (expectedStateRevision == null || expectedStateRevision < 0)) {
+      throw const LocationApiException(
+        kind: LocationApiErrorKind.validation,
+        code: 'MISSING_STATE_REVISION',
+        message: 'Thiếu state_revision hợp lệ từ máy chủ để bật chia sẻ.',
+      );
+    }
     final data = await _send(
       method: 'PUT',
       path: '/locations/sharing.php',
       queryParameters: {'group_id': groupId.toString()},
-      body: <String, dynamic>{'is_enabled': isEnabled},
+      body: <String, dynamic>{
+        'is_enabled': isEnabled,
+        if (isEnabled) 'expected_state_revision': expectedStateRevision,
+      },
       overrideAccessToken: overrideAccessToken,
       timeoutOverride: timeout,
     );
@@ -265,6 +279,8 @@ class HttpLocationApiService implements LocationApiService {
     } else if (response.statusCode == 409 &&
         code == 'CONSENT_VERSION_MISMATCH') {
       kind = LocationApiErrorKind.consentVersionMismatch;
+    } else if (response.statusCode == 409 && code == 'SHARING_STATE_CONFLICT') {
+      kind = LocationApiErrorKind.sharingStateConflict;
     } else if (response.statusCode == 429 || code == 'RATE_LIMIT_EXCEEDED') {
       kind = LocationApiErrorKind.rateLimited;
     } else if (response.statusCode == 400 || response.statusCode == 422) {

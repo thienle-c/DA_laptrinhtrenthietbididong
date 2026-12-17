@@ -122,6 +122,7 @@ class GroupLocationsController extends ChangeNotifier {
   int _syncCycleId = 0;
   int? _activeJoinSyncCycleId;
   int _syncRetryCount = 0;
+  int _snapshotRequiredRetryCount = 0;
   int _fetchRequestSeq = 0;
   int _backoffAttempt = 0;
   Duration? _lastScheduledDelay;
@@ -130,6 +131,7 @@ class GroupLocationsController extends ChangeNotifier {
   // Đồng bộ snapshot + WebSocket (buffer giới hạn & chống event cũ/trùng).
   bool _isSynchronizingSnapshot = false;
   bool _syncBufferOverflow = false;
+  bool _pendingSnapshotRequired = false;
   final List<LocationRealtimeEvent> _syncBuffer = <LocationRealtimeEvent>[];
   final LinkedHashSet<String> _seenEventIds = LinkedHashSet<String>();
   final Map<int, int> _revokedConsentVersions = <int, int>{};
@@ -315,6 +317,7 @@ class GroupLocationsController extends ChangeNotifier {
     _syncRetryCount = 0;
     _syncBuffer.clear();
     _syncBufferOverflow = false;
+    _pendingSnapshotRequired = false;
     _cancelPollTimer();
     _cancelExpirationTimer();
     _detachRealtimeListeners(disconnectTransport: true);
@@ -468,6 +471,25 @@ class GroupLocationsController extends ChangeNotifier {
     int? forWsConnGen,
   }) {
     if (_disposed) return Future<void>.value();
+
+    // FIX 08.3: Kiểm soát Retry-After tập trung trên MỌI đường gọi
+    // (refresh, startPolling, onAppResumed, joined_group, reconnect, overflow resync).
+    if (isRateLimitedCooldownActive) {
+      final remainingMs = (_rateLimitedUntilMonotonicMs! - _monotonicMs())
+          .clamp(1, 300000);
+      final waitDelay = Duration(milliseconds: remainingMs);
+      if (forJoinSyncCycleId != null && _wsJoinedCurrentGroup) {
+        _scheduleOverflowResync(
+          delay: waitDelay,
+          generation: _generation,
+          wsConnGen: forWsConnGen ?? _wsConnectionGeneration,
+        );
+      } else if (_isActive) {
+        _scheduleNextPoll(delay: waitDelay, generation: _generation);
+      }
+      return Future<void>.value();
+    }
+
     if (forJoinSyncCycleId == null && _inFlightFetch != null) {
       return _inFlightFetch!;
     }
@@ -536,7 +558,8 @@ class GroupLocationsController extends ChangeNotifier {
     required int? forWsConnGen,
   }) async {
     Duration? nextDelay;
-    var triggerOverflowResync = false;
+    var triggerPostJoinRetry = false;
+    Duration? postJoinRetryDelay;
     try {
       final snapshot = await _api.getGroupLocations(groupId: groupId);
       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
@@ -562,15 +585,27 @@ class GroupLocationsController extends ChangeNotifier {
         _errorCode = 'GROUP_MISMATCH';
         _errorMessage = 'Phản hồi vị trí không khớp đoàn đang xem.';
         _locations = const <GroupMemberLocation>[];
-        _realtimeMode = GroupRealtimeMode.error;
-        _setPhase(GroupLocationsPhase.error);
-        nextDelay = _nextBackoffDelay();
+        if (forJoinSyncCycleId != null &&
+            _canRetryPostJoinSync() &&
+            _syncRetryCount < maxSyncRetries) {
+          _syncRetryCount++;
+          _realtimeMode = GroupRealtimeMode.synchronizing;
+          _setPhase(GroupLocationsPhase.error);
+          triggerPostJoinRetry = true;
+          postJoinRetryDelay = _nextBackoffDelay();
+        } else {
+          _isSynchronizingSnapshot = false;
+          _activeJoinSyncCycleId = null;
+          _realtimeMode = forJoinSyncCycleId != null
+              ? GroupRealtimeMode.pollingFallback
+              : GroupRealtimeMode.error;
+          _setPhase(GroupLocationsPhase.error);
+          nextDelay = _nextBackoffDelay();
+        }
         return;
       }
 
       // FIX 07.2: Nếu buffer bị tràn trong lúc đang đồng bộ -> chu kỳ hiện tại không còn đáng tin cậy.
-      // Tuyệt đối KHÔNG áp dụng snapshot cũ (tránh hiển thị tạm marker đã bị thu hồi),
-      // xóa dữ liệu từ xa không xác minh được và mở chu kỳ đồng bộ mới có giới hạn retry!
       if (forJoinSyncCycleId != null && _syncBufferOverflow) {
         _syncBuffer.clear();
         _syncBufferOverflow = false;
@@ -578,10 +613,11 @@ class GroupLocationsController extends ChangeNotifier {
         _errorCode = 'SYNC_BUFFER_OVERFLOW';
         _errorMessage = 'Đang đồng bộ lại vị trí đoàn...';
         _syncRetryCount++;
-        if (_syncRetryCount <= maxSyncRetries) {
+        if (_syncRetryCount <= maxSyncRetries && _canRetryPostJoinSync()) {
           _realtimeMode = GroupRealtimeMode.synchronizing;
           _notifySafe();
-          triggerOverflowResync = true;
+          triggerPostJoinRetry = true;
+          postJoinRetryDelay = _nextBackoffDelay();
         } else {
           _isSynchronizingSnapshot = false;
           _activeJoinSyncCycleId = null;
@@ -601,15 +637,43 @@ class GroupLocationsController extends ChangeNotifier {
           forWsConnGen == _wsConnectionGeneration) {
         final buffered = List<LocationRealtimeEvent>.of(_syncBuffer);
         _syncBuffer.clear();
-        _isSynchronizingSnapshot = false;
-        _syncRetryCount = 0;
+        var snapshotRequiredInBuffer = _pendingSnapshotRequired;
+        _pendingSnapshotRequired = false;
         for (final evt in buffered) {
-          _applyRealtimeEventDirect(evt);
+          if (evt is LocationSnapshotRequiredEvent) {
+            snapshotRequiredInBuffer = true;
+          } else {
+            _applyRealtimeEventDirect(evt);
+          }
         }
-        if (_wsJoinedCurrentGroup &&
-            _realtime?.currentState == WsConnectionState.connected) {
-          _realtimeMode = GroupRealtimeMode.realtime;
-          _notifySafe();
+        // FIX 08.1.3: Không reset _syncRetryCount và không dùng Duration.zero khi vẫn còn
+        // yêu cầu snapshot_required. Áp dụng backoff có giới hạn và chuyển pollingFallback khi vượt ngưỡng.
+        if (snapshotRequiredInBuffer) {
+          _syncRetryCount++;
+          _snapshotRequiredRetryCount++;
+          if (_syncRetryCount <= maxSyncRetries &&
+              _snapshotRequiredRetryCount <= maxSyncRetries &&
+              _canRetryPostJoinSync()) {
+            _realtimeMode = GroupRealtimeMode.synchronizing;
+            _notifySafe();
+            triggerPostJoinRetry = true;
+            postJoinRetryDelay = _nextBackoffDelay();
+          } else {
+            _isSynchronizingSnapshot = false;
+            _activeJoinSyncCycleId = null;
+            _realtimeMode = GroupRealtimeMode.pollingFallback;
+            _notifySafe();
+            nextDelay = pollingInterval;
+          }
+        } else {
+          _isSynchronizingSnapshot = false;
+          _syncRetryCount = 0;
+          _backoffAttempt = 0;
+          if (_wsJoinedCurrentGroup &&
+              _realtime?.currentState == WsConnectionState.connected) {
+            _realtimeMode = GroupRealtimeMode.realtime;
+            _notifySafe();
+          }
         }
       } else if (_realtime == null) {
         _realtimeMode = GroupRealtimeMode.pollingFallback;
@@ -623,32 +687,71 @@ class GroupLocationsController extends ChangeNotifier {
           reqSeq != _fetchRequestSeq) {
         return;
       }
-      _isSynchronizingSnapshot = false;
       _syncBuffer.clear();
       _syncBufferOverflow = false;
-      nextDelay = _handleApiError(e);
+      final retryDelay = _handleApiError(e);
+      // FIX 08.4: Nếu snapshot sau join thất bại (500, timeout, 429...) nhưng WS vẫn đang join,
+      // thử lại bằng chu kỳ post-join mới có giới hạn retry để khôi phục Live thay vì kẹt ở polling!
+      final isAuthOrForbidden =
+          e.kind == LocationApiErrorKind.unauthorized ||
+          e.kind == LocationApiErrorKind.forbidden;
+      if (!isAuthOrForbidden &&
+          forJoinSyncCycleId != null &&
+          _canRetryPostJoinSync() &&
+          _syncRetryCount < maxSyncRetries) {
+        _syncRetryCount++;
+        _locations = const <GroupMemberLocation>[];
+        _realtimeMode = GroupRealtimeMode.synchronizing;
+        _notifySafe();
+        triggerPostJoinRetry = true;
+        postJoinRetryDelay = retryDelay ?? _nextBackoffDelay();
+      } else {
+        _isSynchronizingSnapshot = false;
+        _activeJoinSyncCycleId = null;
+        if (!isAuthOrForbidden &&
+            forJoinSyncCycleId != null &&
+            _realtimeMode == GroupRealtimeMode.synchronizing) {
+          _realtimeMode = GroupRealtimeMode.pollingFallback;
+          _notifySafe();
+        }
+        nextDelay = retryDelay;
+      }
     } catch (_) {
       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId) ||
           reqSeq != _fetchRequestSeq) {
         return;
       }
-      _isSynchronizingSnapshot = false;
       _syncBuffer.clear();
       _syncBufferOverflow = false;
       _errorCode = 'UNEXPECTED_ERROR';
       _errorMessage = 'Không thể tải danh sách vị trí đoàn.';
-      expireLocations();
-      _realtimeMode = GroupRealtimeMode.error;
-      _setPhase(GroupLocationsPhase.error);
-      nextDelay = _nextBackoffDelay();
+      if (forJoinSyncCycleId != null &&
+          _canRetryPostJoinSync() &&
+          _syncRetryCount < maxSyncRetries) {
+        _syncRetryCount++;
+        _locations = const <GroupMemberLocation>[];
+        _realtimeMode = GroupRealtimeMode.synchronizing;
+        _setPhase(GroupLocationsPhase.error);
+        triggerPostJoinRetry = true;
+        postJoinRetryDelay = _nextBackoffDelay();
+      } else {
+        _isSynchronizingSnapshot = false;
+        _activeJoinSyncCycleId = null;
+        expireLocations();
+        _realtimeMode = forJoinSyncCycleId != null
+            ? GroupRealtimeMode.pollingFallback
+            : GroupRealtimeMode.error;
+        _setPhase(GroupLocationsPhase.error);
+        nextDelay = _nextBackoffDelay();
+      }
     } finally {
       if (!_disposed && gen == _generation && reqSeq == _fetchRequestSeq) {
         _isRefreshing = false;
         _inFlightFetch = null;
         _inFlightSyncCycleId = null;
         _notifySafe();
-        if (triggerOverflowResync && _isActive && _wsJoinedCurrentGroup) {
-          final delay = _nextBackoffDelay();
+        if (triggerPostJoinRetry && _isActive && _wsJoinedCurrentGroup) {
+          final delay = postJoinRetryDelay ?? _nextBackoffDelay();
           _scheduleOverflowResync(
             delay: delay,
             generation: gen,
@@ -660,6 +763,11 @@ class GroupLocationsController extends ChangeNotifier {
       }
     }
   }
+
+  bool _canRetryPostJoinSync() =>
+      _isActive &&
+      _wsJoinedCurrentGroup &&
+      _realtime?.currentState == WsConnectionState.connected;
 
   void _scheduleOverflowResync({
     required Duration delay,
@@ -810,12 +918,15 @@ class GroupLocationsController extends ChangeNotifier {
     if (_disposed || _groupId != event.groupId) return;
 
     if (event is LocationSnapshotRequiredEvent) {
-      unawaited(fetchSnapshot(manual: true));
+      _requestBoundedSnapshotResync();
       return;
     }
 
     if (event is LocationRevokedEvent) {
       if (!_rememberEventId(event.eventId)) return;
+      if (_realtimeMode == GroupRealtimeMode.realtime) {
+        _snapshotRequiredRetryCount = 0;
+      }
       _updateServerTimeAnchor(event.serverTimeUtc);
 
       final existing = findByUserId(event.userId);
@@ -835,6 +946,9 @@ class GroupLocationsController extends ChangeNotifier {
 
     if (event is LocationUpdatedEvent) {
       if (!_rememberEventId(event.eventId)) return;
+      if (_realtimeMode == GroupRealtimeMode.realtime) {
+        _snapshotRequiredRetryCount = 0;
+      }
       _updateServerTimeAnchor(event.serverTimeUtc);
 
       final revokedVer = _revokedConsentVersions[event.userId];
@@ -981,6 +1095,7 @@ class GroupLocationsController extends ChangeNotifier {
       _isSynchronizingSnapshot = false;
       _activeJoinSyncCycleId = null;
       _syncRetryCount = 0;
+      _snapshotRequiredRetryCount = 0;
       _syncBuffer.clear();
       _syncBufferOverflow = false;
 
@@ -1015,6 +1130,7 @@ class GroupLocationsController extends ChangeNotifier {
       _wsConnectionGeneration++;
       _wsJoinedCurrentGroup = true;
       _syncRetryCount = 0;
+      _snapshotRequiredRetryCount = 0;
       _startPostJoinSyncCycle();
       return;
     }
@@ -1041,8 +1157,51 @@ class GroupLocationsController extends ChangeNotifier {
       applyLocationRevoke(parsed);
     } else if (parsed is LocationSnapshotRequiredEvent) {
       if (parsed.groupId == gid) {
-        unawaited(fetchSnapshot(manual: true));
+        _requestBoundedSnapshotResync();
       }
+    }
+  }
+
+  /// FIX 08.1.3: Gộp các sự kiện `location.snapshot_required` trùng nhau, áp dụng backoff
+  /// có giới hạn (không dùng `Duration.zero`) và chuyển sang `pollingFallback` nếu vượt ngưỡng.
+  void _requestBoundedSnapshotResync() {
+    if (_disposed || !_isActive) return;
+    if (_isSynchronizingSnapshot || _inFlightFetch != null) {
+      _pendingSnapshotRequired = true;
+      return;
+    }
+    if (_pollTimer != null &&
+        _realtimeMode == GroupRealtimeMode.synchronizing) {
+      // Đã có timer retry chờ backoff -> gộp sự kiện trùng, không tạo timer/HTTP thứ hai.
+      return;
+    }
+    _syncRetryCount++;
+    _snapshotRequiredRetryCount++;
+    if (_syncRetryCount > maxSyncRetries ||
+        _snapshotRequiredRetryCount > maxSyncRetries) {
+      _isSynchronizingSnapshot = false;
+      _activeJoinSyncCycleId = null;
+      _realtimeMode = GroupRealtimeMode.pollingFallback;
+      _notifySafe();
+      _scheduleNextPoll(delay: pollingInterval, generation: _generation);
+      return;
+    }
+    final delay = isRateLimitedCooldownActive
+        ? Duration(
+            milliseconds: (_rateLimitedUntilMonotonicMs! - _monotonicMs())
+                .clamp(1, 300000),
+          )
+        : _nextBackoffDelay();
+    if (_canRetryPostJoinSync()) {
+      _realtimeMode = GroupRealtimeMode.synchronizing;
+      _notifySafe();
+      _scheduleOverflowResync(
+        delay: delay,
+        generation: _generation,
+        wsConnGen: _wsConnectionGeneration,
+      );
+    } else {
+      _scheduleNextPoll(delay: delay, generation: _generation);
     }
   }
 
@@ -1134,6 +1293,7 @@ class GroupLocationsController extends ChangeNotifier {
       case LocationApiErrorKind.validation:
       case LocationApiErrorKind.sharingDisabled:
       case LocationApiErrorKind.consentVersionMismatch:
+      case LocationApiErrorKind.sharingStateConflict:
       case LocationApiErrorKind.server:
         _errorMessage = e.message;
         expireLocations();

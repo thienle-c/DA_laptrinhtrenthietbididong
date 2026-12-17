@@ -1,0 +1,1563 @@
+﻿commit 039582d6473b28851aaa6ab229fe69a8af723892
+Author: minhthien26102005 <minhthien26102005@gmail.com>
+Date:   Wed Dec 16 15:44:48 2026 +0700
+
+    feat: implement group locations controller and map screens with real-time websocket and polling fallback
+
+diff --git a/docs/GPS_INTEGRATION_DOCUMENTATION.md b/docs/GPS_INTEGRATION_DOCUMENTATION.md
+new file mode 100644
+index 0000000..246b12d
+--- /dev/null
++++ b/docs/GPS_INTEGRATION_DOCUMENTATION.md
+@@ -0,0 +1,109 @@
++# T├ÇI LIß╗åU T├ìCH Hß╗óP PH├éN Hß╗å Bß║óN ─Éß╗Æ GPS & CHIA Sß║║ Vß╗è TR├ì (PROMPT 07)
++
++Dß╗▒ ├ín: **ß╗¿ng dß╗Ñng quß║ún l├╜ v├á hß╗ù trß╗ú ─æo├án du lß╗ïch** ΓÇö M├┤n CMP177 (HUTECH)  
++Th├ánh vi├¬n phß╗Ñ tr├ích: **Thiß╗çn**  
++C├┤ng nghß╗ç: **Flutter/Dart (`flutter_map`, `latlong2`, `geolocator`), PHP REST API, MySQL 8.0, SQLite, PHP WebSocket (t├íi sß╗¡ dß╗Ñng hß╗ç thß╗æng WebSocket chung cß╗ºa Thi├¬n, KH├öNG d├╣ng Firebase)**.
++
++---
++
++## 1. Kiß║┐n tr├║c GPS ho├án chß╗ënh
++
++```text
++[UnifiedShell (Viß╗çt)] ΓöÇΓöÇ Tab "─Éo├án cß╗ºa t├┤i" ΓöÇΓöÇΓû║ [PersonalMapScreen (Thiß╗çn)]
++   Γöé                                                 Γö£ΓöÇΓöÇ PersonalMapController (GPS c├í nh├ón, Prompt 01)
++   Γöé (Sß╗ƒ hß╗»u chung theo phi├¬n ─æ─âng nhß║¡p)             Γö£ΓöÇΓöÇ LocationSharingController (Chia sß║╗ tß╗▒ nguyß╗çn, Prompt 04/04.1/05)
++   ΓööΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓû║  Γöé    ΓööΓöÇΓöÇ SqlitePendingRevokeStore (chß╗ë l╞░u pending revoke)
++                                                     ΓööΓöÇΓöÇ GroupLocationsController (Theo d├╡i ─æo├án, Prompt 05/06/07)
++                                                          Γö£ΓöÇΓöÇ LocationApiService (GET /locations/index.php)
++                                                          ΓööΓöÇΓöÇ ChatWebSocketClient (t├íi sß╗¡ dß╗Ñng tß╗½ Thi├¬n)
++                                                               Γöé
++                                                               Γû╝
++                                          PHP REST API + Shared PHP WebSocket Server
++                                          (backend/api/locations/* + backend/websocket/server.php)
++                                                               Γöé
++                                                               Γû╝
++                                          MySQL 8.0 (location_shares, group_locations, location_ws_outbox)
++```
++
++---
++
++## 2. Cß║Ñu tr├║c th╞░ mß╗Ñc ph├ón hß╗ç GPS
++
++### Flutter (`lib/features/map/`)
++- `models/personal_location.dart` ΓÇö Tß╗ìa ─æß╗Ö GPS c├í nh├ón & kß║┐t quß║ú ─æß╗ïnh vß╗ï.
++- `models/location_sharing_models.dart` ΓÇö Trß║íng th├íi chia sß║╗ (`LocationSharingState`), payload gß╗¡i GPS (`LocationUpdateRequest`), kß║┐t quß║ú cß║¡p nhß║¡t (`LocationUpdateResult`), lß╗ùi API (`LocationApiException`).
++- `models/group_member_location.dart` ΓÇö Model `GroupMemberRole`, `GroupMemberLocation`, `GroupLocationsSnapshot` (parse an to├án, chß╗æng `NaN`/`Infinity`, kh├┤ng g├ín `(0,0)`).
++- `models/location_realtime_event.dart` ΓÇö Parser an to├án cho `location.updated`, `location.revoked`, `location.snapshot_required`.
++- `services/personal_gps_service.dart` ΓÇö G├│i `geolocator`, chß╗ë xin quyß╗ün khi d├╣ng ß╗⌐ng dß╗Ñng (foreground).
++- `services/location_api_service.dart` ΓÇö Gß╗ìi 4 endpoint PHP REST API qua Bearer Token.
++- `services/pending_revoke_store.dart` ΓÇö L╞░u y├¬u cß║ºu thu hß╗ôi ─æang chß╗¥ v├áo SQLite theo `(user_id, group_id)` (KH├öNG l╞░u lß╗ïch sß╗¡ tß╗ìa ─æß╗Ö).
++- `controllers/personal_map_controller.dart` ΓÇö ─Éiß╗üu phß╗æi GPS c├í nh├ón & trß║íng th├íi lß╗ùi tile/GPS.
++- `controllers/location_sharing_controller.dart` ΓÇö ─Éiß╗üu phß╗æi bß║¡t/tß║»t chia sß║╗, `consent_version`, h├áng ─æß╗úi tuß║ºn tß╗▒ h├│a thao t├íc, pending revoke v├á logout an to├án.
++- `controllers/group_locations_controller.dart` ΓÇö ─Éiß╗üu phß╗æi WebSocket realtime, ─æß╗ông bß╗Ö snapshot sau join (FIX 07.1), xß╗¡ l├╜ tr├án buffer (FIX 07.2), ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu TTL (FIX 07.3), ß║⌐n marker khi mß║Ñt kß║┐t nß╗æi & REST fallback t├┤n trß╗ìng `Retry-After` (FIX 07.4).
++- `widgets/location_sharing_panel.dart` ΓÇö Bß║úng ─æiß╗üu khiß╗ân bß║¡t/tß║»t chia sß║╗ & hß╗Öp thoß║íi ─æß╗ông ├╜ ─æß║ºy ─æß╗º 5 nß╗Öi dung.
++- `widgets/group_map_widgets.dart` ΓÇö Marker ph├ón biß╗çt vai tr├▓ (m├áu + icon + nh├ún) v├á thanh trß║íng th├íi kß║┐t nß╗æi.
++- `widgets/member_location_sheet.dart` ΓÇö Bottom sheet chi tiß║┐t marker, tß╗▒ ─æ├│ng khi thu hß╗ôi/hß║┐t hß║ín.
++- `screens/personal_map_screen.dart` ΓÇö M├án h├¼nh bß║ún ─æß╗ô ─æo├án t├¡ch hß╗úp ─æß║ºy ─æß╗º, chß╗æng overflow tr├¬n m├án h├¼nh nhß╗Å & chß╗» lß╗¢n.
++
++### Backend (`backend/`)
++- `api/locations/sharing.php` ΓÇö API 01 (`GET`) & API 02 (`PUT`) trß║íng th├íi chia sß║╗.
++- `api/locations/me.php` ΓÇö API 03 (`PUT`) gß╗¡i tß╗ìa ─æß╗Ö GPS mß╗¢i nhß║Ñt.
++- `api/locations/index.php` ΓÇö API 04 (`GET`) danh s├ích vß╗ï tr├¡ hß╗úp lß╗ç trong ─æo├án (k├¿m `consent_version`).
++- `core/LocationRepository.php`, `LocationConfig.php`, `LocationValidation.php`, `LocationRateLimiter.php`, `LocationApiException.php`.
++- `websocket/server.php` ΓÇö M├íy chß╗º WebSocket d├╣ng chung, bß╗ò sung `wsPollLocations()` (250ms) v├á `leave_group`.
++- `database/migrations/004_*`, `005_*`, `006_gps_realtime_outbox.sql` (+ rollback).
++
++---
++
++## 3. C╞í chß║┐ ─æß╗ông bß╗Ö Snapshot, Buffer, TTL v├á REST Fallback (Hardening PROMPT 07)
++
++1. **Snapshot sau WebSocket join (FIX 07.1):**
++   - Mß╗ùi lß║ºn nhß║¡n `joined_group`, controller t─âng `_wsConnectionGeneration` v├á mß╗ƒ chu kß╗│ ─æß╗ông bß╗Ö mß╗¢i (`_syncCycleId`), lu├┤n gß╗¡i y├¬u cß║ºu REST snapshot **mß╗¢i** gß║»n vß╗¢i chu kß╗│ ─æ├│.
++   - Mß╗ìi snapshot tiß╗ün-join hoß║╖c thuß╗Öc chu kß╗│/kß║┐t nß╗æi c┼⌐ trß║ú vß╗ü muß╗Ön ─æß╗üu bß╗ï bß╗Å qua, tuyß╗çt ─æß╗æi kh├┤ng x├íc nhß║¡n trß║íng th├íi `"Trß╗▒c tiß║┐p"`.
++2. **Xß╗¡ l├╜ tr├án buffer (FIX 07.2):**
++   - Khi sß╗æ event ─æß║┐n trong l├║c `synchronizing` v╞░ß╗út `maxSyncBufferSize` (100): ─æ├ính dß║Ñu chu kß╗│ kh├┤ng ─æ├íng tin cß║¡y, **kh├┤ng ├íp dß╗Ñng snapshot c┼⌐**, x├│a sß║ích marker tß╗½ xa ch╞░a x├íc minh (giß╗» nguy├¬n bß║ún ─æß╗ô v├á GPS c├í nh├ón), v├á l├¬n lß╗ïch chu kß╗│ ─æß╗ông bß╗Ö lß║íi c├│ backoff v├á giß╗¢i hß║ín retry (`maxSyncRetries = 3`).
++3. **TTL & ─æß╗ông hß╗ô server ─æ╞ín ─æiß╗çu (FIX 07.3):**
++   - Thß╗¥i gian server ╞░ß╗¢c t├¡nh ─æ╞░ß╗úc neo bß║▒ng `server_time_utc` + `Stopwatch` ─æ╞ín ─æiß╗çu (`monotonicMs`).
++   - `_updateServerTimeAnchor()` so s├ính vß╗¢i `estimatedServerNowUtc` hiß╗çn tß║íi ─æß╗â thß╗¥i gian server kh├┤ng bao giß╗¥ chß║íy l├╣i khi nhß║¡n sß╗▒ kiß╗çn ─æß║┐n muß╗Ön; chß╗ënh l├╣i ─æß╗ông hß╗ô ─æiß╗çn thoß║íi kh├┤ng thß╗â k├⌐o d├ái TTL (180s).
++4. **Mß║Ñt kß║┐t nß╗æi & REST fallback (FIX 07.4):**
++   - Khi WebSocket ngß║»t (`reconnecting`/`disconnected`): x├│a ngay marker tß╗½ xa ch╞░a x├íc minh lß║íi, rß╗¥i trß║íng th├íi `"Trß╗▒c tiß║┐p"`, chuyß╗ân sang REST polling (10s) v├á chß╗ë hiß╗ân thß╗ï lß║íi marker khi c├│ snapshot hß╗úp lß╗ç.
++   - Khi nhß║¡n HTTP `429` k├¿m `Retry-After`: n├║t l├ám mß╗¢i thß╗º c├┤ng c┼⌐ng t├┤n trß╗ìng thß╗¥i gian chß╗¥ bß║»t buß╗Öc cß╗ºa m├íy chß╗º.
++
++---
++
++## 4. Quyß╗ün ri├¬ng t╞░
++
++- Chß╗ë th├ánh vi├¬n `active` thuß╗Öc ─æo├án `active` mß╗¢i ─æ╞░ß╗úc chia sß║╗ hoß║╖c xem vß╗ï tr├¡ trong ─æo├án ─æ├│.
++- Tß║»t chia sß║╗: dß╗½ng GPS cß╗Ñc bß╗Ö ngay lß║¡p tß╗⌐c, l╞░u `pending_revoke` xuß╗æng SQLite tr╞░ß╗¢c khi gß╗ìi API tß║»t, x├│a tß╗ìa ─æß╗Ö trong MySQL v├á ph├ít `location.revoked` (kh├┤ng chß╗⌐a tß╗ìa ─æß╗Ö) qua WebSocket.
++- Kh├┤ng l╞░u lß╗ïch sß╗¡ tß╗ìa ─æß╗Ö th├ánh vi├¬n v├áo SQLite; kh├┤ng chß║íy GPS nß╗ün; kh├┤ng hiß╗ân thß╗ï email/S─ÉT/token trong popup hay log.
++- Hß╗Öp thoß║íi ─æß╗ông ├╜ lß║ºn ─æß║ºu n├¬u r├╡ ai c├│ thß╗â xem, mß╗Ñc ─æ├¡ch, phß║ím vi foreground, quyß╗ün tß║»t bß║Ñt kß╗│ l├║c n├áo v├á t├ích biß╗çt ho├án to├án vß╗¢i GPS ─æiß╗âm danh QR.
++
++---
++
++## 5. ─Éiß╗âm t├¡ch hß╗úp vß╗¢i 4 th├ánh vi├¬n c├▓n lß║íi
++
++| Th├ánh vi├¬n | ─Éiß╗âm t├¡ch hß╗úp | Trß║íng th├íi |
++|---|---|---|
++| **T├óm** (Auth/Tour) | T├íi sß╗¡ dß╗Ñng `AuthSessionProvider`, `AuthMiddleware`, `user_tokens`, luß╗ông `UnifiedShell._logout()` gß╗ìi `revokeBeforeLogout()`. | ─É├ú t├¡ch hß╗úp |
++| **Viß╗çt** (UI/Lß╗ïch tr├¼nh) | T├íi sß╗¡ dß╗Ñng `previewTheme`, `StatusPill`, 5 tab cß╗ºa `UnifiedShell` (mß╗ƒ bß║ún ─æß╗ô tß╗½ tab "─Éo├án cß╗ºa t├┤i"). Kh├┤ng ─æß╗Ñng SQLite lß╗ïch tr├¼nh. | ─É├ú t├¡ch hß╗úp |
++| **Thi├¬n** (Chat/WS) | T├íi sß╗¡ dß╗Ñng `backend/websocket/server.php` v├á `ChatWebSocketClient`. Kh├┤ng l├ám gi├ín ─æoß║ín chat/th├┤ng b├ío (─æ├ú test song song). | ─É├ú t├¡ch hß╗úp |
++| **Thuß║¡n** (─Éo├án/QR) | Chuß║⌐n bß╗ï sß║╡n `LocationRepository::revokeSharingInsideTransaction($pdo, $groupId, $userId)` ─æß╗â gß╗ìi trong c├╣ng transaction khi th├ánh vi├¬n rß╗¥i/bß╗ï x├│a khß╗Åi ─æo├án. | **PENDING INTEGRATION** (ch╞░a c├│ API rß╗¥i ─æo├án cß╗ºa Thuß║¡n trong repo) |
++
++---
++
++## 6. H╞░ß╗¢ng dß║½n chß║íy & kiß╗âm thß╗¡
++
++- **PHP REST API:** `php -S 0.0.0.0:8080 -t backend/api`
++- **WebSocket Server:** `php backend/websocket/server.php`
++- **Flutter Analyze & Test:** `flutter analyze --no-pub lib/features/map lib/app/unified_shell.dart test/map` v├á `flutter test --no-pub`
++- **Backend & WS Integration (DB c├┤ lß║¡p):** chß║íy `backend/tests/gps_database_test.php`, `backend/tests/gps_api_integration_test.php`, `backend/tests/websocket_protocol_test.php`, `backend/tests/gps_websocket_integration_test.php`.
++- **Build Android Debug APK (Windows):** `.\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart`
++
++---
++
++## 7. Giß╗¢i hß║ín c├▓n tß╗ôn tß║íi & Viß╗çc cß║ºn l├ám cho PROMPT 08
++
++1. **Kiß╗âm thß╗¡ thß╗▒c tß║┐ tr├¬n 2 thiß║┐t bß╗ï / emulator Android:** ch╞░a thß╗▒c hiß╗çn chß║íy tay E2E hai t├ái khoß║ún ─æß╗ông thß╗¥i tr├¬n mß║íng LAN (`NOT TESTED`).
++2. **T├¡ch hß╗úp rß╗¥i/x├│a th├ánh vi├¬n cß╗ºa Thuß║¡n:** ─æang ß╗ƒ trß║íng th├íi `PENDING INTEGRATION` chß╗¥ module quß║ún l├╜ ─æo├án cß╗ºa Thuß║¡n ─æ╞░ß╗úc hß╗úp nhß║Ñt v├áo repository.
++3. **Thß╗⌐ tß╗▒ thao t├íc enable timeout vs disable tr├¬n server:** ph├¡a Flutter ─æ├ú tuß║ºn tß╗▒ h├│a h├áng ─æß╗úi v├á giß╗» `pending_revoke`; nß║┐u nh├│m muß╗æn bß║úo ─æß║úm tuyß╗çt ─æß╗æi thß╗⌐ tß╗▒ khi mß║íng rß╗¢t g├│i ─æß║┐n lß╗çch thß╗⌐ tß╗▒ ß╗ƒ tß║ºng HTTP, ─æß╗ü xuß║Ñt thß║úo luß║¡n bß╗ò sung tr╞░ß╗¥ng t├╣y chß╗ìn `client_op_seq` ß╗ƒ PROMPT 08 (ch╞░a tß╗▒ ├╜ sß╗¡a hß╗úp ─æß╗ông API d├╣ng chung).
++4. **PROMPT 08:** Kiß╗âm thß╗¡ nghiß╗çm thu E2E hai thiß║┐t bß╗ï thß║¡t, chß╗Ñp ß║únh m├án h├¼nh demo b├ío c├ío ─æß╗ô ├ín, ho├án tß║Ñt t├¡ch hß╗úp ─æiß╗âm gß╗ìi `revokeSharingInsideTransaction()` vß╗¢i Thuß║¡n v├á chuß║⌐n bß╗ï slide/t├ái liß╗çu bß║úo vß╗ç m├┤n CMP177.
+diff --git a/lib/features/map/controllers/group_locations_controller.dart b/lib/features/map/controllers/group_locations_controller.dart
+index a8795c3..02be168 100644
+--- a/lib/features/map/controllers/group_locations_controller.dart
++++ b/lib/features/map/controllers/group_locations_controller.dart
+@@ -22,7 +22,7 @@ enum GroupLocationsPhase {
+   error,
+ }
+ 
+-/// Trß║íng th├íi kß║┐t nß╗æi realtime WebSocket v├á c╞í chß║┐ dß╗▒ ph├▓ng REST polling (PROMPT 06).
++/// Trß║íng th├íi kß║┐t nß╗æi realtime WebSocket v├á c╞í chß║┐ dß╗▒ ph├▓ng REST polling (PROMPT 06 & 07).
+ enum GroupRealtimeMode {
+   idle,
+   connecting,
+@@ -36,8 +36,9 @@ enum GroupRealtimeMode {
+   error,
+ }
+ 
+-/// ─Éiß╗üu phß╗æi tß║úi snapshot REST, ─æß╗ông bß╗Ö WebSocket realtime, chß╗æng event c┼⌐/tr├╣ng,
+-/// tombstone thu hß╗ôi, TTL theo ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu v├á REST polling dß╗▒ ph├▓ng.
++/// ─Éiß╗üu phß╗æi tß║úi snapshot REST, ─æß╗ông bß╗Ö WebSocket realtime sau join (FIX 07.1),
++/// xß╗¡ l├╜ tr├án buffer an to├án (FIX 07.2), TTL theo ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu kh├┤ng chß║íy l├╣i (FIX 07.3),
++/// ß║⌐n marker khi mß║Ñt kß║┐t nß╗æi & t├┤n trß╗ìng Retry-After (FIX 07.4).
+ ///
+ /// Kh├┤ng l╞░u lß╗ïch sß╗¡ vß╗ï tr├¡ hay buffer GPS v├áo SQLite.
+ class GroupLocationsController extends ChangeNotifier {
+@@ -53,6 +54,7 @@ class GroupLocationsController extends ChangeNotifier {
+     this.maxFutureSkewSeconds = 60,
+     this.maxSyncBufferSize = 100,
+     this.maxSeenEventIds = 500,
++    this.maxSyncRetries = 3,
+     this.retryBackoffDelays = const [
+       Duration(seconds: 5),
+       Duration(seconds: 10),
+@@ -95,6 +97,7 @@ class GroupLocationsController extends ChangeNotifier {
+   final int maxFutureSkewSeconds;
+   final int maxSyncBufferSize;
+   final int maxSeenEventIds;
++  final int maxSyncRetries;
+   final List<Duration> retryBackoffDelays;
+   final DateTime Function() _clockUtc;
+   final int Function() _monotonicMs;
+@@ -115,8 +118,14 @@ class GroupLocationsController extends ChangeNotifier {
+   bool _isActive = false;
+   bool _disposed = false;
+   int _generation = 0;
++  int _wsConnectionGeneration = 0;
++  int _syncCycleId = 0;
++  int? _activeJoinSyncCycleId;
++  int _syncRetryCount = 0;
++  int _fetchRequestSeq = 0;
+   int _backoffAttempt = 0;
+   Duration? _lastScheduledDelay;
++  int? _rateLimitedUntilMonotonicMs;
+ 
+   // ─Éß╗ông bß╗Ö snapshot + WebSocket (buffer giß╗¢i hß║ín & chß╗æng event c┼⌐/tr├╣ng).
+   bool _isSynchronizingSnapshot = false;
+@@ -128,6 +137,7 @@ class GroupLocationsController extends ChangeNotifier {
+   Timer? _pollTimer;
+   Timer? _expirationTimer;
+   Future<void>? _inFlightFetch;
++  int? _inFlightSyncCycleId;
+   StreamSubscription<WsConnectionState>? _wsStateSub;
+   StreamSubscription<WsIncomingEvent>? _wsEventSub;
+   bool _wsJoinedCurrentGroup = false;
+@@ -153,6 +163,13 @@ class GroupLocationsController extends ChangeNotifier {
+       _wsStateSub != null || _wsEventSub != null;
+   Duration? get lastScheduledDelay => _lastScheduledDelay;
+   int get syncBufferLength => _syncBuffer.length;
++  int get wsConnectionGeneration => _wsConnectionGeneration;
++  int? get activeJoinSyncCycleId => _activeJoinSyncCycleId;
++
++  bool get isRateLimitedCooldownActive {
++    final until = _rateLimitedUntilMonotonicMs;
++    return until != null && _monotonicMs() < until;
++  }
+ 
+   int get validMemberCount => _locations.length;
+ 
+@@ -181,7 +198,7 @@ class GroupLocationsController extends ChangeNotifier {
+   }
+ 
+   /// Thß╗¥i ─æiß╗âm m├íy chß╗º ╞░ß╗¢c l╞░ß╗úng dß╗▒a tr├¬n `server_time_utc` gß║ºn nhß║Ñt + ─æß╗ông hß╗ô ─æ╞ín ─æiß╗çu.
+-  /// Kh├┤ng bß╗ï k├⌐o d├ái TTL khi ng╞░ß╗¥i d├╣ng chß╗ënh l├╣i ─æß╗ông hß╗ô hß╗ç thß╗æng.
++  /// Kh├┤ng chß║íy l├╣i do sß╗▒ kiß╗çn ─æß║┐n muß╗Ön v├á kh├┤ng bß╗ï k├⌐o d├ái TTL khi ─æß╗ông hß╗ô thiß║┐t bß╗ï ─æß╗òi.
+   DateTime get estimatedServerNowUtc {
+     final anchorUtc = _anchorServerUtc;
+     final anchorMono = _anchorMonotonicMs;
+@@ -193,7 +210,7 @@ class GroupLocationsController extends ChangeNotifier {
+     return anchorUtc.add(Duration(milliseconds: safeElapsed));
+   }
+ 
+-  /// Nh├ún trß║íng th├íi kß║┐t nß╗æi r├╡ r├áng theo PROMPT 06.
++  /// Nh├ún trß║íng th├íi kß║┐t nß╗æi r├╡ r├áng theo PROMPT 06 & 07.
+   String get connectionStatusLabel => switch (_realtimeMode) {
+     GroupRealtimeMode.idle => 'Ch╞░a kß║┐t nß╗æi',
+     GroupRealtimeMode.connecting => '─Éang kß║┐t nß╗æi',
+@@ -233,10 +250,10 @@ class GroupLocationsController extends ChangeNotifier {
+       return '─Éang ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án...';
+     }
+     if (_realtimeMode == GroupRealtimeMode.reconnecting) {
+-      return '─Éang kß║┐t nß╗æi lß║íi ΓÇô cß║¡p nhß║¡t ─æß╗ïnh kß╗│';
++      return '─Éang kß║┐t nß╗æi lß║íi ΓÇô cß║¡p nhß║¡t ─æß╗ïnh kß╗│ qua REST';
+     }
+     if (_phase == GroupLocationsPhase.ready) {
+-      return '─Éang ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án (─æß╗ïnh kß╗│)';
++      return 'Cß║¡p nhß║¡t ─æß╗ïnh kß╗│ qua REST';
+     }
+     return 'Ch╞░a ─æß╗ông bß╗Ö vß╗ï tr├¡ ─æo├án';
+   }
+@@ -271,6 +288,8 @@ class GroupLocationsController extends ChangeNotifier {
+     if (_realtime != null) {
+       _attachRealtimeListeners();
+       _wsJoinedCurrentGroup = false;
++      _activeJoinSyncCycleId = null;
++      _isSynchronizingSnapshot = false;
+       _realtimeMode = GroupRealtimeMode.connecting;
+       _notifySafe();
+       unawaited(
+@@ -280,6 +299,7 @@ class GroupLocationsController extends ChangeNotifier {
+       _realtimeMode = GroupRealtimeMode.pollingFallback;
+     }
+ 
++    // Snapshot tiß╗ün-join (syncCycleId = null) chß╗ë d├╣ng hiß╗ân thß╗ï tß║ím thß╗¥i, KH├öNG x├íc nhß║¡n Live.
+     return fetchSnapshot();
+   }
+ 
+@@ -288,14 +308,18 @@ class GroupLocationsController extends ChangeNotifier {
+     if (_disposed) return;
+     _isActive = false;
+     _generation++;
++    _wsConnectionGeneration++;
+     _wsJoinedCurrentGroup = false;
+     _isSynchronizingSnapshot = false;
++    _activeJoinSyncCycleId = null;
++    _syncRetryCount = 0;
+     _syncBuffer.clear();
+     _syncBufferOverflow = false;
+     _cancelPollTimer();
+     _cancelExpirationTimer();
+     _detachRealtimeListeners(disconnectTransport: true);
+     _inFlightFetch = null;
++    _inFlightSyncCycleId = null;
+     _isRefreshing = false;
+     if (_realtimeMode == GroupRealtimeMode.realtime ||
+         _realtimeMode == GroupRealtimeMode.connecting ||
+@@ -315,9 +339,12 @@ class GroupLocationsController extends ChangeNotifier {
+     return startPolling();
+   }
+ 
+-  /// L├ám mß╗¢i thß╗º c├┤ng: phß╗æi hß╗úp an to├án vß╗¢i request ─æang chß║íy (kh├┤ng gß╗¡i chß╗ông ch├⌐o).
++  /// L├ám mß╗¢i thß╗º c├┤ng: phß╗æi hß╗úp an to├án vß╗¢i request ─æang chß║íy v├á t├┤n trß╗ìng Retry-After (FIX 07.4).
+   Future<void> refresh() {
+     if (_disposed) return Future<void>.value();
++    if (isRateLimitedCooldownActive) {
++      return Future<void>.value();
++    }
+     if (_inFlightFetch != null) {
+       return _inFlightFetch!;
+     }
+@@ -326,7 +353,7 @@ class GroupLocationsController extends ChangeNotifier {
+     return fetchSnapshot(manual: true);
+   }
+ 
+-  /// Chuyß╗ân ─æo├án: x├│a ngay dß╗» liß╗çu c┼⌐, tombstone c┼⌐, buffer c┼⌐ v├á ─æ─âng k├╜ ─æo├án mß╗¢i.
++  /// Chuyß╗ân ─æo├án: x├│a ngay dß╗» liß╗çu c┼⌐, time anchor c┼⌐, tombstone c┼⌐, buffer c┼⌐ v├á ─æ─âng k├╜ ─æo├án mß╗¢i.
+   Future<void> switchGroup(int? newGroupId) {
+     if (_disposed) return Future<void>.value();
+     if (_groupId == newGroupId &&
+@@ -336,14 +363,19 @@ class GroupLocationsController extends ChangeNotifier {
+     _groupId = newGroupId;
+     _boundUserId = _auth.currentSession?.userId;
+     _generation++;
++    _wsConnectionGeneration++;
+     _wsJoinedCurrentGroup = false;
+     _isSynchronizingSnapshot = false;
++    _activeJoinSyncCycleId = null;
++    _syncRetryCount = 0;
+     _syncBuffer.clear();
+     _syncBufferOverflow = false;
+     _seenEventIds.clear();
+     _revokedConsentVersions.clear();
++    _rateLimitedUntilMonotonicMs = null;
+     _cancelPollTimer();
+     _inFlightFetch = null;
++    _inFlightSyncCycleId = null;
+     _locations = const <GroupMemberLocation>[];
+     _lastSyncedAtUtc = null;
+     _anchorServerUtc = null;
+@@ -389,17 +421,22 @@ class GroupLocationsController extends ChangeNotifier {
+     GroupLocationsPhase nextPhase = GroupLocationsPhase.idle,
+   }) {
+     _generation++;
++    _wsConnectionGeneration++;
+     _isActive = false;
+     _wsJoinedCurrentGroup = false;
+     _isSynchronizingSnapshot = false;
++    _activeJoinSyncCycleId = null;
++    _syncRetryCount = 0;
+     _syncBuffer.clear();
+     _syncBufferOverflow = false;
+     _seenEventIds.clear();
+     _revokedConsentVersions.clear();
++    _rateLimitedUntilMonotonicMs = null;
+     _cancelPollTimer();
+     _cancelExpirationTimer();
+     _detachRealtimeListeners(disconnectTransport: true);
+     _inFlightFetch = null;
++    _inFlightSyncCycleId = null;
+     _isRefreshing = false;
+     _locations = const <GroupMemberLocation>[];
+     _lastSyncedAtUtc = null;
+@@ -421,9 +458,22 @@ class GroupLocationsController extends ChangeNotifier {
+   }
+ 
+   /// Tß║úi snapshot vß╗ï tr├¡ ─æo├án tß╗½ PHP REST API.
+-  Future<void> fetchSnapshot({bool manual = false}) {
++  ///
++  /// Khi [forJoinSyncCycleId] kh├íc null (─æ╞░ß╗úc gß╗ìi sau `joined_group`), request mß╗¢i sß║╜ thay thß║┐
++  /// c├íc request tiß╗ün-join ─æang chß║íy ─æß╗â bß║úo ─æß║úm snapshot x├íc nhß║¡n trß║íng th├íi Live lu├┤n l├á
++  /// snapshot ─æ╞░ß╗úc y├¬u cß║ºu SAU khi join th├ánh c├┤ng (FIX 07.1).
++  Future<void> fetchSnapshot({
++    bool manual = false,
++    int? forJoinSyncCycleId,
++    int? forWsConnGen,
++  }) {
+     if (_disposed) return Future<void>.value();
+-    if (_inFlightFetch != null) {
++    if (forJoinSyncCycleId == null && _inFlightFetch != null) {
++      return _inFlightFetch!;
++    }
++    if (forJoinSyncCycleId != null &&
++        _inFlightFetch != null &&
++        _inFlightSyncCycleId == forJoinSyncCycleId) {
+       return _inFlightFetch!;
+     }
+ 
+@@ -455,6 +505,7 @@ class GroupLocationsController extends ChangeNotifier {
+     }
+ 
+     final gen = _generation;
++    final reqSeq = ++_fetchRequestSeq;
+     _cancelPollTimer();
+ 
+     if (_lastSyncedAtUtc == null && _locations.isEmpty && !manual) {
+@@ -465,26 +516,48 @@ class GroupLocationsController extends ChangeNotifier {
+ 
+     final future = _executeFetch(
+       gen: gen,
++      reqSeq: reqSeq,
+       userId: session.userId,
+       groupId: gid,
++      forJoinSyncCycleId: forJoinSyncCycleId,
++      forWsConnGen: forWsConnGen,
+     );
+     _inFlightFetch = future;
++    _inFlightSyncCycleId = forJoinSyncCycleId;
+     return future;
+   }
+ 
+   Future<void> _executeFetch({
+     required int gen,
++    required int reqSeq,
+     required int userId,
+     required int groupId,
++    required int? forJoinSyncCycleId,
++    required int? forWsConnGen,
+   }) async {
+     Duration? nextDelay;
+-    var needsResyncAfterOverflow = false;
++    var triggerOverflowResync = false;
+     try {
+       final snapshot = await _api.getGroupLocations(groupId: groupId);
+       if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
+         return;
+       }
+ 
++      // FIX 07.1: Nß║┐u ─æ├ú c├│ request mß╗¢i h╞ín (v├¡ dß╗Ñ post-join snapshot thay thß║┐ pre-join)
++      // hoß║╖c request n├áy thuß╗Öc chu kß╗│ ─æß╗ông bß╗Ö / kß║┐t nß╗æi WS c┼⌐ -> bß╗Å qua ho├án to├án!
++      if (reqSeq != _fetchRequestSeq) {
++        return;
++      }
++      if (forJoinSyncCycleId != null) {
++        if (forJoinSyncCycleId != _activeJoinSyncCycleId ||
++            forWsConnGen != _wsConnectionGeneration) {
++          return;
++        }
++      } else if (_isSynchronizingSnapshot) {
++        // Snapshot tiß╗ün-join vß╗ü sau khi WS ─æ├ú join -> tuyß╗çt ─æß╗æi kh├┤ng ghi ─æ├¿ hay chuyß╗ân sang Live!
++        return;
++      }
++
+       if (snapshot.groupId != groupId) {
+         _errorCode = 'GROUP_MISMATCH';
+         _errorMessage = 'Phß║ún hß╗ôi vß╗ï tr├¡ kh├┤ng khß╗¢p ─æo├án ─æang xem.';
+@@ -495,31 +568,49 @@ class GroupLocationsController extends ChangeNotifier {
+         return;
+       }
+ 
++      // FIX 07.2: Nß║┐u buffer bß╗ï tr├án trong l├║c ─æang ─æß╗ông bß╗Ö -> chu kß╗│ hiß╗çn tß║íi kh├┤ng c├▓n ─æ├íng tin cß║¡y.
++      // Tuyß╗çt ─æß╗æi KH├öNG ├íp dß╗Ñng snapshot c┼⌐ (tr├ính hiß╗ân thß╗ï tß║ím marker ─æ├ú bß╗ï thu hß╗ôi),
++      // x├│a dß╗» liß╗çu tß╗½ xa kh├┤ng x├íc minh ─æ╞░ß╗úc v├á mß╗ƒ chu kß╗│ ─æß╗ông bß╗Ö mß╗¢i c├│ giß╗¢i hß║ín retry!
++      if (forJoinSyncCycleId != null && _syncBufferOverflow) {
++        _syncBuffer.clear();
++        _syncBufferOverflow = false;
++        _locations = const <GroupMemberLocation>[];
++        _errorCode = 'SYNC_BUFFER_OVERFLOW';
++        _errorMessage = '─Éang ─æß╗ông bß╗Ö lß║íi vß╗ï tr├¡ ─æo├án...';
++        _syncRetryCount++;
++        if (_syncRetryCount <= maxSyncRetries) {
++          _realtimeMode = GroupRealtimeMode.synchronizing;
++          _notifySafe();
++          triggerOverflowResync = true;
++        } else {
++          _isSynchronizingSnapshot = false;
++          _activeJoinSyncCycleId = null;
++          _realtimeMode = GroupRealtimeMode.pollingFallback;
++          _setPhase(GroupLocationsPhase.error);
++          nextDelay = _nextBackoffDelay();
++        }
++        return;
++      }
++
+       _backoffAttempt = 0;
++      _rateLimitedUntilMonotonicMs = null;
+       applySnapshot(snapshot);
+ 
+-      if (_isSynchronizingSnapshot) {
+-        if (_syncBufferOverflow) {
+-          _syncBuffer.clear();
+-          _syncBufferOverflow = false;
+-          needsResyncAfterOverflow = true;
+-        } else {
+-          final buffered = List<LocationRealtimeEvent>.of(_syncBuffer);
+-          _syncBuffer.clear();
+-          _isSynchronizingSnapshot = false;
+-          for (final evt in buffered) {
+-            _applyRealtimeEventDirect(evt);
+-          }
+-          if (_wsJoinedCurrentGroup &&
+-              _realtime?.currentState == WsConnectionState.connected) {
+-            _realtimeMode = GroupRealtimeMode.realtime;
+-            _notifySafe();
+-          }
++      if (forJoinSyncCycleId != null &&
++          forJoinSyncCycleId == _activeJoinSyncCycleId &&
++          forWsConnGen == _wsConnectionGeneration) {
++        final buffered = List<LocationRealtimeEvent>.of(_syncBuffer);
++        _syncBuffer.clear();
++        _isSynchronizingSnapshot = false;
++        _syncRetryCount = 0;
++        for (final evt in buffered) {
++          _applyRealtimeEventDirect(evt);
++        }
++        if (_wsJoinedCurrentGroup &&
++            _realtime?.currentState == WsConnectionState.connected) {
++          _realtimeMode = GroupRealtimeMode.realtime;
++          _notifySafe();
+         }
+-      } else if (_wsJoinedCurrentGroup &&
+-          _realtime?.currentState == WsConnectionState.connected) {
+-        _realtimeMode = GroupRealtimeMode.realtime;
+-        _notifySafe();
+       } else if (_realtime == null) {
+         _realtimeMode = GroupRealtimeMode.pollingFallback;
+       }
+@@ -528,7 +619,8 @@ class GroupLocationsController extends ChangeNotifier {
+           ? reconciliationInterval
+           : pollingInterval;
+     } on LocationApiException catch (e) {
+-      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
++      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId) ||
++          reqSeq != _fetchRequestSeq) {
+         return;
+       }
+       _isSynchronizingSnapshot = false;
+@@ -536,7 +628,8 @@ class GroupLocationsController extends ChangeNotifier {
+       _syncBufferOverflow = false;
+       nextDelay = _handleApiError(e);
+     } catch (_) {
+-      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId)) {
++      if (!_isValidContext(generation: gen, userId: userId, groupId: groupId) ||
++          reqSeq != _fetchRequestSeq) {
+         return;
+       }
+       _isSynchronizingSnapshot = false;
+@@ -549,12 +642,18 @@ class GroupLocationsController extends ChangeNotifier {
+       _setPhase(GroupLocationsPhase.error);
+       nextDelay = _nextBackoffDelay();
+     } finally {
+-      if (!_disposed && gen == _generation) {
++      if (!_disposed && gen == _generation && reqSeq == _fetchRequestSeq) {
+         _isRefreshing = false;
+         _inFlightFetch = null;
++        _inFlightSyncCycleId = null;
+         _notifySafe();
+-        if (needsResyncAfterOverflow && _isActive) {
+-          unawaited(fetchSnapshot(manual: true));
++        if (triggerOverflowResync && _isActive && _wsJoinedCurrentGroup) {
++          final delay = _nextBackoffDelay();
++          _scheduleOverflowResync(
++            delay: delay,
++            generation: gen,
++            wsConnGen: _wsConnectionGeneration,
++          );
+         } else if (_isActive && nextDelay != null) {
+           _scheduleNextPoll(delay: nextDelay, generation: gen);
+         }
+@@ -562,6 +661,32 @@ class GroupLocationsController extends ChangeNotifier {
+     }
+   }
+ 
++  void _scheduleOverflowResync({
++    required Duration delay,
++    required int generation,
++    required int wsConnGen,
++  }) {
++    _cancelPollTimer();
++    if (_disposed ||
++        !_isActive ||
++        generation != _generation ||
++        wsConnGen != _wsConnectionGeneration) {
++      return;
++    }
++    _lastScheduledDelay = delay;
++    _pollTimer = Timer(delay, () {
++      _pollTimer = null;
++      if (_disposed ||
++          !_isActive ||
++          generation != _generation ||
++          wsConnGen != _wsConnectionGeneration ||
++          !_wsJoinedCurrentGroup) {
++        return;
++      }
++      _startPostJoinSyncCycle();
++    });
++  }
++
+   /// Kiß╗âm tra hß╗úp lß╗ç danh s├ích vß╗ï tr├¡ theo ─æo├án, TTL v├á chß╗æng tr├╣ng `userId`.
+   List<GroupMemberLocation> validateLocations(
+     Iterable<GroupMemberLocation> raw, {
+@@ -605,26 +730,24 @@ class GroupLocationsController extends ChangeNotifier {
+     final validated = validateLocations(
+       snapshot.locations,
+       groupId: snapshot.groupId,
+-      referenceServerUtc: snapshot.serverTimeUtc.toUtc(),
++      referenceServerUtc: estimatedServerNowUtc,
+       ttlSeconds: snapshot.locationTtlSeconds,
+     );
+ 
+     final merged = <GroupMemberLocation>[];
+     for (final item in validated) {
+-      // Kh├┤ng phß╗Ñc hß╗ôi marker c├│ consent_version ─æ├ú bß╗ï thu hß╗ôi qua WebSocket.
+       final revokedVer = _revokedConsentVersions[item.userId];
+       if (revokedVer != null &&
+           item.consentVersion != null &&
+           item.consentVersion! <= revokedVer) {
+         continue;
+       }
+-      // Kh├┤ng ─æß╗â snapshot c┼⌐ ghi ─æ├¿ sß╗▒ kiß╗çn WebSocket mß╗¢i h╞ín ─æ├ú ├íp dß╗Ñng tr╞░ß╗¢c ─æ├│.
+       final prev = previousByUser[item.userId];
+       if (prev != null &&
+           _isSynchronizingSnapshot &&
+           _isNewerLocation(prev, item) &&
+           prev.isFreshAt(
+-            snapshot.serverTimeUtc.toUtc(),
++            estimatedServerNowUtc,
+             ttlSeconds: snapshot.locationTtlSeconds,
+             maxFutureSkewSeconds: maxFutureSkewSeconds,
+           )) {
+@@ -696,7 +819,6 @@ class GroupLocationsController extends ChangeNotifier {
+       _updateServerTimeAnchor(event.serverTimeUtc);
+ 
+       final existing = findByUserId(event.userId);
+-      // Kh├┤ng ─æß╗â event thu hß╗ôi cß╗ºa phi├¬n c┼⌐ x├│a marker thuß╗Öc phi├¬n chia sß║╗ mß╗¢i h╞ín.
+       if (existing != null &&
+           existing.consentVersion != null &&
+           event.consentVersion < existing.consentVersion!) {
+@@ -715,13 +837,11 @@ class GroupLocationsController extends ChangeNotifier {
+       if (!_rememberEventId(event.eventId)) return;
+       _updateServerTimeAnchor(event.serverTimeUtc);
+ 
+-      // Chß║╖n event cß║¡p nhß║¡t c┼⌐ ─æß║┐n sau khi phi├¬n n├áy ─æ├ú bß╗ï thu hß╗ôi (tombstone).
+       final revokedVer = _revokedConsentVersions[event.userId];
+       if (revokedVer != null && event.consentVersion <= revokedVer) {
+         return;
+       }
+ 
+-      // Kiß╗âm tra TTL theo mß╗æc server_time_utc (kh├┤ng k├⌐o d├ái TTL bß║▒ng thß╗¥i ─æiß╗âm nhß║¡n).
+       if (!event.member.isFreshAt(
+         estimatedServerNowUtc,
+         ttlSeconds: _locationTtlSeconds,
+@@ -822,10 +942,31 @@ class GroupLocationsController extends ChangeNotifier {
+     }
+   }
+ 
++  void _startPostJoinSyncCycle() {
++    final cycleId = ++_syncCycleId;
++    final connGen = _wsConnectionGeneration;
++    _activeJoinSyncCycleId = cycleId;
++    _isSynchronizingSnapshot = true;
++    _syncBuffer.clear();
++    _syncBufferOverflow = false;
++    _realtimeMode = GroupRealtimeMode.synchronizing;
++    _notifySafe();
++
++    // FIX 07.1: Lu├┤n y├¬u cß║ºu snapshot Mß╗ÜI sau khi join th├ánh c├┤ng.
++    unawaited(
++      fetchSnapshot(
++        manual: true,
++        forJoinSyncCycleId: cycleId,
++        forWsConnGen: connGen,
++      ),
++    );
++  }
++
+   void _handleWsConnectionState(WsConnectionState state) {
+     if (_disposed || !_isActive) return;
+     if (state == WsConnectionState.connecting) {
+       _wsJoinedCurrentGroup = false;
++      _activeJoinSyncCycleId = null;
+       if (_realtimeMode != GroupRealtimeMode.synchronizing) {
+         _realtimeMode = GroupRealtimeMode.connecting;
+         _notifySafe();
+@@ -835,9 +976,11 @@ class GroupLocationsController extends ChangeNotifier {
+ 
+     if (state == WsConnectionState.reconnecting ||
+         state == WsConnectionState.disconnected) {
+-      final wasRealtime = _realtimeMode == GroupRealtimeMode.realtime;
++      _wsConnectionGeneration++;
+       _wsJoinedCurrentGroup = false;
+       _isSynchronizingSnapshot = false;
++      _activeJoinSyncCycleId = null;
++      _syncRetryCount = 0;
+       _syncBuffer.clear();
+       _syncBufferOverflow = false;
+ 
+@@ -846,13 +989,15 @@ class GroupLocationsController extends ChangeNotifier {
+         return;
+       }
+ 
++      // FIX 07.4 (╞░u ti├¬n quyß╗ün ri├¬ng t╞░): x├│a marker tß╗½ xa khi WS mß║Ñt kß║┐t nß╗æi ch╞░a x├íc minh lß║íi,
++      // chß╗ë hiß╗ân thß╗ï lß║íi sau khi REST fallback trß║ú vß╗ü snapshot hß╗úp lß╗ç.
++      _locations = const <GroupMemberLocation>[];
+       _realtimeMode = state == WsConnectionState.reconnecting
+           ? GroupRealtimeMode.reconnecting
+           : GroupRealtimeMode.pollingFallback;
+       _notifySafe();
+ 
+-      // Tß╗▒ ─æß╗Öng chuyß╗ân sang REST polling dß╗▒ ph├▓ng khi WebSocket ngß║»t kß║┐t nß╗æi.
+-      if (wasRealtime || _pollTimer == null) {
++      if (!isRateLimitedCooldownActive) {
+         if (_inFlightFetch == null) {
+           unawaited(fetchSnapshot());
+         } else {
+@@ -867,16 +1012,10 @@ class GroupLocationsController extends ChangeNotifier {
+     final gid = _groupId;
+ 
+     if (raw.type == 'joined_group' && raw.payload['group_id'] == gid) {
++      _wsConnectionGeneration++;
+       _wsJoinedCurrentGroup = true;
+-      _isSynchronizingSnapshot = true;
+-      _syncBuffer.clear();
+-      _syncBufferOverflow = false;
+-      _realtimeMode = GroupRealtimeMode.synchronizing;
+-      _notifySafe();
+-      // ─Éß╗ông bß╗Ö snapshot REST ngay sau khi subscription ─æo├án ─æ╞░ß╗úc x├íc nhß║¡n.
+-      if (_inFlightFetch == null) {
+-        unawaited(fetchSnapshot(manual: true));
+-      }
++      _syncRetryCount = 0;
++      _startPostJoinSyncCycle();
+       return;
+     }
+ 
+@@ -916,11 +1055,19 @@ class GroupLocationsController extends ChangeNotifier {
+     return true;
+   }
+ 
++  /// FIX 07.3: Thß╗¥i gian m├íy chß╗º ╞░ß╗¢c t├¡nh trong c├╣ng phi├¬n kh├┤ng bao giß╗¥ chß║íy l├╣i
++  /// khi nhß║¡n sß╗▒ kiß╗çn ─æß║┐n muß╗Ön (so s├ính vß╗¢i `estimatedServerNowUtc`, kh├┤ng chß╗ë `_anchorServerUtc`).
+   void _updateServerTimeAnchor(DateTime serverTimeUtc) {
+     final utc = serverTimeUtc.toUtc();
+-    if (_anchorServerUtc != null && utc.isBefore(_anchorServerUtc!)) {
++    if (utc.year < 2020 || utc.year > 2100) {
+       return;
+     }
++    if (_anchorServerUtc != null && _anchorMonotonicMs != null) {
++      final currentEstimated = estimatedServerNowUtc;
++      if (utc.isBefore(currentEstimated)) {
++        return;
++      }
++    }
+     _anchorServerUtc = utc;
+     _anchorMonotonicMs = _monotonicMs();
+   }
+@@ -946,6 +1093,7 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorMessage = e.message;
+         _isActive = false;
+         _wsJoinedCurrentGroup = false;
++        _activeJoinSyncCycleId = null;
+         _cancelExpirationTimer();
+         _detachRealtimeListeners(disconnectTransport: true);
+         _realtimeMode = GroupRealtimeMode.sessionExpired;
+@@ -958,6 +1106,7 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorMessage = e.message;
+         _isActive = false;
+         _wsJoinedCurrentGroup = false;
++        _activeJoinSyncCycleId = null;
+         _cancelExpirationTimer();
+         _detachRealtimeListeners(disconnectTransport: true);
+         _realtimeMode = GroupRealtimeMode.noActiveGroup;
+@@ -973,6 +1122,7 @@ class GroupLocationsController extends ChangeNotifier {
+         return _nextBackoffDelay();
+       case LocationApiErrorKind.rateLimited:
+         final waitSec = (e.retryAfterSeconds ?? 15).clamp(1, 300);
++        _rateLimitedUntilMonotonicMs = _monotonicMs() + (waitSec * 1000);
+         _errorMessage =
+             'Tß║úi vß╗ï tr├¡ h╞íi nhanh, tß╗▒ ─æß╗Öng thß╗¡ lß║íi sau ${waitSec}s.';
+         expireLocations();
+@@ -1059,11 +1209,14 @@ class GroupLocationsController extends ChangeNotifier {
+     _disposed = true;
+     _isActive = false;
+     _wsJoinedCurrentGroup = false;
++    _activeJoinSyncCycleId = null;
+     _generation++;
++    _wsConnectionGeneration++;
+     _cancelPollTimer();
+     _cancelExpirationTimer();
+     _detachRealtimeListeners(disconnectTransport: true);
+     _inFlightFetch = null;
++    _inFlightSyncCycleId = null;
+     super.dispose();
+   }
+ }
+diff --git a/lib/features/map/screens/personal_map_screen.dart b/lib/features/map/screens/personal_map_screen.dart
+index 7819c83..19a2460 100644
+--- a/lib/features/map/screens/personal_map_screen.dart
++++ b/lib/features/map/screens/personal_map_screen.dart
+@@ -383,17 +383,36 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+             final showTopProgress =
+                 _controller.isLoading || (groupCtrl?.isLoading ?? false);
+ 
++            final screenHeight = MediaQuery.sizeOf(context).height;
++            final topMaxHeight = (screenHeight * 0.28).clamp(110.0, 240.0);
++            final bottomMaxHeight = (screenHeight * 0.36).clamp(140.0, 320.0);
++
+             return Column(
+               children: [
+                 if (showTopProgress) const LinearProgressIndicator(),
+-                if (groupCtrl != null)
+-                  GroupMapStatusBar(
+-                    controller: groupCtrl,
+-                    onManualRefresh: () => unawaited(groupCtrl.refresh()),
++                if (groupCtrl != null ||
++                    _controller.hasTileError ||
++                    _controller.hasLocationError)
++                  ConstrainedBox(
++                    constraints: BoxConstraints(maxHeight: topMaxHeight),
++                    child: SingleChildScrollView(
++                      child: Column(
++                        mainAxisSize: MainAxisSize.min,
++                        children: [
++                          if (groupCtrl != null)
++                            GroupMapStatusBar(
++                              controller: groupCtrl,
++                              onManualRefresh: () =>
++                                  unawaited(groupCtrl.refresh()),
++                            ),
++                          if (_controller.hasTileError)
++                            _buildTileErrorBanner(context),
++                          if (_controller.hasLocationError)
++                            _buildLocationErrorBanner(context),
++                        ],
++                      ),
++                    ),
+                   ),
+-                if (_controller.hasTileError) _buildTileErrorBanner(context),
+-                if (_controller.hasLocationError)
+-                  _buildLocationErrorBanner(context),
+                 Expanded(
+                   child: Stack(
+                     children: [
+@@ -556,12 +575,22 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
+                     ],
+                   ),
+                 ),
+-                if (_sharingController case final sharing?)
+-                  LocationSharingPanel(
+-                    controller: sharing,
+-                    groupName: widget.groupName,
++                ConstrainedBox(
++                  constraints: BoxConstraints(maxHeight: bottomMaxHeight),
++                  child: SingleChildScrollView(
++                    child: Column(
++                      mainAxisSize: MainAxisSize.min,
++                      children: [
++                        if (_sharingController case final sharing?)
++                          LocationSharingPanel(
++                            controller: sharing,
++                            groupName: widget.groupName,
++                          ),
++                        _buildBottomStatusCard(context, location),
++                      ],
++                    ),
+                   ),
+-                _buildBottomStatusCard(context, location),
++                ),
+               ],
+             );
+           },
+diff --git a/lib/features/map/widgets/location_sharing_panel.dart b/lib/features/map/widgets/location_sharing_panel.dart
+index 4ddc0de..30e6fb1 100644
+--- a/lib/features/map/widgets/location_sharing_panel.dart
++++ b/lib/features/map/widgets/location_sharing_panel.dart
+@@ -5,8 +5,8 @@ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
+ import '../controllers/location_sharing_controller.dart';
+ import '../models/personal_location.dart';
+ 
+-/// Khu vß╗▒c quß║ún l├╜ bß║¡t/tß║»t chia sß║╗ vß╗ï tr├¡ theo ─æo├án tr├¬n m├án h├¼nh bß║ún ─æß╗ô (Prompt 04).
+-class LocationSharingPanel extends StatelessWidget {
++/// Khu vß╗▒c quß║ún l├╜ bß║¡t/tß║»t chia sß║╗ vß╗ï tr├¡ theo ─æo├án tr├¬n m├án h├¼nh bß║ún ─æß╗ô (Prompt 04 & 07).
++class LocationSharingPanel extends StatefulWidget {
+   const LocationSharingPanel({
+     super.key,
+     required this.controller,
+@@ -18,42 +18,65 @@ class LocationSharingPanel extends StatelessWidget {
+   final String? groupName;
+   final bool requireConsentDialog;
+ 
++  @override
++  State<LocationSharingPanel> createState() => _LocationSharingPanelState();
++}
++
++class _LocationSharingPanelState extends State<LocationSharingPanel> {
++  bool _isDialogOpen = false;
++
+   Future<void> _handleToggle(BuildContext context, bool nextValue) async {
+     if (!nextValue) {
+-      await controller.disableSharing();
++      await widget.controller.disableSharing();
+       return;
+     }
+ 
+-    if (requireConsentDialog) {
+-      final confirmed = await showDialog<bool>(
+-        context: context,
+-        builder: (dialogContext) => AlertDialog(
+-          title: const Text('Bß║¡t chia sß║╗ vß╗ï tr├¡'),
+-          content: Text(
+-            'Vß╗ï tr├¡ GPS cß╗ºa bß║ín sß║╜ ─æ╞░ß╗úc chia sß║╗ vß╗¢i th├ánh vi├¬n ─æang hoß║ít ─æß╗Öng '
+-            'trong ${groupName != null && groupName!.trim().isNotEmpty ? '─æo├án "$groupName"' : '─æo├án hiß╗çn tß║íi'} '
+-            'chß╗ë khi bß║ín mß╗ƒ ß╗⌐ng dß╗Ñng. Bß║ín c├│ thß╗â tß║»t bß║Ñt kß╗│ l├║c n├áo.',
+-          ),
+-          actions: [
+-            TextButton(
+-              onPressed: () => Navigator.of(dialogContext).pop(false),
+-              child: const Text('Hß╗ºy'),
+-            ),
+-            FilledButton(
+-              onPressed: () => Navigator.of(dialogContext).pop(true),
+-              child: const Text('─Éß╗ông ├╜ chia sß║╗'),
++    if (widget.requireConsentDialog) {
++      if (_isDialogOpen) return;
++      _isDialogOpen = true;
++      bool? confirmed;
++      try {
++        final targetGroup =
++            widget.groupName != null && widget.groupName!.trim().isNotEmpty
++            ? '─æo├án "${widget.groupName}"'
++            : '─æo├án hiß╗çn tß║íi';
++        confirmed = await showDialog<bool>(
++          context: context,
++          builder: (dialogContext) => AlertDialog(
++            title: const Text('Bß║¡t chia sß║╗ vß╗ï tr├¡'),
++            content: SingleChildScrollView(
++              child: Text(
++                'ΓÇó Ai c├│ thß╗â xem: Tr╞░ß╗ƒng ─æo├án v├á c├íc th├ánh vi├¬n ─æang hoß║ít ─æß╗Öng trong $targetGroup.\n'
++                'ΓÇó Mß╗Ñc ─æ├¡ch: Hß╗ù trß╗ú tß║¡p trung v├á bß║úo ─æß║úm an to├án khi di chuyß╗ân c├╣ng ─æo├án.\n'
++                'ΓÇó Phß║ím vi: Chß╗ë gß╗¡i vß╗ï tr├¡ khi ß╗⌐ng dß╗Ñng ─æang mß╗ƒ (foreground), kh├┤ng chß║íy nß╗ün.\n'
++                'ΓÇó Quyß╗ün kiß╗âm so├ít: Bß║ín c├│ thß╗â tß║»t chia sß║╗ bß║Ñt kß╗│ l├║c n├áo.\n'
++                'ΓÇó L╞░u ├╜: Viß╗çc chia sß║╗ bß║ún ─æß╗ô t├ích biß╗çt ho├án to├án vß╗¢i quyß╗ün GPS d├╣ng khi ─æiß╗âm danh QR.',
++              ),
+             ),
+-          ],
+-        ),
+-      );
+-      if (confirmed != true) return;
++            actions: [
++              TextButton(
++                onPressed: () => Navigator.of(dialogContext).pop(false),
++                child: const Text('Hß╗ºy'),
++              ),
++              FilledButton(
++                onPressed: () => Navigator.of(dialogContext).pop(true),
++                child: const Text('─Éß╗ông ├╜ chia sß║╗'),
++              ),
++            ],
++          ),
++        );
++      } finally {
++        _isDialogOpen = false;
++      }
++      if (confirmed != true || !mounted) return;
+     }
+ 
+-    await controller.enableSharing();
++    await widget.controller.enableSharing();
+   }
+ 
+   @override
+   Widget build(BuildContext context) {
++    final controller = widget.controller;
+     final colorScheme = Theme.of(context).colorScheme;
+     final timeFormat = DateFormat('HH:mm:ss');
+ 
+@@ -163,6 +186,7 @@ class LocationSharingPanel extends StatelessWidget {
+   }
+ 
+   Widget _buildActionRow(BuildContext context, LocationSharingPhase phase) {
++    final controller = widget.controller;
+     final actions = <Widget>[];
+ 
+     if (phase == LocationSharingPhase.noGpsPermission) {
+diff --git a/test/map/group_map_test.dart b/test/map/group_map_test.dart
+index f6792ef..9751f22 100644
+--- a/test/map/group_map_test.dart
++++ b/test/map/group_map_test.dart
+@@ -482,13 +482,14 @@ void main() {
+           );
+         };
+ 
++      var fakeNow = baseNow;
+       final controller = GroupLocationsController(
+         authProvider: auth,
+         apiService: api,
+         initialGroupId: 10,
+         pollingInterval: const Duration(seconds: 10),
+         retryBackoffDelays: const [Duration(seconds: 5), Duration(seconds: 12)],
+-        clockUtc: () => baseNow,
++        clockUtc: () => fakeNow,
+       );
+       addTearDown(controller.dispose);
+ 
+@@ -500,7 +501,8 @@ void main() {
+       await controller.refresh();
+       expect(controller.lastScheduledDelay, const Duration(seconds: 25));
+ 
+-      // C35: HTTP 500 -> backoff theo cß║Ñu h├¼nh.
++      // Hß║┐t thß╗¥i gian chß╗¥ Retry-After (26s) -> C35: HTTP 500 -> backoff theo cß║Ñu h├¼nh.
++      fakeNow = fakeNow.add(const Duration(seconds: 26));
+       mode = '500';
+       await controller.refresh();
+       expect(controller.lastScheduledDelay, const Duration(seconds: 5));
+diff --git a/test/map/group_realtime_hardening_test.dart b/test/map/group_realtime_hardening_test.dart
+new file mode 100644
+index 0000000..5a48c78
+--- /dev/null
++++ b/test/map/group_realtime_hardening_test.dart
+@@ -0,0 +1,583 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:typed_data';
++
++import 'package:android_project1/features/map/controllers/group_locations_controller.dart';
++import 'package:android_project1/features/map/controllers/location_sharing_controller.dart';
++import 'package:android_project1/features/map/models/group_member_location.dart';
++import 'package:android_project1/features/map/models/location_sharing_models.dart';
++import 'package:android_project1/features/map/models/personal_location.dart';
++import 'package:android_project1/features/map/screens/personal_map_screen.dart';
++import 'package:android_project1/features/map/services/location_api_service.dart';
++import 'package:android_project1/features/map/services/personal_gps_service.dart';
++import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
++import 'package:android_project1/features/thien/models/auth_session.dart';
++import 'package:android_project1/features/thien/services/chat_websocket_client.dart';
++import 'package:android_project1/ui_preview/theme/preview_theme.dart';
++import 'package:flutter_map/flutter_map.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:material_ui/material_ui.dart';
++
++final Uint8List _transparentPng = base64Decode(
++  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
++);
++
++class _MemoryTileProvider extends TileProvider {
++  @override
++  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
++    return MemoryImage(_transparentPng);
++  }
++}
++
++class _FakeGps implements PersonalGpsService {
++  _FakeGps(this.location);
++  final PersonalLocation location;
++
++  @override
++  Future<bool> isLocationServiceEnabled() async => true;
++
++  @override
++  Future<LocationResult> getCurrentLocation({
++    Duration timeout = const Duration(seconds: 15),
++  }) async => LocationResult.success(location);
++
++  @override
++  Stream<PersonalLocation> watchPosition({int distanceFilterMeters = 5}) =>
++      const Stream.empty();
++
++  @override
++  Future<bool> openLocationSettings() async => true;
++
++  @override
++  Future<bool> openAppSettings() async => true;
++}
++
++class _FakeWs implements ChatRealtimeTransport {
++  final _states = StreamController<WsConnectionState>.broadcast();
++  final _events = StreamController<WsIncomingEvent>.broadcast();
++  WsConnectionState _state = WsConnectionState.disconnected;
++
++  @override
++  Stream<WsConnectionState> get connectionStates => _states.stream;
++
++  @override
++  Stream<WsIncomingEvent> get events => _events.stream;
++
++  @override
++  WsConnectionState get currentState => _state;
++
++  @override
++  Future<void> connect({required String accessToken, int? groupId}) async {
++    _state = WsConnectionState.connecting;
++    if (!_states.isClosed) _states.add(_state);
++  }
++
++  @override
++  Future<void> joinGroup(int groupId) async {}
++
++  @override
++  Future<void> sendChatMessage({
++    required int groupId,
++    required String clientMsgId,
++    required String content,
++  }) async {}
++
++  @override
++  Future<void> disconnect() async {
++    _state = WsConnectionState.disconnected;
++    if (!_states.isClosed) _states.add(_state);
++  }
++
++  void simulateJoined(int groupId) {
++    _state = WsConnectionState.connected;
++    if (!_states.isClosed) _states.add(_state);
++    if (!_events.isClosed) {
++      _events.add(
++        WsIncomingEvent(
++          type: 'joined_group',
++          payload: {'type': 'joined_group', 'group_id': groupId},
++        ),
++      );
++    }
++  }
++
++  void simulateReconnecting() {
++    _state = WsConnectionState.reconnecting;
++    if (!_states.isClosed) _states.add(_state);
++  }
++
++  void simulateEvent(Map<String, dynamic> payload) {
++    if (!_events.isClosed) {
++      _events.add(
++        WsIncomingEvent(
++          type: (payload['type'] as String?) ?? '',
++          payload: payload,
++        ),
++      );
++    }
++  }
++
++  Future<void> close() async {
++    await _states.close();
++    await _events.close();
++  }
++}
++
++class _FakeApi implements LocationApiService {
++  Future<GroupLocationsSnapshot> Function(int groupId, int callNumber)? onFetch;
++  int fetchCount = 0;
++
++  @override
++  Future<GroupLocationsSnapshot> getGroupLocations({
++    required int groupId,
++  }) async {
++    final call = ++fetchCount;
++    if (onFetch != null) return onFetch!(groupId, call);
++    return GroupLocationsSnapshot(
++      groupId: groupId,
++      serverTimeUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++      locationTtlSeconds: 180,
++      locations: const [],
++    );
++  }
++
++  @override
++  Future<LocationSharingState> getSharingState({required int groupId}) async =>
++      LocationSharingState(
++        groupId: groupId,
++        isEnabled: false,
++        consentVersion: 0,
++        consentUpdatedAtUtc: null,
++      );
++
++  @override
++  Future<LocationSharingState> setSharingEnabled({
++    required int groupId,
++    required bool isEnabled,
++    String? overrideAccessToken,
++    Duration? timeout,
++  }) async => LocationSharingState(
++    groupId: groupId,
++    isEnabled: isEnabled,
++    consentVersion: isEnabled ? 1 : 0,
++    consentUpdatedAtUtc: DateTime.utc(2026, 12, 16, 6, 0, 0),
++  );
++
++  @override
++  Future<LocationUpdateResult> updateMyLocation(
++    LocationUpdateRequest request,
++  ) async => throw UnimplementedError();
++}
++
++void main() {
++  const sessionA = AuthSession(
++    userId: 10,
++    fullName: 'Th├ánh vi├¬n A',
++    role: 'user',
++    accessToken: 'tok_a',
++  );
++  final baseNow = DateTime.utc(2026, 12, 16, 6, 0, 0);
++
++  GroupMemberLocation member({
++    required int userId,
++    int consentVersion = 1,
++    double lat = 10.8020,
++    DateTime? capturedAt,
++    DateTime? receivedAt,
++  }) => GroupMemberLocation(
++    groupId: 10,
++    userId: userId,
++    displayName: 'Th├ánh vi├¬n $userId',
++    role: userId == 1 ? GroupMemberRole.leader : GroupMemberRole.member,
++    latitude: lat,
++    longitude: 106.7150,
++    accuracyM: 6.0,
++    capturedAtUtc: capturedAt ?? baseNow.subtract(const Duration(seconds: 2)),
++    receivedAtUtc: receivedAt ?? baseNow.subtract(const Duration(seconds: 1)),
++    consentVersion: consentVersion,
++  );
++
++  group('PROMPT 07 ΓÇö Hardening Realtime & Fallback (FIX 07.1 ΓÇô FIX 07.4)', () {
++    test('[FIX 07.1 ΓÇö A01, A02, A10] Snapshot tr╞░ß╗¢c join trß║ú vß╗ü sau join KH├öNG x├íc nhß║¡n Live v├á KH├öNG ghi ─æ├¿ snapshot sau join', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++
++      final preJoinCompleter = Completer<GroupLocationsSnapshot>();
++      final postJoinCompleter = Completer<GroupLocationsSnapshot>();
++      final api = _FakeApi()
++        ..onFetch = (gid, call) {
++          if (call == 1) return preJoinCompleter.future;
++          return postJoinCompleter.future;
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      // 1) Mß╗ƒ bß║ún ─æß╗ô -> gß╗¡i snapshot #1 (tiß╗ün-join, ch╞░a xong).
++      final startFut = controller.startPolling();
++      expect(api.fetchCount, 1);
++
++      // 2) WebSocket join th├ánh c├┤ng -> Bß║«T BUß╗ÿC mß╗ƒ chu kß╗│ ─æß╗ông bß╗Ö mß╗¢i vß╗¢i snapshot #2 (hß║¡u-join)!
++      ws.simulateJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(api.fetchCount, 2);
++      expect(controller.realtimeMode, GroupRealtimeMode.synchronizing);
++
++      // 3) Snapshot #1 (tiß╗ün-join) trß║ú vß╗ü muß╗Ön -> KH├öNG ─æ╞░ß╗úc chuyß╗ân sang Live v├á KH├öNG hiß╗ân thß╗ï dß╗» liß╗çu c┼⌐!
++      preJoinCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [member(userId: 99, lat: 10.8099)],
++        ),
++      );
++      await startFut;
++      expect(controller.realtimeMode, GroupRealtimeMode.synchronizing);
++      expect(controller.findByUserId(99), isNull);
++
++      // 4) Snapshot #2 (hß║¡u-join) trß║ú vß╗ü -> chuyß╗ân sang Live vß╗¢i ─æ├║ng dß╗» liß╗çu hß║¡u-join!
++      postJoinCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [member(userId: 1, lat: 10.8025)],
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 20));
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++      expect(controller.locations.map((e) => e.userId).toList(), [1]);
++    });
++
++    test('[FIX 07.2 ΓÇö A07, A08] Buffer overflow l├ám mß║Ñt location.revoked KH├öNG hiß╗ân thß╗ï tß║ím marker tß╗½ snapshot c┼⌐', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++
++      final postJoinCompleter = Completer<GroupLocationsSnapshot>();
++      final api = _FakeApi()
++        ..onFetch = (gid, call) {
++          if (call == 1) {
++            return Future.value(
++              GroupLocationsSnapshot(
++                groupId: gid,
++                serverTimeUtc: baseNow,
++                locationTtlSeconds: 180,
++                locations: const [],
++              ),
++            );
++          }
++          if (call == 2) return postJoinCompleter.future;
++          return Future.value(
++            GroupLocationsSnapshot(
++              groupId: gid,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: const [],
++            ),
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        maxSyncBufferSize: 2,
++        retryBackoffDelays: const [Duration(milliseconds: 40)],
++        clockUtc: () => baseNow,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      ws.simulateJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++
++      // ─Éß╗ò ─æß║ºy buffer (2 event) rß╗ôi event thß╗⌐ 3 (location.revoked cß╗ºa user 1) bß╗ï tr├án!
++      for (var i = 1; i <= 2; i++) {
++        ws.simulateEvent({
++          'type': 'location.updated',
++          'event_id': 'ov-$i',
++          'group_id': 10,
++          'user_id': 2,
++          'consent_version': 1,
++          'server_time_utc': baseNow.toIso8601String(),
++          'data': {
++            'display_name': 'TV 2',
++            'role': 'member',
++            'latitude': 10.801 + i * 0.001,
++            'longitude': 106.714,
++            'accuracy_m': 5.0,
++            'captured_at_utc': baseNow.toIso8601String(),
++            'received_at_utc': baseNow.toIso8601String(),
++          },
++        });
++      }
++      ws.simulateEvent({
++        'type': 'location.revoked',
++        'event_id': 'ov-rev-1',
++        'group_id': 10,
++        'user_id': 1,
++        'consent_version': 1,
++        'server_time_utc': baseNow.toIso8601String(),
++      });
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++
++      // Snapshot #2 c┼⌐ vß║½n chß╗⌐a user 1 -> v├¼ buffer overflow n├¬n KH├öNG ─æ╞░ß╗úc ├íp dß╗Ñng!
++      postJoinCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [member(userId: 1)],
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 15));
++      expect(controller.locations, isEmpty);
++      expect(controller.realtimeMode, GroupRealtimeMode.synchronizing);
++
++      // Chß╗¥ backoff resync (40ms) -> snapshot #3 (trß╗æng) x├íc nhß║¡n Live sß║ích sß║╜!
++      await Future<void>.delayed(const Duration(milliseconds: 60));
++      expect(api.fetchCount, 3);
++      expect(controller.locations, isEmpty);
++      expect(controller.realtimeMode, GroupRealtimeMode.realtime);
++    });
++
++    test('[FIX 07.3 ΓÇö B01, B04, B05, B06] Sß╗▒ kiß╗çn ─æß║┐n muß╗Ön KH├öNG k├⌐o l├╣i estimatedServerNowUtc v├á KH├öNG k├⌐o d├ái TTL', () async {
++      var monoMs = 10000;
++      var wallClock = baseNow;
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++      final api = _FakeApi()
++        ..onFetch = (gid, _) async => GroupLocationsSnapshot(
++          groupId: gid,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [member(userId: 1)],
++        );
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        clockUtc: () => wallClock,
++        monotonicMs: () => monoMs,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      ws.simulateJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 15));
++      expect(controller.estimatedServerNowUtc, baseNow);
++
++      // Thß╗¥i gian ─æ╞ín ─æiß╗çu tr├┤i 50 gi├óy -> serverNow ╞░ß╗¢c t├¡nh l├á baseNow + 50s.
++      monoMs += 50 * 1000;
++      expect(
++        controller.estimatedServerNowUtc,
++        baseNow.add(const Duration(seconds: 50)),
++      );
++
++      // Sß╗▒ kiß╗çn ─æß║┐n muß╗Ön mang server_time_utc = baseNow + 10s (sau anchor c┼⌐ nh╞░ng tr╞░ß╗¢c estimatedNow!).
++      ws.simulateEvent({
++        'type': 'location.updated',
++        'event_id': 'late-clock-1',
++        'group_id': 10,
++        'user_id': 2,
++        'consent_version': 1,
++        'server_time_utc': baseNow
++            .add(const Duration(seconds: 10))
++            .toIso8601String(),
++        'data': {
++          'display_name': 'TV 2',
++          'role': 'member',
++          'latitude': 10.803,
++          'longitude': 106.716,
++          'accuracy_m': 5.0,
++          'captured_at_utc': baseNow
++              .add(const Duration(seconds: 9))
++              .toIso8601String(),
++          'received_at_utc': baseNow
++              .add(const Duration(seconds: 10))
++              .toIso8601String(),
++        },
++      });
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++
++      // estimatedServerNowUtc KH├öNG ─æ╞░ß╗úc chß║íy l├╣i vß╗ü +10s, vß║½n giß╗» ─æ├║ng +50s!
++      expect(
++        controller.estimatedServerNowUtc,
++        baseNow.add(const Duration(seconds: 50)),
++      );
++    });
++
++    test('[FIX 07.4 ΓÇö C02, C03, C09] Mß║Ñt WS x├│a ngay marker tß╗½ xa ch╞░a x├íc minh & refresh thß╗º c├┤ng t├┤n trß╗ìng Retry-After', () async {
++      var monoMs = 1000;
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++
++      final fallbackCompleter = Completer<GroupLocationsSnapshot>();
++      var mode = 'ok';
++      final api = _FakeApi()
++        ..onFetch = (gid, call) {
++          if (mode == 'hang_fallback') return fallbackCompleter.future;
++          if (mode == '429') {
++            return Future.error(
++              const LocationApiException(
++                kind: LocationApiErrorKind.rateLimited,
++                code: 'RATE_LIMIT_EXCEEDED',
++                message: 'Too fast',
++                statusCode: 429,
++                retryAfterSeconds: 30,
++              ),
++            );
++          }
++          return Future.value(
++            GroupLocationsSnapshot(
++              groupId: gid,
++              serverTimeUtc: baseNow,
++              locationTtlSeconds: 180,
++              locations: [member(userId: 1)],
++            ),
++          );
++        };
++
++      final controller = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        clockUtc: () => baseNow,
++        monotonicMs: () => monoMs,
++      );
++      addTearDown(controller.dispose);
++
++      await controller.startPolling();
++      ws.simulateJoined(10);
++      await Future<void>.delayed(const Duration(milliseconds: 15));
++      expect(controller.locations.length, 1);
++
++      // C02 & C03: WebSocket ngß║»t -> x├│a ngay marker tß╗½ xa tr╞░ß╗¢c khi REST fallback x├íc minh xong!
++      mode = 'hang_fallback';
++      ws.simulateReconnecting();
++      await Future<void>.delayed(const Duration(milliseconds: 10));
++      expect(controller.locations, isEmpty);
++      expect(controller.realtimeMode, GroupRealtimeMode.reconnecting);
++
++      // REST fallback ho├án tß║Ñt -> hiß╗ân thß╗ï lß║íi marker hß╗úp lß╗ç.
++      fallbackCompleter.complete(
++        GroupLocationsSnapshot(
++          groupId: 10,
++          serverTimeUtc: baseNow,
++          locationTtlSeconds: 180,
++          locations: [member(userId: 1)],
++        ),
++      );
++      await Future<void>.delayed(const Duration(milliseconds: 15));
++      expect(controller.locations.length, 1);
++
++      // C09: Nhß║¡n HTTP 429 (Retry-After=30s) -> gß╗ìi refresh() thß╗º c├┤ng trong l├║c cooldown bß╗ï chß║╖n!
++      mode = '429';
++      await controller.refresh();
++      final countAfter429 = api.fetchCount;
++      expect(controller.isRateLimitedCooldownActive, isTrue);
++
++      await controller.refresh();
++      expect(api.fetchCount, countAfter429);
++
++      // Sau 31s -> hß║┐t cooldown -> refresh() hoß║ít ─æß╗Öng trß╗ƒ lß║íi.
++      monoMs += 31 * 1000;
++      mode = 'ok';
++      await controller.refresh();
++      expect(api.fetchCount, countAfter429 + 1);
++    });
++  });
++
++  group(
++    'PROMPT 07 ΓÇö Giao diß╗çn m├án h├¼nh nhß╗Å, chß╗» lß╗¢n & hß╗Öp thoß║íi ─æß╗ông ├╜ (D16ΓÇôD18)',
++    () {
++      testWidgets(
++        '[D16ΓÇôD18] PersonalMapScreen hiß╗ân thß╗ï kh├┤ng overflow ß╗ƒ 320x568 + chß╗» 1.3x v├á hß╗Öp thoß║íi ─æß╗ông ├╜ ─æß╗º th├┤ng tin',
++        (tester) async {
++          tester.view.physicalSize = const Size(320, 568);
++          tester.view.devicePixelRatio = 1.0;
++          addTearDown(tester.view.resetPhysicalSize);
++          addTearDown(tester.view.resetDevicePixelRatio);
++
++          final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++          final api = _FakeApi();
++          final gps = _FakeGps(
++            PersonalLocation(
++              latitude: 10.8017,
++              longitude: 106.7145,
++              accuracyMeters: 7.0,
++              capturedAt: baseNow,
++            ),
++          );
++          final sharingCtrl = LocationSharingController(
++            authProvider: auth,
++            apiService: api,
++            gpsService: gps,
++            initialGroupId: 10,
++            clockUtc: () => baseNow,
++          );
++          addTearDown(sharingCtrl.dispose);
++          await sharingCtrl.initialize();
++
++          final groupCtrl = GroupLocationsController(
++            authProvider: auth,
++            apiService: api,
++            initialGroupId: 10,
++            clockUtc: () => baseNow,
++          );
++          addTearDown(groupCtrl.dispose);
++
++          await tester.pumpWidget(
++            MaterialApp(
++              theme: previewTheme(Brightness.dark),
++              builder: (context, child) => MediaQuery(
++                data: MediaQuery.of(context)
++                    .copyWith(textScaler: const TextScaler.linear(1.3)),
++                child: child!,
++              ),
++              home: PersonalMapScreen(
++                groupId: 10,
++                groupName: '─Éo├án Ph├║ Quß╗æc 3N2─É',
++                gpsService: gps,
++                tileProvider: _MemoryTileProvider(),
++                sharingController: sharingCtrl,
++                groupLocationsController: groupCtrl,
++              ),
++            ),
++          );
++          await tester.pumpAndSettle();
++
++          // Kh├┤ng c├│ lß╗ùi RenderFlex overflow.
++          expect(tester.takeException(), isNull);
++          expect(find.text('─Éo├án Ph├║ Quß╗æc 3N2─É'), findsOneWidget);
++
++          // Mß╗ƒ hß╗Öp thoß║íi ─æß╗ông ├╜ chia sß║╗ lß║ºn ─æß║ºu -> hiß╗ân thß╗ï r├╡ phß║ím vi foreground & t├ích biß╗çt ─æiß╗âm danh QR.
++          await tester.tap(find.byType(Switch));
++          await tester.pumpAndSettle();
++          expect(find.text('Bß║¡t chia sß║╗ vß╗ï tr├¡'), findsOneWidget);
++          expect(find.textContaining('─æiß╗âm danh QR'), findsOneWidget);
++          expect(find.textContaining('foreground'), findsOneWidget);
++
++          await tester.tap(find.text('Hß╗ºy'));
++          await tester.pumpAndSettle();
++          expect(sharingCtrl.phase, LocationSharingPhase.disabled);
++        },
++      );
++    },
++  );
++}

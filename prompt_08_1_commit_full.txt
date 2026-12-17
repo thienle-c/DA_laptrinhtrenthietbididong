@@ -1,0 +1,1169 @@
+﻿diff --git a/backend/api/locations/sharing.php b/backend/api/locations/sharing.php
+index ed5232c..c9bf18a 100644
+--- a/backend/api/locations/sharing.php
++++ b/backend/api/locations/sharing.php
+@@ -5,7 +5,9 @@ declare(strict_types=1);
+  * API 01 & API 02: Xem và bật/tắt trạng thái chia sẻ vị trí của chính người dùng trong đoàn.
+  *
+  * - GET /locations/sharing.php?group_id={group_id}
+- * - PUT /locations/sharing.php?group_id={group_id}  (Body: { "is_enabled": true | false })
++ * - PUT /locations/sharing.php?group_id={group_id}
++ *     Bật: { "is_enabled": true, "expected_state_revision": <int >= 0> } (bắt buộc expected_state_revision)
++ *     Tắt: { "is_enabled": false } (không bắt buộc revision, ưu tiên quyền riêng tư)
+  */
+ 
+ require_once __DIR__ . '/../../core/Database.php';
+@@ -55,14 +57,36 @@ try {
+             Response::error(400, 'INVALID_REQUEST', 'Trường is_enabled phải là kiểu boolean (true hoặc false).');
+         }
+ 
+-        // Tùy chọn kiểm soát thứ tự thao tác phía máy chủ (FIX 08.1 — Optimistic Concurrency Control).
++        // FIX 08.1.1: Bắt buộc expected_state_revision (số nguyên không âm) khi BẬT chia sẻ.
++        // Thao tác TẮT không bắt buộc revision để ưu tiên quyền riêng tư.
+         $expectedStateRevision = null;
+-        if (array_key_exists('expected_state_revision', $body) && $body['expected_state_revision'] !== null) {
++        if ($enabled) {
++            if (!array_key_exists('expected_state_revision', $body)) {
++                Response::error(
++                    400,
++                    'INVALID_REQUEST',
++                    'Thiếu trường bắt buộc expected_state_revision khi bật chia sẻ vị trí.'
++                );
++            }
+             $rawRev = $body['expected_state_revision'];
+-            if (is_bool($rawRev) || !is_int($rawRev) || $rawRev < 0) {
+-                Response::error(400, 'INVALID_REQUEST', 'Trường expected_state_revision phải là số nguyên không âm.');
++            if (!is_int($rawRev) || $rawRev < 0) {
++                Response::error(
++                    400,
++                    'INVALID_REQUEST',
++                    'Trường expected_state_revision phải là số nguyên không âm hợp lệ.'
++                );
+             }
+             $expectedStateRevision = $rawRev;
++        } elseif (array_key_exists('expected_state_revision', $body) && $body['expected_state_revision'] !== null) {
++            $rawRev = $body['expected_state_revision'];
++            if (!is_int($rawRev) || $rawRev < 0) {
++                Response::error(
++                    400,
++                    'INVALID_REQUEST',
++                    'Trường expected_state_revision phải là số nguyên không âm hợp lệ.'
++                );
++            }
++            // Tắt chia sẻ không bị từ chối vì revision cũ (ưu tiên quyền riêng tư).
+         }
+ 
+         // Luôn dùng $user['id'] từ phiên xác thực, bỏ qua user_id/role nếu client gửi kèm.
+diff --git a/backend/core/LocationRepository.php b/backend/core/LocationRepository.php
+index f1020aa..5255eab 100644
+--- a/backend/core/LocationRepository.php
++++ b/backend/core/LocationRepository.php
+@@ -145,6 +145,15 @@ final class LocationRepository
+         int $maxAttempts = 3,
+         ?int $expectedStateRevision = null
+     ): array {
++        // FIX 08.1.1: Không cho phép gọi trực tiếp repository để bỏ qua kiểm tra revision khi bật.
++        if ($enabled && ($expectedStateRevision === null || $expectedStateRevision < 0)) {
++            throw new LocationApiException(
++                400,
++                'INVALID_REQUEST',
++                'Thiếu hoặc không hợp lệ trường bắt buộc expected_state_revision khi bật chia sẻ vị trí.'
++            );
++        }
++
+         return self::runWithTransactionRetry(
+             $pdo,
+             static function () use ($pdo, $groupId, $userId, $enabled, $expectedStateRevision): array {
+@@ -163,7 +172,7 @@ final class LocationRepository
+                 $currentRev = $row === false ? 0 : (int) $row['state_revision'];
+ 
+                 if ($enabled) {
+-                    if ($expectedStateRevision !== null && $currentRev !== $expectedStateRevision) {
++                    if ($currentRev !== $expectedStateRevision) {
+                         throw new LocationApiException(
+                             409,
+                             'SHARING_STATE_CONFLICT',
+@@ -557,6 +566,15 @@ final class LocationRepository
+                  WHERE group_id = :group_id AND user_id = :user_id"
+             );
+             $upd->execute([':group_id' => $groupId, ':user_id' => $userId]);
++        } else {
++            // FIX 08.1.6: Nếu chưa có bản ghi location_shares, tạo dòng tắt với state_revision=1
++            // để vô hiệu hóa mọi request bật cũ (expected_state_revision=0) dù thành viên tham gia lại.
++            $ins = $pdo->prepare(
++                "INSERT INTO location_shares (
++                   group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc
++                 ) VALUES (:group_id, :user_id, 0, 0, 1, UTC_TIMESTAMP(3))"
++            );
++            $ins->execute([':group_id' => $groupId, ':user_id' => $userId]);
+         }
+ 
+         $del = $pdo->prepare("DELETE FROM group_locations WHERE group_id = :group_id AND user_id = :user_id");
+diff --git a/backend/docs/gps_api.postman_collection.json b/backend/docs/gps_api.postman_collection.json
+index aea5107..d92fc92 100644
+--- a/backend/docs/gps_api.postman_collection.json
++++ b/backend/docs/gps_api.postman_collection.json
+@@ -9,6 +9,7 @@
+     { "key": "bearer_token", "value": "YOUR_ACCESS_TOKEN" },
+     { "key": "group_id", "value": "10" },
+     { "key": "consent_version", "value": "1" },
++    { "key": "state_revision", "value": "0" },
+     { "key": "captured_at_utc", "value": "" }
+   ],
+   "item": [
+@@ -21,8 +22,13 @@
+             "type": "text/javascript",
+             "exec": [
+               "const json = pm.response.json();",
+-              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
+-              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "if (json && json.ok && json.data) {",
++              "  if (typeof json.data.consent_version === 'number' && json.data.consent_version > 0) {",
++              "    pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "  }",
++              "  if (typeof json.data.state_revision === 'number' && json.data.state_revision >= 0) {",
++              "    pm.collectionVariables.set('state_revision', String(json.data.state_revision));",
++              "  }",
+               "}"
+             ]
+           }
+@@ -51,8 +57,13 @@
+             "type": "text/javascript",
+             "exec": [
+               "const json = pm.response.json();",
+-              "if (json && json.ok && json.data && typeof json.data.consent_version === 'number') {",
+-              "  pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "if (json && json.ok && json.data) {",
++              "  if (typeof json.data.consent_version === 'number') {",
++              "    pm.collectionVariables.set('consent_version', String(json.data.consent_version));",
++              "  }",
++              "  if (typeof json.data.state_revision === 'number' && json.data.state_revision >= 0) {",
++              "    pm.collectionVariables.set('state_revision', String(json.data.state_revision));",
++              "  }",
+               "}"
+             ]
+           }
+@@ -67,7 +78,7 @@
+         ],
+         "body": {
+           "mode": "raw",
+-          "raw": "{\n  \"is_enabled\": true\n}"
++          "raw": "{\n  \"is_enabled\": true,\n  \"expected_state_revision\": {{state_revision}}\n}"
+         },
+         "url": {
+           "raw": "{{base_url}}/locations/sharing.php?group_id={{group_id}}",
+@@ -79,6 +90,20 @@
+     },
+     {
+       "name": "API 02b - Tắt chia sẻ vị trí",
++      "event": [
++        {
++          "listen": "test",
++          "script": {
++            "type": "text/javascript",
++            "exec": [
++              "const json = pm.response.json();",
++              "if (json && json.ok && json.data && typeof json.data.state_revision === 'number' && json.data.state_revision >= 0) {",
++              "  pm.collectionVariables.set('state_revision', String(json.data.state_revision));",
++              "}"
++            ]
++          }
++        }
++      ],
+       "request": {
+         "method": "PUT",
+         "header": [
+diff --git a/backend/tests/gps_api_integration_test.php b/backend/tests/gps_api_integration_test.php
+index 4c6d413..64df879 100644
+--- a/backend/tests/gps_api_integration_test.php
++++ b/backend/tests/gps_api_integration_test.php
+@@ -290,6 +290,7 @@ try {
+     // 09: Giả mạo user_id=1 và role=leader khi đăng nhập bằng memberA1 (user_id=3, role=member).
+     $r09Share = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA1'], [
+         'is_enabled' => true,
++        'expected_state_revision' => 0,
+         'user_id' => 1,
+         'role' => 'leader',
+     ]);
+@@ -313,13 +314,20 @@ try {
+     $d11 = $r11['body']['data'] ?? [];
+     $check(11, 'Trạng thái mặc định là tắt', $r11['status'] === 200 && ($d11['is_enabled'] ?? true) === false && ($d11['consent_version'] ?? -1) === 0 && array_key_exists('consent_updated_at_utc', $d11) && $d11['consent_updated_at_utc'] === null);
+ 
+-    $r12 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $r12 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
++        'is_enabled' => true,
++        'expected_state_revision' => 0,
++    ]);
+     $v12 = $r12['body']['data']['consent_version'] ?? 0;
++    $rev12 = (int) ($r12['body']['data']['state_revision'] ?? -1);
+     $t12 = $r12['body']['data']['consent_updated_at_utc'] ?? '';
+-    $check(12, 'Bật chia sẻ lần đầu -> v=1', $r12['status'] === 200 && ($r12['body']['data']['is_enabled'] ?? false) === true && $v12 === 1);
++    $check(12, 'Bật chia sẻ lần đầu -> v=1', $r12['status'] === 200 && ($r12['body']['data']['is_enabled'] ?? false) === true && $v12 === 1 && $rev12 === 1);
+ 
+     usleep(15000);
+-    $r13 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $r13 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
++        'is_enabled' => true,
++        'expected_state_revision' => $rev12,
++    ]);
+     $check(13, 'Gửi lại yêu cầu bật giữ nguyên phiên', $r13['status'] === 200 && ($r13['body']['data']['consent_version'] ?? 0) === $v12 && ($r13['body']['data']['consent_updated_at_utc'] ?? '') === $t12);
+ 
+     // Gửi tọa độ cho memberA2 trước khi test tắt xóa tọa độ.
+@@ -332,12 +340,16 @@ try {
+     $check(14, 'Tắt chia sẻ -> is_enabled=false', $r14['status'] === 200 && ($r14['body']['data']['is_enabled'] ?? true) === false);
+ 
+     $r15 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => false]);
++    $rev15 = (int) ($r15['body']['data']['state_revision'] ?? 0);
+     $check(15, 'Gửi lại yêu cầu tắt không gây lỗi', $r15['status'] === 200 && ($r15['body']['data']['is_enabled'] ?? true) === false);
+ 
+     $cnt16 = (int) $pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 4")->fetchColumn();
+     $check(16, 'Tắt chia sẻ xóa tọa độ trong DB', $cnt16 === 0);
+ 
+-    $r17 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $r17 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
++        'is_enabled' => true,
++        'expected_state_revision' => $rev15,
++    ]);
+     $v17 = $r17['body']['data']['consent_version'] ?? 0;
+     $check(17, 'Bật lại tạo phiên mới -> v=2', $r17['status'] === 200 && $v17 === 2);
+ 
+@@ -354,7 +366,10 @@ try {
+     $check(20, 'Thành viên không thể thay đổi chia sẻ của người khác', ($r20['body']['data']['is_enabled'] ?? true) === false);
+ 
+     // ==================== NHÓM C: GỬI GPS (21-36) ====================
+-    $rL = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
++    $rL = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => 0,
++    ]);
+     $vL = $rL['body']['data']['consent_version'] ?? 1;
+     usleep(15000);
+     $cap21 = isoUtcNow();
+@@ -444,7 +459,11 @@ try {
+     $pdo->exec("UPDATE group_members SET status = 'active' WHERE group_id = 10 AND user_id = 4");
+ 
+     // 35: Gửi GPS thuộc phiên chia sẻ cũ (memberA2 bật lên v3, gửi v2).
+-    $r35On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $r35Cur = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2']);
++    $r35On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
++        'is_enabled' => true,
++        'expected_state_revision' => (int) ($r35Cur['body']['data']['state_revision'] ?? 0),
++    ]);
+     $v35 = $r35On['body']['data']['consent_version'] ?? 0;
+     usleep(10000);
+     $r35 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
+@@ -470,8 +489,14 @@ try {
+ 
+     // ==================== NHÓM D: LẤY DANH SÁCH VỊ TRÍ (37-46) ====================
+     // Bật chia sẻ & gửi GPS cho guideA (user 2) và outsiderB (group 20, user 6).
+-    $rG = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['guideA'], ['is_enabled' => true]);
+-    $rB = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['outsiderB'], ['is_enabled' => true]);
++    $rG = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['guideA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => 0,
++    ]);
++    $rB = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['outsiderB'], [
++        'is_enabled' => true,
++        'expected_state_revision' => 0,
++    ]);
+     usleep(15000);
+     httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['guideA'], [
+         'latitude' => 10.8040, 'longitude' => 106.7160, 'accuracy_m' => 9.0, 'captured_at_utc' => isoUtcNow(), 'consent_version' => $rG['body']['data']['consent_version'] ?? 1,
+@@ -525,13 +550,14 @@ try {
+     $check(45, 'Danh sách rỗng [] khi không có ai chia sẻ', $r45['status'] === 200 && ($r45['body']['data']['locations'] ?? null) === []);
+ 
+     // ==================== NHÓM E: ĐỒNG THỜI & PHỤC HỒI (47-55) ====================
+-    // 49: Hai yêu cầu bật chia sẻ đồng thời khi chưa có bản ghi location_shares (user 9 ở đoàn 10).
+-    $w49a = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true]);
+-    $w49b = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true]);
++    // 49: Hai yêu cầu bật chia sẻ đồng thời với expected_state_revision=0 khi chưa có bản ghi location_shares.
++    $w49a = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true, 'expected_state_revision' => 0]);
++    $w49b = spawnHttpWorker('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['rateUser'], ['is_enabled' => true, 'expected_state_revision' => 0]);
+     $r49a = finishHttpWorker($w49a);
+     $r49b = finishHttpWorker($w49b);
+     $cnt49 = (int) $pdo->query("SELECT COUNT(*) FROM location_shares WHERE group_id = 10 AND user_id = 9")->fetchColumn();
+-    $check(49, 'Hai yêu cầu bật chia sẻ đồng thời -> 1 dòng v=1', $r49a['status'] === 200 && $r49b['status'] === 200 && $cnt49 === 1);
++    $ok49 = (($r49a['status'] === 200 && $r49b['status'] === 409) || ($r49a['status'] === 409 && $r49b['status'] === 200)) && $cnt49 === 1;
++    $check(49, 'Hai yêu cầu bật chia sẻ đồng thời (OCC) -> 1 thành công, 1 xung đột 409, 1 dòng v=1', $ok49);
+ 
+     // 47: Hai thiết bị gửi GPS đồng thời qua 2 HTTP worker song song (memberA2, v35).
+     usleep(15000);
+@@ -559,7 +585,11 @@ try {
+     $check(48, 'Gửi GPS đồng thời tắt chia sẻ -> không rò rỉ tọa độ', $r48Off['status'] === 200 && in_array($r48Gps['status'], [200, 409], true) && $cnt48 === 0);
+ 
+     // 50: GPS phiên cũ đến sau khi bật lại.
+-    $r50On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], ['is_enabled' => true]);
++    $r50Cur = httpRequest('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2']);
++    $r50On = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['memberA2'], [
++        'is_enabled' => true,
++        'expected_state_revision' => (int) ($r50Cur['body']['data']['state_revision'] ?? 0),
++    ]);
+     $v50 = $r50On['body']['data']['consent_version'] ?? 0;
+     usleep(10000);
+     $r50 = httpRequest('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['memberA2'], [
+@@ -734,6 +764,57 @@ try {
+         $dis66['status'] === 200 && ($dis66['body']['data']['is_enabled'] ?? true) === false && $revAfterRep > $revBeforeRep
+     );
+ 
++    // 67: Prompt 08.1 (FIX 08.1.1) — Bật chia sẻ thiếu hoặc sai kiểu expected_state_revision -> 400 INVALID_REQUEST.
++    $invalidRevPayloads = [
++        ['is_enabled' => true],
++        ['is_enabled' => true, 'expected_state_revision' => null],
++        ['is_enabled' => true, 'expected_state_revision' => true],
++        ['is_enabled' => true, 'expected_state_revision' => '1'],
++        ['is_enabled' => true, 'expected_state_revision' => 1.5],
++        ['is_enabled' => true, 'expected_state_revision' => -1],
++        ['is_enabled' => true, 'expected_state_revision' => 99999999999999999999999.0],
++    ];
++    $allBadRevRejected = true;
++    foreach ($invalidRevPayloads as $badPayload) {
++        $respBad = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], $badPayload);
++        if ($respBad['status'] !== 400 || ($respBad['body']['error']['code'] ?? '') !== 'INVALID_REQUEST') {
++            $allBadRevRejected = false;
++            break;
++        }
++    }
++    $check(67, '[P08.1-08.1.1] Bật thiếu/sai kiểu/âm/vượt phạm vi expected_state_revision -> 400 INVALID_REQUEST', $allBadRevRejected);
++
++    // 68: Prompt 08.1 (FIX 08.1.1) — Gọi trực tiếp LocationRepository::setSharingEnabled(true) thiếu revision bị chặn 400.
++    $repoBlocked = false;
++    try {
++        LocationRepository::setSharingEnabled($pdo, 10, 1, true, 3, null);
++    } catch (LocationApiException $e) {
++        $repoBlocked = $e->getHttpStatus() === 400 && $e->getErrorCode() === 'INVALID_REQUEST';
++    }
++    $check(68, '[P08.1-08.1.1] Gọi trực tiếp LocationRepository::setSharingEnabled(true) thiếu revision bị chặn 400', $repoBlocked);
++
++    // 69: Prompt 08.1 (FIX 08.1.1) — Tắt với expected_state_revision cũ vẫn thành công (ưu tiên quyền riêng tư).
++    $dis69 = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => false,
++        'expected_state_revision' => 0,
++    ]);
++    $check(69, '[P08.1-08.1.1] Tắt với expected_state_revision cũ vẫn thành công (ưu tiên quyền riêng tư)', $dis69['status'] === 200 && ($dis69['body']['data']['is_enabled'] ?? true) === false);
++
++    // 70: Prompt 08.1 (FIX 08.1.6) — revokeSharingInsideTransaction trên user chưa từng có location_shares chặn enable cũ (rev=0) sau khi tham gia lại.
++    $pdo->exec("INSERT INTO group_members (group_id, user_id, role, status, joined_at_utc) VALUES (20, 3, 'member', 'active', UTC_TIMESTAMP())");
++    $pdo->beginTransaction();
++    LocationRepository::revokeSharingInsideTransaction($pdo, 20, 3);
++    $pdo->commit();
++    $staleAfterRejoin = httpRequest('PUT', "{$apiBase}/locations/sharing.php?group_id=20", $tokens['memberA1'], [
++        'is_enabled' => true,
++        'expected_state_revision' => 0,
++    ]);
++    $check(
++        70,
++        '[P08.1-08.1.6] revokeSharingInsideTransaction trên user chưa có dòng share chặn enable cũ (rev=0) với 409',
++        $staleAfterRejoin['status'] === 409 && ($staleAfterRejoin['body']['error']['code'] ?? '') === 'SHARING_STATE_CONFLICT'
++    );
++
+     // Dọn dẹp DB kiểm thử cô lập.
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+ 
+diff --git a/backend/tests/gps_database_test.php b/backend/tests/gps_database_test.php
+index 4197e1d..bf98b06 100644
+--- a/backend/tests/gps_database_test.php
++++ b/backend/tests/gps_database_test.php
+@@ -472,7 +472,15 @@ function runSqlScript(PDO $pdo, string $sql): void
+         if (str_ends_with(rtrim($buffer), $delimiter)) {
+             $stmt = trim(substr(rtrim($buffer), 0, -strlen($delimiter)));
+             if ($stmt !== '') {
+-                $pdo->exec($stmt);
++                if (preg_match('/^EXECUTE\b/i', $stmt)) {
++                    $q = $pdo->query($stmt);
++                    if ($q !== false) {
++                        $q->fetchAll();
++                        $q->closeCursor();
++                    }
++                } else {
++                    $pdo->exec($stmt);
++                }
+             }
+             $buffer = '';
+         }
+@@ -982,7 +990,104 @@ try {
+     ")->fetchColumn();
+     recordResult($results, $passCount, $failCount, 25, '[FIX 06] Full schema cai moi + 005 no-op (0 ALTER)', $freshTables === 17 && $freshFks === 25 && $freshChecks === 5 && ($altA25 - $altB25) === 0, "tables={$freshTables}, fks={$freshFks}, checks={$freshChecks}, rerun ALTER=0");
+ 
++    // 38-41. [FIX 08.1.5] Kiem thu Migration 007 (state_revision) & rollback tren DB co lap.
++    $mig007Sql = file_get_contents($rootDir . '/backend/database/migrations/007_gps_sharing_state_revision.sql');
++    $rb007Sql = file_get_contents($rootDir . '/backend/database/migrations/007_gps_sharing_state_revision_rollback.sql');
++    $mig007DbName = 'cmp177_mig007_' . bin2hex(random_bytes(4));
++    $adminPdo->exec("DROP DATABASE IF EXISTS `{$mig007DbName}`");
++    runSqlScript($adminPdo, str_replace('cmp177_tour_manager', $mig007DbName, $fullSchema));
++    $m7Pdo = connectDb($host, $port, $mig007DbName, $user, $pass);
++
++    // Kiem tra Migration 007 tren Full Schema la no-op (0 ALTER).
++    $altB38Fresh = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
++    runSqlScript($m7Pdo, $mig007Sql);
++    $altA38Fresh = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
++    $fullSchema007Noop = ($altA38Fresh - $altB38Fresh) === 0;
++
++    // Seed du lieu nghiep vu + rollback 007 de mo phong DB pre-007.
++    $m7Pdo->exec("INSERT INTO users (id, full_name, email, password_hash) VALUES (1, 'A', 'm7_a@test.local', 'h'), (2, 'B', 'm7_b@test.local', 'h'), (3, 'C', 'm7_c@test.local', 'h')");
++    $m7Pdo->exec("INSERT INTO tours (id, title, destination, duration_days, price_vnd, status) VALUES (1, 'Tour M7', 'Da Lat', 1, 100000, 'published')");
++    $m7Pdo->exec("INSERT INTO tour_departures (id, tour_id, starts_at_utc, status) VALUES (1, 1, '2026-12-20 00:00:00', 'scheduled')");
++    $m7Pdo->exec("INSERT INTO tour_groups (id, departure_id, name, status) VALUES (10, 1, 'Group M7', 'active')");
++    $m7Pdo->exec("INSERT INTO group_members (group_id, user_id, role, status, joined_at_utc) VALUES (10, 1, 'leader', 'active', UTC_TIMESTAMP()), (10, 2, 'member', 'active', UTC_TIMESTAMP()), (10, 3, 'member', 'active', UTC_TIMESTAMP())");
++    $m7Pdo->exec("INSERT INTO location_shares (group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc) VALUES (10, 1, 1, 3, 9, UTC_TIMESTAMP(3)), (10, 2, 0, 2, 5, UTC_TIMESTAMP(3)), (10, 3, 0, 0, 0, UTC_TIMESTAMP(3))");
++    $m7Pdo->exec("INSERT INTO group_locations (group_id, user_id, latitude, longitude, accuracy_m, consent_version, captured_at_utc, received_at_utc) VALUES (10, 1, 10.8000000, 106.7000000, 5.00, 3, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))");
++
++    // Rollback 007 -> kiem tra cot bi go nhung du lieu nghiep vu duoc bao toan.
++    runSqlScript($m7Pdo, $rb007Sql);
++    $hasColAfterRb = (int) $m7Pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'location_shares' AND COLUMN_NAME = 'state_revision'")->fetchColumn();
++    $locCountAfterRb = (int) $m7Pdo->query("SELECT COUNT(*) FROM group_locations WHERE group_id = 10 AND user_id = 1")->fetchColumn();
++    $u1VerAfterRb = (int) $m7Pdo->query("SELECT consent_version FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
++    $u1EnAfterRb = (int) $m7Pdo->query("SELECT is_enabled FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
++    recordResult(
++        $results,
++        $passCount,
++        $failCount,
++        38,
++        '[08.1.5] Migration 007 rollback go state_revision, bao toan is_enabled/consent_version/group_locations',
++        $fullSchema007Noop && $hasColAfterRb === 0 && $locCountAfterRb === 1 && $u1VerAfterRb === 3 && $u1EnAfterRb === 1,
++        "fullSchemaNoop=" . ($fullSchema007Noop ? 'true' : 'false') . ", hasCol={$hasColAfterRb}, loc={$locCountAfterRb}"
++    );
++
++    // Chay Migration 007 lan 1 tren DB pre-007 -> kiem tra metadata cot + backfill.
++    runSqlScript($m7Pdo, $mig007Sql);
++    $colMeta39 = $m7Pdo->query("
++        SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
++        FROM information_schema.COLUMNS
++        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'location_shares' AND COLUMN_NAME = 'state_revision'
++    ")->fetch();
++    $revs39 = $m7Pdo->query("SELECT user_id, state_revision FROM location_shares WHERE group_id = 10 ORDER BY user_id")->fetchAll(PDO::FETCH_KEY_PAIR);
++    $metaOk39 = $colMeta39 !== false
++        && stripos((string) $colMeta39['COLUMN_TYPE'], 'bigint') !== false
++        && stripos((string) $colMeta39['COLUMN_TYPE'], 'unsigned') !== false
++        && $colMeta39['IS_NULLABLE'] === 'NO'
++        && (string) $colMeta39['COLUMN_DEFAULT'] === '0';
++    $backfillOk39 = (int) ($revs39[1] ?? -1) === 3 && (int) ($revs39[2] ?? -1) === 2 && (int) ($revs39[3] ?? -1) === 0;
++    recordResult(
++        $results,
++        $passCount,
++        $failCount,
++        39,
++        '[08.1.5] Migration 007 lan 1 tao cot BIGINT UNSIGNED NOT NULL DEFAULT 0 & backfill dung',
++        $metaOk39 && $backfillOk39,
++        "type=" . ($colMeta39['COLUMN_TYPE'] ?? 'none') . ", revs=" . json_encode($revs39)
++    );
++
++    // Tang state_revision cua user 1 len 9, chay lai Migration 007 lan 2 -> idempotent (0 ALTER) & khong ghi de gia tri cao hon.
++    $m7Pdo->exec("UPDATE location_shares SET state_revision = 9 WHERE group_id = 10 AND user_id = 1");
++    $altB40 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
++    runSqlScript($m7Pdo, $mig007Sql);
++    $altA40 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
++    $u1Rev40 = (int) $m7Pdo->query("SELECT state_revision FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
++    recordResult(
++        $results,
++        $passCount,
++        $failCount,
++        40,
++        '[08.1.5] Migration 007 lan 2 idempotent (0 ALTER) & khong ghi de state_revision cao hon',
++        ($altA40 - $altB40) === 0 && $u1Rev40 === 9,
++        "alter=" . ($altA40 - $altB40) . ", u1Rev={$u1Rev40}"
++    );
++
++    // Mo phong Migration 007 bi gian doan sau ADD COLUMN truoc backfill (state_revision = 0 du consent_version = 2) -> chay lai phuc hoi backfill.
++    $m7Pdo->exec("UPDATE location_shares SET state_revision = 0 WHERE group_id = 10 AND user_id = 2");
++    $altB41 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
++    runSqlScript($m7Pdo, $mig007Sql);
++    $altA41 = (int) $m7Pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch()['Value'];
++    $u2Rev41 = (int) $m7Pdo->query("SELECT state_revision FROM location_shares WHERE group_id = 10 AND user_id = 2")->fetchColumn();
++    $u1Rev41 = (int) $m7Pdo->query("SELECT state_revision FROM location_shares WHERE group_id = 10 AND user_id = 1")->fetchColumn();
++    recordResult(
++        $results,
++        $passCount,
++        $failCount,
++        41,
++        '[08.1.5] Migration 007 phuc hoi khi gian doan giua ADD COLUMN va backfill (0 ALTER)',
++        ($altA41 - $altB41) === 0 && $u2Rev41 === 2 && $u1Rev41 === 9,
++        "alter=" . ($altA41 - $altB41) . ", u2Rev={$u2Rev41}, u1Rev={$u1Rev41}"
++    );
++
+     // Don dep toan bo DB kiem thu co lap.
++    $adminPdo->exec("DROP DATABASE IF EXISTS `{$mig007DbName}`");
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$partialDbName}`");
+     $adminPdo->exec("DROP DATABASE IF EXISTS `{$freshDbName}`");
+diff --git a/backend/tests/gps_websocket_integration_test.php b/backend/tests/gps_websocket_integration_test.php
+index 9773a7c..155b274 100644
+--- a/backend/tests/gps_websocket_integration_test.php
++++ b/backend/tests/gps_websocket_integration_test.php
+@@ -309,7 +309,10 @@ try {
+     $check(7, 'Client không thể tự phát location.updated (UNSUPPORTED_EVENT)', ($rForge['code'] ?? '') === 'UNSUPPORTED_EVENT');
+ 
+     // [04] Bật chia sẻ chưa có GPS -> KHÔNG phát tọa độ cũ
+-    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
++    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => 0,
++    ]);
+     $v1 = (int) ($enRes['body']['data']['consent_version'] ?? 0);
+     $noEventOnEnable = $wsMemberA->readJson(0.6);
+     $check(8, 'Bật chia sẻ chưa gửi GPS không phát location.updated', $enRes['status'] === 200 && $v1 === 1 && $noEventOnEnable === null);
+@@ -438,7 +441,11 @@ try {
+ 
+     // [13] Thành viên rời đoàn (gm.status = 'left') lập tức không nhận event GPS nữa
+     $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 2");
+-    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
++    $curEn2 = httpCall('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
++    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
++        'is_enabled' => true,
++        'expected_state_revision' => (int) ($curEn2['body']['data']['state_revision'] ?? 0),
++    ]);
+     $v3 = (int) ($en2['body']['data']['consent_version'] ?? 0);
+     httpCall('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
+         'latitude' => 10.8080,
+diff --git a/docs/GPS_DEFENSE_QA.md b/docs/GPS_DEFENSE_QA.md
+index 108990a..400838c 100644
+--- a/docs/GPS_DEFENSE_QA.md
++++ b/docs/GPS_DEFENSE_QA.md
+@@ -7,10 +7,10 @@
+    PHP REST API chịu trách nhiệm xác thực Bearer token, kiểm tra tư cách thành viên `active`, kiểm tra tọa độ/timestamp, giới hạn tần suất (30 req/phút), chạy transaction MySQL và là nguồn chân lý (source of truth) khi đồng bộ snapshot.
+ 
+ 3. **Vì sao sử dụng WebSocket thay vì chỉ dùng REST polling?**  
+-   REST polling 10 giây gây độ trễ cao và tạo nhiều request dư thừa khi không ai di chuyển. WebSocket đẩy sự kiện `location.updated` / `location.revoked` từ server sang client với độ trễ thực đo ~214 ms (20 mẫu), giảm tải HTTP.
++   REST polling 10 giây gây độ trễ cao và tạo nhiều request dư thừa khi không ai di chuyển. WebSocket đẩy sự kiện `location.updated` / `location.revoked` từ server sang client với độ trễ thực đo trung bình ~213 ms (20 mẫu trên loopback), giảm tải HTTP.
+ 
+ 4. **Vì sao không sử dụng Firebase?**  
+-   Tuân thủ yêu cầu bắt buộc của đồ án CMP177 (tự xây dựng stack Flutter + PHP REST API + MySQL + SQLite + WebSocket) và đảm bảo làm chủ hoàn toàn dữ liệu vị trí nhạy cảm trên máy chủ tự quản lý.
++   Theo quy ước công nghệ thống nhất của nhóm đồ án (tự xây dựng stack Flutter + PHP REST API + MySQL + SQLite + WebSocket) để làm chủ hoàn toàn dữ liệu vị trí nhạy cảm trên máy chủ tự quản lý và không phụ thuộc dịch vụ đám mây bên thứ ba.
+ 
+ 5. **GPS cá nhân hoạt động thế nào?**  
+    `PersonalGpsService` dùng `geolocator` kiểm tra dịch vụ GPS và xin quyền vị trí khi dùng ứng dụng (`whileInUse`), trả về kinh độ, vĩ độ, độ chính xác và hiển thị cục bộ trên `flutter_map` (OpenStreetMap).
+@@ -49,7 +49,7 @@
+     Cả REST API (`LocationRepository::listGroupLocations` trong transaction `REPEATABLE READ`) lẫn WebSocket (`join_group` và re-verify trực tiếp trong `wsBroadcastToGroup`) đều kiểm tra token hợp lệ, tài khoản `active`, đoàn `active` và thành viên `active` thuộc đúng `group_id`.
+ 
+ 17. **Làm sao chống request bật chia sẻ cũ/timeout xử lý muộn sau request tắt?**  
+-    Sử dụng `state_revision` trên bảng `location_shares` (Optimistic Concurrency Control — FIX 08.1). Mọi thao tác tắt đều ưu tiên quyền riêng tư và tăng `state_revision`; request bật cũ mang `expected_state_revision` không khớp bị server từ chối với HTTP `409 SHARING_STATE_CONFLICT`.
++    Sử dụng `state_revision` trên bảng `location_shares` (tách biệt với `consent_version`, áp dụng Optimistic Concurrency Control — FIX 08.1 & 08.1.1). Thao tác bật **bắt buộc** truyền `expected_state_revision` (số nguyên `>= 0`; thiếu/sai kiểu trả `400 INVALID_REQUEST`, không khớp trả `409 SHARING_STATE_CONFLICT`). Mọi thao tác tắt đều không yêu cầu revision (ưu tiên quyền riêng tư) và tăng `state_revision` để vô hiệu hóa các request bật cũ.
+ 
+ 18. **Khi mất mạng thì điều gì xảy ra trên ứng dụng?**  
+     Về phía xem: xóa ngay toàn bộ marker từ xa (ưu tiên quyền riêng tư), hiển thị trạng thái mất kết nối; GPS cá nhân vẫn hiển thị cục bộ. Về phía chia sẻ: tạm dừng gửi, không tích lũy hàng đợi tọa độ offline; nếu đang tắt chia sẻ thì lưu `pending_revoke`.
+diff --git a/docs/GPS_DEMO_SCRIPT.md b/docs/GPS_DEMO_SCRIPT.md
+index 4a8b2bc..a4f82cd 100644
+--- a/docs/GPS_DEMO_SCRIPT.md
++++ b/docs/GPS_DEMO_SCRIPT.md
+@@ -6,7 +6,7 @@
+ 
+ ## Phút 0:00 – 0:45 | Giới thiệu phạm vi & Kiến trúc
+ - Giới thiệu bài toán: hỗ trợ trưởng đoàn và thành viên theo dõi vị trí tự nguyện trên bản đồ OpenStreetMap để tránh lạc đoàn.
+-- Nhấn mạnh công nghệ bắt buộc: Flutter (`flutter_map`, `latlong2`, `geolocator`) → PHP REST API → MySQL 8.0 + PHP WebSocket (tái sử dụng server của Thiên) + SQLite (`pending_revoke`), **không dùng Firebase**.
++- Nhấn mạnh công nghệ thống nhất của nhóm: Flutter (`flutter_map`, `latlong2`, `geolocator`) → PHP REST API → MySQL 8.0 + PHP WebSocket (tái sử dụng server của Thiên) + SQLite (`pending_revoke`), **không dùng Firebase**.
+ 
+ ## Phút 0:45 – 1:45 | Đăng nhập, Bản đồ cá nhân & Quyền GPS
+ 1. Đăng nhập Tài khoản A (Trưởng đoàn) và Tài khoản B (Thành viên cùng đoàn) trên 2 thiết bị/emulator.
+@@ -33,7 +33,7 @@
+ 3. Chuyển sang tab **Tin nhắn** và **Lịch trình**: chứng minh chat nhóm của Thiên và lịch trình offline của Việt hoạt động bình thường.
+ 
+ ## Phút 5:15 – 6:00 | Tổng kết & Nêu rõ giới hạn
+-- Tóm tắt điểm mạnh: kiến trúc chuẩn, bảo mật theo đoàn, đồng hồ đơn điệu chống kéo dài TTL, 224 test tự động PASS.
++- Tóm tắt điểm mạnh: kiến trúc chuẩn, bảo mật theo đoàn, đồng hồ đơn điệu chống kéo dài TTL, 234 test tự động PASS (0 FAIL).
+ - Nêu trung thực giới hạn: chỉ hỗ trợ foreground (không GPS chạy nền), và điểm gọi `revokeSharingInsideTransaction()` đang chờ tích hợp vào API rời đoàn của Thuận.
+ 
+ ## Phương án dự phòng khi mạng phòng bảo vệ gặp sự cố
+diff --git a/docs/GPS_FINAL_ACCEPTANCE.md b/docs/GPS_FINAL_ACCEPTANCE.md
+index 8014d3a..c85d00b 100644
+--- a/docs/GPS_FINAL_ACCEPTANCE.md
++++ b/docs/GPS_FINAL_ACCEPTANCE.md
+@@ -40,25 +40,25 @@ MySQL 8.0 (location_shares [consent_version + state_revision], group_locations,
+ - `location_shares (group_id, user_id, is_enabled, consent_version, state_revision, consent_updated_at_utc)` — PK `(group_id, user_id)`, mặc định `is_enabled = 0`.
+ - `group_locations (group_id, user_id, consent_version, latitude, longitude, accuracy_m, captured_at_utc, received_at_utc)` — PK `(group_id, user_id)`, 5 `CHECK` constraints, độ phân giải `DATETIME(3)`, chỉ lưu vị trí mới nhất.
+ - `location_ws_outbox (group_id, user_id, event_type, consent_version, event_seq, updated_at_utc)` — PK `(group_id, user_id)`, không lưu tọa độ, không tích lũy lịch sử GPS.
+-- Migrations: `004`, `005`, `006`, `007` đều có file rollback tương ứng và kiểm thử trên DB cô lập.
++- Migrations: `004`, `005`, `006`, `007` đều có file rollback tương ứng và đã kiểm thử đầy đủ (gồm chạy lặp 0 ALTER, gián đoạn giữa chừng, rollback bảo toàn dữ liệu) trên MySQL 8.0.30 cô lập. Lưu ý: rollback Migration 007 sẽ gỡ cột `state_revision` nên chỉ thực hiện khi đã phối hợp đồng bộ phiên bản PHP Backend tương ứng.
+ 
+ ## 7. REST API & 8. WebSocket Events
+ - `GET /locations/sharing.php?group_id={id}` — Trả `{ group_id, is_enabled, consent_version, state_revision, consent_updated_at_utc }`.
+-- `PUT /locations/sharing.php?group_id={id}` — Body `{ is_enabled, expected_state_revision? }`. Trả `409 SHARING_STATE_CONFLICT` nếu request bật mang revision cũ.
++- `PUT /locations/sharing.php?group_id={id}` — Khi bật (`is_enabled: true`), **bắt buộc** truyền `expected_state_revision` (số nguyên `>= 0`; thiếu/sai kiểu trả `400 INVALID_REQUEST`, không khớp trả `409 SHARING_STATE_CONFLICT`). Khi tắt (`is_enabled: false`), không bắt buộc `expected_state_revision` (ưu tiên quyền riêng tư, bỏ qua revision cũ).
+ - `PUT /locations/me.php?group_id={id}` — Body `{ latitude, longitude, accuracy_m, captured_at_utc, consent_version }`. Trả `updated` hoặc `ignored_stale_or_duplicate`.
+ - `GET /locations/index.php?group_id={id}` — Trả `{ group_id, server_time_utc, location_ttl_seconds, locations[] }` (có `consent_version`, không PII).
+ - WebSocket (server-only): `location.updated`, `location.revoked` (không tọa độ), `location.snapshot_required`.
+ 
+ ## 9–14. Quy trình chia sẻ, OCC, Snapshot/Buffer, TTL, REST Fallback & Quyền riêng tư
+-- **Kiểm soát thứ tự bật/tắt (FIX 08.1):** `location_shares.state_revision` tăng trên mỗi thao tác tắt/bật. Thao tác tắt luôn được ưu tiên quyền riêng tư; request bật bị timeout hoặc từ thiết bị khác dùng `expected_state_revision` cũ bị server từ chối `409 SHARING_STATE_CONFLICT`.
+-- **Snapshot & Buffer (FIX 07.1–07.2, 08.4):** Chỉ snapshot yêu cầu *sau* `joined_group` mới được xác nhận trạng thái `"Trực tiếp"`; buffer tràn (max 100) hủy chu kỳ hiện tại, xóa marker chưa xác minh và đồng bộ lại có backoff; snapshot lỗi tự retry chu kỳ post-join để khôi phục Live.
++- **Kiểm soát thứ tự bật/tắt (FIX 08.1 & 08.1.1–08.1.2):** `location_shares.state_revision` (khác `consent_version`) tăng trên mỗi thao tác tắt/bật. Thao tác bật bắt buộc `expected_state_revision` ở cả PHP endpoint, `LocationRepository`, `HttpLocationApiService` lẫn `LocationSharingController` (tự đồng bộ `GET` trước khi bật nếu chưa có `state_revision`). Thao tác tắt luôn được ưu tiên quyền riêng tư; request bật bị timeout hoặc từ thiết bị khác dùng revision cũ bị từ chối `409 SHARING_STATE_CONFLICT`.
++- **Snapshot, Buffer & Bounded Retry (FIX 07.1–07.2, 08.4, 08.1.3):** Chỉ snapshot yêu cầu *sau* `joined_group` mới được xác nhận trạng thái `"Trực tiếp"`; buffer tràn (max 100) hủy chu kỳ hiện tại, xóa marker chưa xác minh và đồng bộ lại có backoff; sự kiện `location.snapshot_required` liên tiếp được gộp, không dùng `Duration.zero`, giới hạn tối đa `maxSyncRetries` lần thử rồi chuyển an toàn sang `pollingFallback`.
+ - **TTL (FIX 07.3):** 180 giây, kiểm tra cả `captured_at_utc` và `received_at_utc`, neo `server_time_utc` vào `Stopwatch` đơn điệu (không chạy lùi, không bị kéo dài khi chỉnh đồng hồ máy).
+ - **REST Fallback & Retry-After (FIX 07.4, 08.3):** Mất WebSocket lập tức xóa marker chưa xác minh và chuyển sang REST polling (10s); mọi đường gọi đều tôn trọng `Retry-After` khi gặp HTTP 429.
+ - **Quyền riêng tư (FIX 08.5–08.6):** Hộp thoại đồng ý ràng buộc chặt `(userId, groupId, generation)`; `MemberLocationSheet` ràng buộc `(groupId, userId)` và tự đóng khi thu hồi/đổi đoàn/hết TTL; không lưu lịch sử vị trí vào SQLite.
+ 
+ ## 15–18. Tích hợp với 4 thành viên còn lại
+ - **Tâm (Auth/Tour):** Tái sử dụng `AuthSessionProvider`, `AuthMiddleware`, `user_tokens`, luồng logout gọi `revokeBeforeLogout()`.
+-- **Thuận (Đoàn/QR):** Tái sử dụng `group_id`/`role`, tách biệt hoàn toàn GPS điểm danh QR; hàm `LocationRepository::revokeSharingInsideTransaction()` đã sẵn sàng (`PENDING INTEGRATION` chờ API rời đoàn của Thuận).
++- **Thuận (Đoàn/QR):** Tái sử dụng `group_id`/`role`, tách biệt hoàn toàn GPS điểm danh QR; hàm `LocationRepository::revokeSharingInsideTransaction()` đã hỗ trợ cả thành viên chưa từng có bản ghi `location_shares` (chèn `state_revision = 1` để chặn request bật cũ `rev = 0` với HTTP `409`) và sẵn sàng tích hợp (`PENDING INTEGRATION` chờ API rời đoàn của Thuận).
+ - **Thiên (Chat/WS):** Tái sử dụng `server.php` và `ChatWebSocketClient`; chat nhóm & thông báo hoạt động song song không ảnh hưởng.
+ - **Việt (UI/Lịch trình):** Tái sử dụng `previewTheme` và 5 tab `UnifiedShell`; không đụng SQLite lịch trình.
+ 
+@@ -69,5 +69,6 @@ MySQL 8.0 (location_shares [consent_version + state_revision], group_locations,
+ - Build APK Debug: `cd android; .\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart`
+ 
+ ## 21–23. Kết quả nghiệm thu, Giới hạn & Việc cần phối hợp
++- **Kiểm thử tự động đã chạy thực tế (PROMPT 08.1):** **234 PASS, 0 FAIL** (94 Flutter + 12 WebSocket Protocol + 18 GPS WebSocket + 69 GPS REST API + 41 GPS Database gồm Migration 007); `flutter analyze`: 0 lỗi; Android Debug APK build thành công.
+ - **Trạng thái đề xuất:** **`CONDITIONAL ACCEPTANCE`**.
+ - **Giới hạn & Blocker:** (1) Chưa kiểm thử tay E2E trên 2 thiết bị Android thật (`adb devices` = 0 thiết bị); (2) Tích hợp rời/xóa đoàn với module Thuận ở trạng thái `PENDING INTEGRATION` chờ Thuận hợp nhất API quản lý đoàn.
+diff --git a/lib/features/map/controllers/group_locations_controller.dart b/lib/features/map/controllers/group_locations_controller.dart
+index 73bfb5c..cbcad22 100644
+--- a/lib/features/map/controllers/group_locations_controller.dart
++++ b/lib/features/map/controllers/group_locations_controller.dart
+@@ -122,6 +122,7 @@ class GroupLocationsController extends ChangeNotifier {
+   int _syncCycleId = 0;
+   int? _activeJoinSyncCycleId;
+   int _syncRetryCount = 0;
++  int _snapshotRequiredRetryCount = 0;
+   int _fetchRequestSeq = 0;
+   int _backoffAttempt = 0;
+   Duration? _lastScheduledDelay;
+@@ -130,6 +131,7 @@ class GroupLocationsController extends ChangeNotifier {
+   // Đồng bộ snapshot + WebSocket (buffer giới hạn & chống event cũ/trùng).
+   bool _isSynchronizingSnapshot = false;
+   bool _syncBufferOverflow = false;
++  bool _pendingSnapshotRequired = false;
+   final List<LocationRealtimeEvent> _syncBuffer = <LocationRealtimeEvent>[];
+   final LinkedHashSet<String> _seenEventIds = LinkedHashSet<String>();
+   final Map<int, int> _revokedConsentVersions = <int, int>{};
+@@ -315,6 +317,7 @@ class GroupLocationsController extends ChangeNotifier {
+     _syncRetryCount = 0;
+     _syncBuffer.clear();
+     _syncBufferOverflow = false;
++    _pendingSnapshotRequired = false;
+     _cancelPollTimer();
+     _cancelExpirationTimer();
+     _detachRealtimeListeners(disconnectTransport: true);
+@@ -582,7 +585,9 @@ class GroupLocationsController extends ChangeNotifier {
+         _errorCode = 'GROUP_MISMATCH';
+         _errorMessage = 'Phản hồi vị trí không khớp đoàn đang xem.';
+         _locations = const <GroupMemberLocation>[];
+-        if (forJoinSyncCycleId != null && _canRetryPostJoinSync()) {
++        if (forJoinSyncCycleId != null &&
++            _canRetryPostJoinSync() &&
++            _syncRetryCount < maxSyncRetries) {
+           _syncRetryCount++;
+           _realtimeMode = GroupRealtimeMode.synchronizing;
+           _setPhase(GroupLocationsPhase.error);
+@@ -591,7 +596,9 @@ class GroupLocationsController extends ChangeNotifier {
+         } else {
+           _isSynchronizingSnapshot = false;
+           _activeJoinSyncCycleId = null;
+-          _realtimeMode = GroupRealtimeMode.error;
++          _realtimeMode = forJoinSyncCycleId != null
++              ? GroupRealtimeMode.pollingFallback
++              : GroupRealtimeMode.error;
+           _setPhase(GroupLocationsPhase.error);
+           nextDelay = _nextBackoffDelay();
+         }
+@@ -630,9 +637,8 @@ class GroupLocationsController extends ChangeNotifier {
+           forWsConnGen == _wsConnectionGeneration) {
+         final buffered = List<LocationRealtimeEvent>.of(_syncBuffer);
+         _syncBuffer.clear();
+-        _isSynchronizingSnapshot = false;
+-        _syncRetryCount = 0;
+-        var snapshotRequiredInBuffer = false;
++        var snapshotRequiredInBuffer = _pendingSnapshotRequired;
++        _pendingSnapshotRequired = false;
+         for (final evt in buffered) {
+           if (evt is LocationSnapshotRequiredEvent) {
+             snapshotRequiredInBuffer = true;
+@@ -640,13 +646,34 @@ class GroupLocationsController extends ChangeNotifier {
+             _applyRealtimeEventDirect(evt);
+           }
+         }
+-        if (snapshotRequiredInBuffer && _canRetryPostJoinSync()) {
+-          triggerPostJoinRetry = true;
+-          postJoinRetryDelay = Duration.zero;
+-        } else if (_wsJoinedCurrentGroup &&
+-            _realtime?.currentState == WsConnectionState.connected) {
+-          _realtimeMode = GroupRealtimeMode.realtime;
+-          _notifySafe();
++        // FIX 08.1.3: Không reset _syncRetryCount và không dùng Duration.zero khi vẫn còn
++        // yêu cầu snapshot_required. Áp dụng backoff có giới hạn và chuyển pollingFallback khi vượt ngưỡng.
++        if (snapshotRequiredInBuffer) {
++          _syncRetryCount++;
++          _snapshotRequiredRetryCount++;
++          if (_syncRetryCount <= maxSyncRetries &&
++              _snapshotRequiredRetryCount <= maxSyncRetries &&
++              _canRetryPostJoinSync()) {
++            _realtimeMode = GroupRealtimeMode.synchronizing;
++            _notifySafe();
++            triggerPostJoinRetry = true;
++            postJoinRetryDelay = _nextBackoffDelay();
++          } else {
++            _isSynchronizingSnapshot = false;
++            _activeJoinSyncCycleId = null;
++            _realtimeMode = GroupRealtimeMode.pollingFallback;
++            _notifySafe();
++            nextDelay = pollingInterval;
++          }
++        } else {
++          _isSynchronizingSnapshot = false;
++          _syncRetryCount = 0;
++          _backoffAttempt = 0;
++          if (_wsJoinedCurrentGroup &&
++              _realtime?.currentState == WsConnectionState.connected) {
++            _realtimeMode = GroupRealtimeMode.realtime;
++            _notifySafe();
++          }
+         }
+       } else if (_realtime == null) {
+         _realtimeMode = GroupRealtimeMode.pollingFallback;
+@@ -891,12 +918,15 @@ class GroupLocationsController extends ChangeNotifier {
+     if (_disposed || _groupId != event.groupId) return;
+ 
+     if (event is LocationSnapshotRequiredEvent) {
+-      unawaited(fetchSnapshot(manual: true));
++      _requestBoundedSnapshotResync();
+       return;
+     }
+ 
+     if (event is LocationRevokedEvent) {
+       if (!_rememberEventId(event.eventId)) return;
++      if (_realtimeMode == GroupRealtimeMode.realtime) {
++        _snapshotRequiredRetryCount = 0;
++      }
+       _updateServerTimeAnchor(event.serverTimeUtc);
+ 
+       final existing = findByUserId(event.userId);
+@@ -916,6 +946,9 @@ class GroupLocationsController extends ChangeNotifier {
+ 
+     if (event is LocationUpdatedEvent) {
+       if (!_rememberEventId(event.eventId)) return;
++      if (_realtimeMode == GroupRealtimeMode.realtime) {
++        _snapshotRequiredRetryCount = 0;
++      }
+       _updateServerTimeAnchor(event.serverTimeUtc);
+ 
+       final revokedVer = _revokedConsentVersions[event.userId];
+@@ -1062,6 +1095,7 @@ class GroupLocationsController extends ChangeNotifier {
+       _isSynchronizingSnapshot = false;
+       _activeJoinSyncCycleId = null;
+       _syncRetryCount = 0;
++      _snapshotRequiredRetryCount = 0;
+       _syncBuffer.clear();
+       _syncBufferOverflow = false;
+ 
+@@ -1096,6 +1130,7 @@ class GroupLocationsController extends ChangeNotifier {
+       _wsConnectionGeneration++;
+       _wsJoinedCurrentGroup = true;
+       _syncRetryCount = 0;
++      _snapshotRequiredRetryCount = 0;
+       _startPostJoinSyncCycle();
+       return;
+     }
+@@ -1122,11 +1157,54 @@ class GroupLocationsController extends ChangeNotifier {
+       applyLocationRevoke(parsed);
+     } else if (parsed is LocationSnapshotRequiredEvent) {
+       if (parsed.groupId == gid) {
+-        unawaited(fetchSnapshot(manual: true));
++        _requestBoundedSnapshotResync();
+       }
+     }
+   }
+ 
++  /// FIX 08.1.3: Gộp các sự kiện `location.snapshot_required` trùng nhau, áp dụng backoff
++  /// có giới hạn (không dùng `Duration.zero`) và chuyển sang `pollingFallback` nếu vượt ngưỡng.
++  void _requestBoundedSnapshotResync() {
++    if (_disposed || !_isActive) return;
++    if (_isSynchronizingSnapshot || _inFlightFetch != null) {
++      _pendingSnapshotRequired = true;
++      return;
++    }
++    if (_pollTimer != null &&
++        _realtimeMode == GroupRealtimeMode.synchronizing) {
++      // Đã có timer retry chờ backoff -> gộp sự kiện trùng, không tạo timer/HTTP thứ hai.
++      return;
++    }
++    _syncRetryCount++;
++    _snapshotRequiredRetryCount++;
++    if (_syncRetryCount > maxSyncRetries ||
++        _snapshotRequiredRetryCount > maxSyncRetries) {
++      _isSynchronizingSnapshot = false;
++      _activeJoinSyncCycleId = null;
++      _realtimeMode = GroupRealtimeMode.pollingFallback;
++      _notifySafe();
++      _scheduleNextPoll(delay: pollingInterval, generation: _generation);
++      return;
++    }
++    final delay = isRateLimitedCooldownActive
++        ? Duration(
++            milliseconds: (_rateLimitedUntilMonotonicMs! - _monotonicMs())
++                .clamp(1, 300000),
++          )
++        : _nextBackoffDelay();
++    if (_canRetryPostJoinSync()) {
++      _realtimeMode = GroupRealtimeMode.synchronizing;
++      _notifySafe();
++      _scheduleOverflowResync(
++        delay: delay,
++        generation: _generation,
++        wsConnGen: _wsConnectionGeneration,
++      );
++    } else {
++      _scheduleNextPoll(delay: delay, generation: _generation);
++    }
++  }
++
+   bool _rememberEventId(String eventId) {
+     if (_seenEventIds.contains(eventId)) return false;
+     _seenEventIds.add(eventId);
+diff --git a/lib/features/map/controllers/location_sharing_controller.dart b/lib/features/map/controllers/location_sharing_controller.dart
+index fdd9e0c..38da73f 100644
+--- a/lib/features/map/controllers/location_sharing_controller.dart
++++ b/lib/features/map/controllers/location_sharing_controller.dart
+@@ -306,9 +306,46 @@ class LocationSharingController extends ChangeNotifier {
+     }
+ 
+     if (_isLoggingOut) return;
++
++    // FIX 08.1.2: Không gửi request bật nếu chưa có state_revision hợp lệ từ máy chủ.
++    if (_serverState == null || _serverState!.groupId != gid) {
++      try {
++        final preSync = await _api.getSharingState(groupId: gid);
++        if (!_isValidContext(
++          generation: gen,
++          userId: session.userId,
++          groupId: gid,
++        )) {
++          return;
++        }
++        if (preSync.groupId != gid) {
++          _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
++          _setState(LocationSharingPhase.error);
++          return;
++        }
++        _serverState = preSync;
++      } on LocationApiException catch (e) {
++        if (!_isValidContext(
++          generation: gen,
++          userId: session.userId,
++          groupId: gid,
++        )) {
++          return;
++        }
++        _handleApiError(e, whileSharing: false);
++        return;
++      }
++    }
++
++    final expectedRev = _serverState?.stateRevision;
++    if (expectedRev == null || expectedRev < 0) {
++      _statusDetail = 'Chưa đồng bộ được phiên bản trạng thái chia sẻ.';
++      _setState(LocationSharingPhase.error);
++      return;
++    }
++
+     final targetKey = _targetKey(session.userId, gid);
+     _possiblyEnabledTargets.add(targetKey);
+-    final expectedRev = _serverState?.stateRevision;
+     try {
+       final state = await _api.setSharingEnabled(
+         groupId: gid,
+@@ -398,10 +435,28 @@ class LocationSharingController extends ChangeNotifier {
+       )) {
+         return;
+       }
+-      if (e.kind == LocationApiErrorKind.timeout ||
+-          e.kind == LocationApiErrorKind.sharingStateConflict) {
+-        // Nếu request bật bị timeout hoặc xung đột revision (ví dụ đã tắt ở thiết bị khác),
+-        // đồng bộ lại trạng thái thật từ máy chủ thay vì tự bật chia sẻ.
++      if (e.kind == LocationApiErrorKind.sharingStateConflict) {
++        // FIX 08.1.2: Khi gặp 409 SHARING_STATE_CONFLICT, không tự lấy revision mới để bật lại;
++        // đồng bộ trạng thái thật và yêu cầu người dùng xác nhận lại nếu muốn bật.
++        await _syncFromServer(
++          userId: session.userId,
++          groupId: gid,
++          generation: gen,
++        );
++        if (_isValidContext(
++              generation: gen,
++              userId: session.userId,
++              groupId: gid,
++            ) &&
++            !isServerSharingEnabled) {
++          _statusDetail = 'Trạng thái chia sẻ đã thay đổi trên máy chủ. Vui lòng xác nhận lại nếu muốn bật.';
++          if (!_disposed) {
++            notifyListeners();
++          }
++        }
++        return;
++      }
++      if (e.kind == LocationApiErrorKind.timeout) {
+         await _syncFromServer(
+           userId: session.userId,
+           groupId: gid,
+diff --git a/lib/features/map/models/location_sharing_models.dart b/lib/features/map/models/location_sharing_models.dart
+index df6ff58..c4ec5bb 100644
+--- a/lib/features/map/models/location_sharing_models.dart
++++ b/lib/features/map/models/location_sharing_models.dart
+@@ -18,21 +18,28 @@ class LocationSharingState {
+     final rawGroupId = json['group_id'];
+     final rawEnabled = json['is_enabled'];
+     final rawVersion = json['consent_version'];
++    final hasRevision = json.containsKey('state_revision');
+     final rawRevision = json['state_revision'];
+     final rawUpdated = json['consent_updated_at_utc'];
+ 
+-    if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
++    // FIX 08.1.2: Bắt buộc state_revision là số nguyên không âm, không mặc định 0 khi thiếu
++    // và không tự ép kiểu từ số thực (double).
++    if (rawGroupId is! int ||
++        rawEnabled is! bool ||
++        rawVersion is! int ||
++        !hasRevision ||
++        rawRevision is! int) {
+       throw const FormatException('Dữ liệu trạng thái chia sẻ không hợp lệ.');
+     }
+-    final groupId = rawGroupId.toInt();
+-    final consentVersion = rawVersion.toInt();
+-    final stateRevision = rawRevision is num ? rawRevision.toInt() : 0;
++    final groupId = rawGroupId;
++    final consentVersion = rawVersion;
++    final stateRevision = rawRevision;
+     if (groupId < 1 ||
+         consentVersion < 0 ||
+         stateRevision < 0 ||
+         (rawEnabled && consentVersion < 1)) {
+       throw const FormatException(
+-        'group_id hoặc consent_version trong phản hồi không hợp lệ.',
++        'group_id, consent_version hoặc state_revision trong phản hồi không hợp lệ.',
+       );
+     }
+ 
+diff --git a/lib/features/map/services/location_api_service.dart b/lib/features/map/services/location_api_service.dart
+index 5bc093f..f75ae01 100644
+--- a/lib/features/map/services/location_api_service.dart
++++ b/lib/features/map/services/location_api_service.dart
+@@ -67,13 +67,22 @@ class HttpLocationApiService implements LocationApiService {
+     String? overrideAccessToken,
+     Duration? timeout,
+   }) async {
++    // FIX 08.1.2: Không cho phép gửi request bật chia sẻ khi thiếu hoặc sai state_revision.
++    if (isEnabled &&
++        (expectedStateRevision == null || expectedStateRevision < 0)) {
++      throw const LocationApiException(
++        kind: LocationApiErrorKind.validation,
++        code: 'MISSING_STATE_REVISION',
++        message: 'Thiếu state_revision hợp lệ từ máy chủ để bật chia sẻ.',
++      );
++    }
+     final data = await _send(
+       method: 'PUT',
+       path: '/locations/sharing.php',
+       queryParameters: {'group_id': groupId.toString()},
+       body: <String, dynamic>{
+         'is_enabled': isEnabled,
+-        'expected_state_revision': ?expectedStateRevision,
++        if (isEnabled) 'expected_state_revision': expectedStateRevision,
+       },
+       overrideAccessToken: overrideAccessToken,
+       timeoutOverride: timeout,
+diff --git a/test/map/location_sharing_test.dart b/test/map/location_sharing_test.dart
+index 17d6adf..9c413b1 100644
+--- a/test/map/location_sharing_test.dart
++++ b/test/map/location_sharing_test.dart
+@@ -178,6 +178,7 @@ void main() {
+               'group_id': 10,
+               'is_enabled': true,
+               'consent_version': 3,
++              'state_revision': 3,
+               'consent_updated_at_utc': '2026-12-16T05:30:00.123Z',
+             },
+           }),
+diff --git a/test/map/prompt_08_acceptance_test.dart b/test/map/prompt_08_acceptance_test.dart
+index 27cf585..a5bfb95 100644
+--- a/test/map/prompt_08_acceptance_test.dart
++++ b/test/map/prompt_08_acceptance_test.dart
+@@ -12,6 +12,7 @@ import 'package:android_project1/features/map/widgets/member_location_sheet.dart
+ import 'package:android_project1/features/thien/contracts/thien_integrations.dart';
+ import 'package:android_project1/features/thien/models/auth_session.dart';
+ import 'package:android_project1/features/thien/services/chat_websocket_client.dart';
++import 'package:android_project1/features/thien/services/thien_api_config.dart';
+ import 'package:android_project1/ui_preview/theme/preview_theme.dart';
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:material_ui/material_ui.dart';
+@@ -93,6 +94,12 @@ class _FakeWs implements ChatRealtimeTransport {
+     if (!_states.isClosed) _states.add(_state);
+   }
+ 
++  void simulateEvent(String type, Map<String, dynamic> payload) {
++    if (!_events.isClosed) {
++      _events.add(WsIncomingEvent(type: type, payload: payload));
++    }
++  }
++
+   Future<void> close() async {
+     await _states.close();
+     await _events.close();
+@@ -468,5 +475,171 @@ void main() {
+         expect(find.text('Trưởng đoàn A'), findsNothing);
+       },
+     );
++
++    test('[08.1.2] Strict state_revision parsing, auto-sync before enable & HTTP guard', () async {
++      // 1. LocationSharingState.fromJson phải từ chối thiếu / null / double / string / âm.
++      expect(
++        () => LocationSharingState.fromJson({
++          'group_id': 10,
++          'is_enabled': false,
++          'consent_version': 0,
++        }),
++        throwsFormatException,
++      );
++      expect(
++        () => LocationSharingState.fromJson({
++          'group_id': 10,
++          'is_enabled': false,
++          'consent_version': 0,
++          'state_revision': null,
++        }),
++        throwsFormatException,
++      );
++      expect(
++        () => LocationSharingState.fromJson({
++          'group_id': 10,
++          'is_enabled': false,
++          'consent_version': 0,
++          'state_revision': 1.5,
++        }),
++        throwsFormatException,
++      );
++      expect(
++        () => LocationSharingState.fromJson({
++          'group_id': 10,
++          'is_enabled': false,
++          'consent_version': 0,
++          'state_revision': '3',
++        }),
++        throwsFormatException,
++      );
++      expect(
++        () => LocationSharingState.fromJson({
++          'group_id': 10,
++          'is_enabled': false,
++          'consent_version': 0,
++          'state_revision': -1,
++        }),
++        throwsFormatException,
++      );
++
++      // 2. HttpLocationApiService bắt buộc expectedStateRevision >= 0 khi bật.
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final httpApi = HttpLocationApiService(
++        config: const ThienApiConfig(
++          apiBaseUrl: 'http://127.0.0.1:1',
++          wsUrl: 'ws://127.0.0.1:1',
++        ),
++        authProvider: auth,
++      );
++      await expectLater(
++        () => httpApi.setSharingEnabled(
++          groupId: 10,
++          isEnabled: true,
++          expectedStateRevision: null,
++        ),
++        throwsA(
++          isA<LocationApiException>().having(
++            (e) => e.code,
++            'code',
++            'MISSING_STATE_REVISION',
++          ),
++        ),
++      );
++
++      // 3. LocationSharingController tự đồng bộ state_revision trước khi bật nếu _serverState == null.
++      var getCalls = 0;
++      final api = _FakeApi()
++        ..onGetSharing = (gid) async {
++          getCalls++;
++          return LocationSharingState(
++            groupId: gid,
++            isEnabled: false,
++            consentVersion: 2,
++            stateRevision: 7,
++            consentUpdatedAtUtc: baseNow,
++          );
++        }
++        ..onSetSharing = (gid, enabled, expectedRev) async {
++          return LocationSharingState(
++            groupId: gid,
++            isEnabled: enabled,
++            consentVersion: 3,
++            stateRevision: (expectedRev ?? 0) + 1,
++            consentUpdatedAtUtc: baseNow,
++          );
++        };
++
++      final ctrl = LocationSharingController(
++        authProvider: auth,
++        apiService: api,
++        gpsService: _FakeGps(
++          PersonalLocation(
++            latitude: 10.8,
++            longitude: 106.7,
++            accuracyMeters: 6,
++            capturedAt: baseNow,
++          ),
++        ),
++        initialGroupId: 10,
++      );
++      addTearDown(ctrl.dispose);
++
++      await ctrl.enableSharing();
++      expect(getCalls, 1);
++      expect(api.lastExpectedRevision, 7);
++      expect(ctrl.serverState?.isEnabled, isTrue);
++      expect(ctrl.serverState?.stateRevision, 8);
++    });
++
++    test('[08.1.3] Bounded location.snapshot_required storm falls back to pollingFallback', () async {
++      final auth = DevMockAuthSessionProvider(initialSession: sessionA);
++      final ws = _FakeWs();
++      addTearDown(ws.close);
++
++      final api = _FakeApi()
++        ..onFetch = (gid, call) async {
++          // Mỗi lần đang tải snapshot lại có sự kiện location.snapshot_required mới đến.
++          ws.simulateEvent('location.snapshot_required', {
++            'type': 'location.snapshot_required',
++            'group_id': gid,
++            'server_time_utc': baseNow
++                .add(Duration(seconds: call))
++                .toIso8601String(),
++          });
++          return GroupLocationsSnapshot(
++            groupId: gid,
++            serverTimeUtc: baseNow.add(Duration(seconds: call)),
++            locationTtlSeconds: 180,
++            locations: const [],
++          );
++        };
++
++      final ctrl = GroupLocationsController(
++        authProvider: auth,
++        apiService: api,
++        realtimeTransport: ws,
++        initialGroupId: 10,
++        pollingInterval: const Duration(minutes: 10),
++        retryBackoffDelays: const [
++          Duration(milliseconds: 5),
++          Duration(milliseconds: 5),
++          Duration(milliseconds: 5),
++        ],
++        maxSyncRetries: 3,
++        clockUtc: () => baseNow,
++      );
++      addTearDown(ctrl.dispose);
++
++      await ctrl.startPolling();
++      ws.simulateJoined(10);
++
++      // Chờ đủ lâu để toàn bộ vòng retry có giới hạn hoàn tất.
++      await Future<void>.delayed(const Duration(milliseconds: 250));
++
++      expect(ctrl.realtimeMode, GroupRealtimeMode.pollingFallback);
++      // 1 lần fetch initial polling + tối đa 1 initial join sync + 3 bounded retries (<= 6).
++      expect(api.fetchCount, lessThanOrEqualTo(6));
++    });
+   });
+ }

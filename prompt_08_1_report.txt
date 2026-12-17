@@ -1,0 +1,146 @@
+# BÁO CÁO NGHIỆM THU PROMPT 08.1 — FINAL SECURITY FIXES & ACCEPTANCE
+
+Dự án: Ứng dụng quản lý và hỗ trợ đoàn du lịch — Môn CMP177 (HUTECH)
+Thành viên phụ trách: Thiện (Phân hệ Bản đồ GPS & Chia sẻ vị trí thời gian thực)
+Repository: https://github.com/thienle-c/DA_laptrinhtrenthietbididong
+Thời điểm lập báo cáo: 2026-12-16
+Lưu ý an toàn: Không chứa token, mật khẩu, thông tin kết nối DB dùng chung hay tọa độ cá nhân thật.
+
+========================================================================
+A. HIỆN TRẠNG REPOSITORY & BASELINE
+========================================================================
+- Nhánh Git hiện tại: `main`
+- Commit HEAD baseline: `5e4fff48801dd95e5228a471e02462db473cb416`
+- Tệp untracked sẵn có trước khi sửa (được giữ nguyên): `prompt_08_commit.txt`, `prompt_08_commit_full.txt`
+- Môi trường kiểm thử thực tế:
+  - Flutter 3.50.0 / Dart 3.14.0
+  - PHP 8.1.10 (CLI + built-in HTTP server + WebSocket server)
+  - MySQL 8.0.30 (instance cô lập riêng trên cổng 3311, datadir tạm trên ổ D, tắt đúng quy trình bằng `mysqladmin shutdown`, không đụng MySQL của Laragon)
+  - ADB devices: `0` thiết bị Android kết nối (`adb devices -l` trống)
+- Xác nhận: KHÔNG sử dụng Firebase hoặc thư viện phụ thuộc Firebase; KHÔNG tự commit/push/merge/reset; KHÔNG đụng database dùng chung `cmp177_tour_manager`.
+
+========================================================================
+B. TÓM TẮT CÁC SỬA LỖI ĐÃ TRIỂN KHAI (FIX 08.1.1 – FIX 08.1.7)
+========================================================================
+1. FIX 08.1.1 — Bắt buộc kiểm soát `expected_state_revision` phía Server khi bật:
+   - `backend/api/locations/sharing.php`: Khi `is_enabled === true`, bắt buộc `expected_state_revision` là số nguyên `>= 0` (từ chối thiếu/null/bool/string/float/âm/vượt phạm vi với HTTP `400 INVALID_REQUEST`). Khi `is_enabled === false`, không bắt buộc revision (ưu tiên quyền riêng tư) và bỏ qua revision cũ.
+   - `backend/core/LocationRepository.php`: Ràng buộc trực tiếp trong `setSharingEnabled()` để chặn cả lời gọi nội bộ bỏ qua HTTP endpoint (ném `LocationApiException` HTTP `400 INVALID_REQUEST` nếu `$enabled === true` mà `$expectedStateRevision === null || < 0`). Giữ nguyên thứ tự khóa `group_members -> location_shares -> group_locations -> location_ws_outbox`.
+   - `backend/docs/gps_api.postman_collection.json`: Thêm biến `state_revision`, tự lưu từ API 01/02a/02b và truyền `"expected_state_revision": {{state_revision}}` trong API 02a.
+
+2. FIX 08.1.2 — Ràng buộc chặt `state_revision` phía Flutter:
+   - `lib/features/map/models/location_sharing_models.dart`: `LocationSharingState.fromJson` bắt buộc `group_id`, `consent_version`, `state_revision` là số nguyên `>= 0` (từ chối thiếu/null/double/string/âm bằng `FormatException`, không mặc định `0`).
+   - `lib/features/map/services/location_api_service.dart`: `HttpLocationApiService.setSharingEnabled(isEnabled: true)` ném `LocationApiException(validation, 'MISSING_STATE_REVISION')` nếu thiếu hoặc âm `expectedStateRevision`.
+   - `lib/features/map/controllers/location_sharing_controller.dart`: Nếu `_serverState == null` (hoặc khác `groupId`) trước khi bật, tự gọi `getSharingState` để đồng bộ `state_revision` rồi mới gửi lệnh bật; khi gặp HTTP `409 SHARING_STATE_CONFLICT` không tự động retry bật mà đồng bộ lại trạng thái server và yêu cầu người dùng xác nhận lại.
+
+3. FIX 08.1.3 — Giới hạn retry `location.snapshot_required` trên WebSocket:
+   - `lib/features/map/controllers/group_locations_controller.dart`:
+     - Thêm cờ `_pendingSnapshotRequired` và bộ đếm `_snapshotRequiredRetryCount` (không bị reset ngay khi snapshot kết thúc, chỉ reset khi stream ổn định với `location.updated`/`location.revoked` ở chế độ Live, hoặc khi rejoin/switchGroup/refreshNow).
+     - Gộp các sự kiện `location.snapshot_required` trùng nhau qua `_requestBoundedSnapshotResync()`.
+     - Loại bỏ mọi lần thử lại dùng `Duration.zero`, áp dụng backoff có giới hạn tối đa `maxSyncRetries` ở tất cả nhánh (`GROUP_MISMATCH`, buffer overflow, HTTP error, `snapshot_required`), vượt ngưỡng chuyển an toàn sang `GroupRealtimeMode.pollingFallback`.
+
+4. FIX 08.1.4 — Kiểm toán tệp ngoài phạm vi map:
+   - `windows/flutter/generated_plugin_registrant.cc` & `windows/flutter/generated_plugins.cmake` (commit `b308277`): `pubspec.yaml` và `pubspec.lock` không còn tham chiếu `flutter_secure_storage` (ứng dụng dùng Android Keystore bridge `d28b462`). Việc Flutter tự gỡ đăng ký `flutter_secure_storage_windows` là hợp lệ, không ảnh hưởng đăng nhập của Tâm.
+   - `android/gradle.properties`: `kotlin.incremental=false` (commit `b308277`) là cấu hình workaround cho lỗi khóa cache `:package_info_plus:compileDebugKotlin` trên Windows + Gradle 9.5; giữ nguyên và ghi nhận đánh đổi thời gian build incremental tăng nhẹ.
+
+5. FIX 08.1.5 — Kiểm thử Migration 007 (`state_revision`) & Rollback:
+   - Bổ sung 4 kịch bản tự động (#38–#41) trong `backend/tests/gps_database_test.php` trên MySQL 8.0.30 cô lập, xác minh: Full Schema no-op (0 ALTER), rollback gỡ cột nhưng bảo toàn `is_enabled`/`consent_version`/`group_locations`, chạy lần 1 tạo `BIGINT UNSIGNED NOT NULL DEFAULT 0` và backfill đúng `consent_version > 0`, chạy lần 2 idempotent (0 ALTER) không ghi đè `state_revision` cao hơn, và phục hồi an toàn khi gián đoạn giữa `ADD COLUMN` và backfill.
+
+6. FIX 08.1.6 — Phối hợp thu hồi chia sẻ khi rời đoàn với Thuận:
+   - `LocationRepository::revokeSharingInsideTransaction()`: Xử lý thêm trường hợp thành viên chưa từng có dòng `location_shares` bằng cách chèn `(is_enabled=0, consent_version=0, state_revision=1)` để chặn request bật cũ (`expected_state_revision=0`) với HTTP `409 SHARING_STATE_CONFLICT` kể cả khi tham gia lại đoàn.
+   - Trạng thái tích hợp: `PENDING INTEGRATION` (chưa có API quản lý rời/xóa đoàn của Thuận trong `backend/api/`).
+
+7. FIX 08.1.7 — Kiểm tra quyền riêng tư, ổn định và không hồi quy:
+   - Xác minh chat nhóm/thông báo (Thiên), xác thực (Tâm), 5 tab `UnifiedShell` & lịch trình (Việt) tiếp tục PASS 100% trong cả Flutter test và Backend integration test.
+
+========================================================================
+C. DANH SÁCH TỆP ĐÃ CHỈNH SỬA (15 TỆP)
+========================================================================
+Backend & Database:
+- backend/api/locations/sharing.php
+- backend/core/LocationRepository.php
+- backend/docs/gps_api.postman_collection.json
+- backend/tests/gps_api_integration_test.php
+- backend/tests/gps_database_test.php
+- backend/tests/gps_websocket_integration_test.php
+
+Flutter & Tests:
+- lib/features/map/models/location_sharing_models.dart
+- lib/features/map/services/location_api_service.dart
+- lib/features/map/controllers/location_sharing_controller.dart
+- lib/features/map/controllers/group_locations_controller.dart
+- test/map/location_sharing_test.dart
+- test/map/prompt_08_acceptance_test.dart
+
+Tài liệu:
+- docs/GPS_FINAL_ACCEPTANCE.md
+- docs/GPS_DEMO_SCRIPT.md
+- docs/GPS_DEFENSE_QA.md
+
+Tệp review tạo mới (untracked, ngoài phạm vi git diff code):
+- prompt_08_1_report.txt
+- prompt_08_1_commit_full.txt
+
+========================================================================
+D. HỢP ĐỒNG API & SỰ KIỆN WEBSOCKET CUỐI CÙNG
+========================================================================
+- GET /locations/sharing.php?group_id={id}
+  -> 200: { group_id, is_enabled, consent_version, state_revision, consent_updated_at_utc }
+- PUT /locations/sharing.php?group_id={id}
+  -> Bật: { "is_enabled": true, "expected_state_revision": <int >= 0> }
+     - Thiếu/sai kiểu/âm/vượt phạm vi: 400 INVALID_REQUEST
+     - Không khớp revision hiện tại: 409 SHARING_STATE_CONFLICT
+  -> Tắt: { "is_enabled": false } (không bắt buộc revision, luôn ưu tiên quyền riêng tư)
+- PUT /locations/me.php?group_id={id}
+  -> { latitude, longitude, accuracy_m, captured_at_utc, consent_version }
+  -> 200 (updated | ignored_stale_or_duplicate), 409 (LOCATION_SHARING_DISABLED | CONSENT_VERSION_MISMATCH), 422, 429 (+ Retry-After)
+- GET /locations/index.php?group_id={id}
+  -> 200: { group_id, server_time_utc, location_ttl_seconds, locations[] } (không PII)
+- WebSocket (server-only): `location.updated`, `location.revoked` (không tọa độ), `location.snapshot_required`.
+
+========================================================================
+E. KẾT QUẢ KIỂM THỬ TỰ ĐỘNG THỰC TẾ (234 PASS, 0 FAIL)
+========================================================================
+1. Dart Format (chỉ 6 tệp Dart đã sửa): PASS (0 lỗi)
+2. Flutter Analyze (`flutter analyze --no-pub`): PASS — No issues found!
+3. Flutter Tests (`flutter test --no-pub`): 94 PASS, 0 FAIL
+   - Gồm 2 bài kiểm thử mới PROMPT 08.1: `[08.1.2]` strict `state_revision` + auto-sync + HTTP guard, và `[08.1.3]` bounded `location.snapshot_required` storm -> `pollingFallback`.
+4. PHP Lint (`php -l` trên 5 tệp PHP đã sửa): 5/5 PASS (No syntax errors detected)
+5. WebSocket Protocol Test (`backend/tests/websocket_protocol_test.php`): 12 PASS, 0 FAIL
+6. GPS WebSocket Integration Test (`backend/tests/gps_websocket_integration_test.php`): 18 PASS, 0 FAIL
+   - Độ trễ thực đo loopback (REST write -> outbox -> WS -> client, n=20, errors=0): avg=212.9ms, median=216.8ms, p95=224.6ms, max=226.4ms
+7. GPS REST API Integration Test (`backend/tests/gps_api_integration_test.php`): 69 PASS, 0 FAIL
+   - Gồm 4 bài kiểm thử mới PROMPT 08.1 (#67–#70) và cập nhật OCC đồng thời (#49).
+8. GPS Database Test (`backend/tests/gps_database_test.php`, MySQL 8.0.30 cô lập): 41 PASS, 0 FAIL
+   - Gồm 37 bài kiểm thử hồi quy + 4 bài kiểm thử Migration 007 & rollback (#38–#41).
+
+TỔNG HỢP TỰ ĐỘNG: 234 PASS | 0 FAIL | 0 SKIPPED
+
+========================================================================
+F. KẾT QUẢ BUILD ANDROID DEBUG APK & KIỂM THỬ THIẾT BỊ THẬT
+========================================================================
+- Lệnh build: `cd android; .\gradlew.bat assembleDebug -Pkotlin.incremental=false -Ptarget=lib/main_integration.dart` (TEMP/TMP đặt trên ổ D)
+- Kết quả: BUILD SUCCESSFUL (exit code 0, thời gian 2m 30s / 151.2s)
+- APK đầu ra: `D:\DA_laptrinhtrenthietbididong\build\app\outputs\flutter-apk\app-debug.apk`
+- Dung lượng: 212,181,369 bytes (~202.35 MB)
+- SHA-256: `D63AB88A69D0D265416E694B33386BDFD45FC8C0169A7B78811F88D002A27D0D`
+- `adb devices -l`: 0 thiết bị kết nối -> Kiểm thử tay E2E trên 2 thiết bị Android thật: **NOT TESTED**.
+
+========================================================================
+G. KẾT QUẢ GIT DIFF & GIT STATUS
+========================================================================
+- `git diff --check`: Exit code 0 (không lỗi whitespace)
+- `git diff --stat`: 15 files changed, 646 insertions(+), 62 deletions(-)
+- Không sửa tệp nào ngoài phạm vi GPS / tài liệu GPS.
+
+========================================================================
+H. CÁC VẤN ĐỀ CÒN TỒN TẠI & BLOCKER
+========================================================================
+1. [NOT TESTED] Kiểm thử tay End-to-End trên 2 thiết bị Android thật / mạng LAN: môi trường hiện tại không có thiết bị Android kết nối qua ADB.
+2. [PENDING INTEGRATION] Tích hợp thu hồi chia sẻ khi rời/xóa đoàn với Thuận: hàm `LocationRepository::revokeSharingInsideTransaction()` đã hoàn thiện và kiểm thử ở tầng GPS (kể cả thành viên chưa từng bật chia sẻ), nhưng API quản lý thành viên rời đoàn của Thuận chưa hợp nhất vào `backend/api/`.
+3. [KNOWN LIMITATION] Chỉ hỗ trợ GPS foreground khi mở ứng dụng (theo đúng phạm vi thống nhất của đồ án, không dùng background location / foreground service).
+
+========================================================================
+I. ĐỀ XUẤT NGHIỆM THU
+========================================================================
+- Đề xuất trạng thái: **CONDITIONAL ACCEPTANCE**
+- Lý do: Toàn bộ các lỗ hổng bảo mật và ổn định từ review PROMPT 08 (`FIX 08.1.1`–`08.1.7`) đã được khắc phục và chứng minh bằng 234 bài kiểm thử tự động PASS (0 FAIL) cùng bản build Android Debug APK thành công. Hai điều kiện còn lại trước khi đạt Full Acceptance là: (1) chạy kiểm thử tay E2E trên 2 thiết bị Android thật, và (2) gọi `LocationRepository::revokeSharingInsideTransaction()` khi Thuận hợp nhất API rời/xóa đoàn.
