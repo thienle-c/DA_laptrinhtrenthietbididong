@@ -1,0 +1,87 @@
+﻿# BÁO CÁO KIỂM THỬ GPS ANDROID — CMP177
+Ngày 19/12/2026 · Nhánh main · HEAD d72ddb4859c260359b28fed42a1fe0de25ceb916
+
+## Môi trường
+
+- AVD Medium Phone (Medium_Phone), thiết bị emulator-5554, Android 17/API 37. Sử dụng một emulator và peer ở tầng backend.
+- Entrypoint lib/main_integration.dart. Cài bằng ADB từ app-debug.apk có metadata Flutter chỉ rõ target tích hợp.
+- Flutter 3.50.0 / Dart 3.14.0. Đã chạy doctor, devices, emulators và pub get. Doctor báo thiếu Android cmdline-tools và trạng thái license chưa xác định.
+- flutter analyze --no-pub kết thúc với 15 lỗi trong test/map/group_realtime_hardening_test.dart (dòng 494) và test/map/prompt_08_acceptance_test.dart (bắt đầu dòng 144).
+
+## Backend và tài khoản
+
+- Tái sử dụng MySQL 8.0.30 cổng 3312, datadir D:\tmp_e2e_backend\data, database riêng cmp177_e2e_test_01.
+- Tái sử dụng PHP REST cổng 8091 và WebSocket cổng 8092. Địa chỉ trên emulator là http://10.0.2.2:8091 và ws://10.0.2.2:8092.
+- Đã kiểm tra outbox thông báo, category, các cột consent_version, ràng buộc vị trí và outbox GPS của 002–006.
+- QA thiếu location_shares.state_revision. Đã xác nhận datadir, sao lưu riêng database QA và áp dụng 007, xác nhận state_revision bigint unsigned mặc định 0. Tệp sao lưu nằm trong build/cmp177-e2e-before-007-20261219-153335.sql.
+- Dữ liệu có sẵn của Anti gồm đoàn 10, trưởng đoàn, một thành viên và một người ngoài đoàn 10. Seed gốc 005a579 yêu cầu một database cmp177_ws_test_<8 hex> trống và tạo role guide thay cho thành viên thứ hai. Đã tái sử dụng fixture đang chạy, bổ sung thành viên thứ hai vào đoàn QA và cấp thông tin truy cập riêng cho cả bốn tài khoản. REST session_context trả thành công cho cả bốn tài khoản.
+- leader.e2e@test.local — user 1, trưởng đoàn 10.
+- member.e2e@test.local — user 2, thành viên đoàn 10.
+- member2.e2e@test.local — user 4, thành viên đoàn 10.
+- outsider.e2e@test.local — user 3, trưởng đoàn 20, ngoài đoàn 10.
+- WebSocket HTTP 101, auth_ok, joined_group. Peer thành viên thứ hai ghi vị trí qua REST, WebSocket gửi location.updated và location.revoked khi peer tắt chia sẻ. Helper Anti hỗ trợ peer user 2.
+- Quản lý đoàn, điểm danh QR và kết nối nghiệp vụ rời đoàn của Thuận — PENDING INTEGRATION.
+
+## Kết quả GPS01–GPS23
+
+23 PASS trong phạm vi lượt QA. GPS01–GPS22 kiểm tra trên một Android Emulator có peer qua backend khi cần. GPS23 được xác nhận ở tầng REST.
+
+GPS01 | PASS | Trưởng đoàn đăng nhập trên emulator. 04_leader_signed_in.png.
+GPS02 | PASS | Mở Bản đồ đoàn Đà Lạt từ tab Đoàn của tôi. 07_group_map.png.
+GPS03 | PASS | Tile OpenStreetMap tải ở mức zoom ban đầu. 07_group_map.png. Một số tile zoom 17 báo Connection refused sau khi định vị và phóng to.
+GPS04 | PASS | Hộp thoại quyền Android xuất hiện. Cấp quyền khi sử dụng ứng dụng. 05_location_permission.png.
+GPS05 | PASS | Có marker cá nhân và tọa độ 10.802249, 106.715248, độ chính xác ±5 m. 08_gps_and_peer.png.
+GPS06 | PASS | Kéo bản đồ rồi bấm Về vị trí hiện tại. Marker cá nhân trở về tâm bản đồ, ứng dụng cập nhật lại thời điểm mẫu GPS. 25_map_panned.png và 26_map_recentered.png.
+GPS07 | PASS | Bật chia sẻ trên Android. REST trả is_enabled=true và thành viên thấy vị trí trưởng đoàn. 14_self_sharing.png.
+GPS08 | PASS | Hộp thoại Bật chia sẻ vị trí nêu phạm vi đoàn và cách tắt. 13_consent.png.
+GPS09 | PASS | Tài khoản thành viên thấy marker cờ cam Trưởng đoàn. Trưởng đoàn được mô phỏng qua REST trên cùng backend. 21_find_leader.png.
+GPS10 | PASS | Marker B xuất hiện trên emulator khi helper gửi vị trí. 08_gps_and_peer.png.
+GPS11 | PASS | Chạm B mở thông tin thành viên, thời gian cập nhật và độ chính xác ±6,5 m. 09_member_details.png.
+GPS12 | PASS | Chạm Tìm trưởng đoàn (Truong doan E2E A) đưa marker cờ cam về giữa khung. 21_find_leader.png.
+GPS13 | PASS | Nút Hiển thị toàn bộ vị trí hợp lệ đưa vị trí bản thân và B vào khung. 10_fit_all.png.
+GPS14 | PASS | adb emu geo fix thay đổi tọa độ và ứng dụng hiển thị mẫu mới 10.802300, 106.715298. 14_self_sharing.png.
+GPS15 | PASS | B di chuyển trên Android sau REST write của helper, trạng thái Trực tiếp qua WebSocket. 11_peer_moved.png.
+GPS16 | PASS | Tắt chia sẻ bằng công tắc Android, REST xác nhận is_enabled=false.
+GPS17 | PASS | Peer B tắt qua REST, marker B biến mất trên Android và số người chia sẻ trở về 0. 12_peer_revoked.png.
+GPS18 | PASS | Tắt cả Wi-Fi và dữ liệu di động của emulator. Bản đồ báo mất kết nối và vẫn giữ tọa độ cá nhân. 17_offline_state.png.
+GPS19 | PASS | Giữ REST 8091, để cổng WebSocket của phiên thành viên chưa chuyển tiếp. Bản đồ hiển thị đang cập nhật định kỳ và nhận marker D cùng marker trưởng đoàn qua REST. 20_rest_fallback.png và 21_find_leader.png.
+GPS20 | PASS | Bật lại Wi-Fi và dữ liệu di động. Bản đồ tự đồng bộ lại và trở về Trực tiếp. 18_restored_state.png.
+GPS21 | PASS | Marker D có trước TTL. Ở lần kiểm tra sau 188,6 giây, D biến mất khỏi bản đồ và snapshot REST, marker trưởng đoàn vẫn thấy và WebSocket vẫn trực tiếp. 22_member_realtime.png và 23_peer_ttl_expired.png.
+GPS22 | PASS | Từ phiên trưởng đoàn chọn Đổi tài khoản, thấy lại màn hình truy cập và đăng nhập thành công bằng thành viên B. 19_member_signed_in.png.
+GPS23 | PASS | Backend trả HTTP 403 GROUP_ACCESS_DENIED cho tài khoản ngoài đoàn 10. Lặp lại khi có vị trí trưởng đoàn đang chia sẻ vẫn trả 403. Chưa quan sát trên Android.
+
+## Lỗi và tái hiện
+
+- Các test hiện tại tham chiếu stateRevision, expectedStateRevision, sharingStateConflict, isRateLimitedCooldownActive và maxSyncRetries. Các API tương ứng đang thiếu trong lib/features/map/ ở commit kiểm thử. Tái hiện bằng flutter analyze --no-pub.
+- Migration 007 bổ sung cột DB. Tại commit này backend/api/locations/sharing.php và backend/core/LocationRepository.php chưa thực thi kiểm soát revision theo tài liệu PROMPT 08.1.
+- System UI / process system ANR trong phiên emulator đầu khi khởi chạy hoặc nhập dữ liệu. Android Logcat và ảnh qa/codex_gps_android/00_system_ui_anr.png xác định sự cố xảy ra ở hệ thống lúc khởi động.
+- Khởi động nguội lần đầu thiếu bộ nhớ cam kết, còn khoảng 3825 MiB trong khi emulator yêu cầu 4096 MiB. Cờ -memory 3072 bị emulator nâng lại lên 4096 MiB; lần thử đó còn khoảng 3712 MiB.
+
+## Ảnh chụp
+
+- qa/codex_gps_android/00_system_ui_anr.png — Hộp thoại ANR System UI.
+- qa/codex_gps_android/01_launch.png — Màn hình truy cập tài khoản kiểm thử.
+- qa/codex_gps_android/02_login_input_retry.png — Trạng thái nhập URL dở dang trong lần thử đầu, trường token che ký tự.
+- qa/codex_gps_android/03_boot_loop.png — Boot animation trong lần khởi chạy sau cùng.
+
+## Trạng thái bàn giao
+
+- MySQL QA, REST và WebSocket vẫn hoạt động trên các cổng 3312, 8091 và 8092. Đã tắt chia sẻ cho các fixture đã bật trong quá trình đo thử.
+- Khi khởi chạy lại với ảnh dữ liệu gốc, ADB nhận emulator-5554 nhưng sys.boot_completed chưa được đặt. Logcat lặp FATAL EXCEPTION IN SYSTEM PROCESS trong system_server khi đọc /data/misc_de/0/apexdata/com.android.permission/roles.xml, lỗi Missing <roles> tại RolesPersistenceImpl.java:137. Tái hiện bằng adb -s emulator-5554 shell getprop sys.boot_completed và adb -s emulator-5554 logcat -d -b crash.
+- Ảnh dữ liệu gốc gặp lỗi boot. Android dùng bản ro.debuggable=0, ADB shell bị từ chối truy cập file hệ thống, và bảng snapshot của emulator trống. Lượt tiếp theo chạy cùng AVD và system image với ảnh userdata và ảnh mã hóa khởi tạo dành riêng cho QA trong build/codex_gps_avd_20261219_160358. Android báo boot=1 và bản tích hợp được cài lại qua ADB.
+- Khi cần đổi phiên, nhập Bearer token demo trong màn hình truy cập, sửa REST thành http://10.0.2.2:8091 và WebSocket thành ws://10.0.2.2:8092. Chọn Đoàn của tôi > Bản đồ và chia sẻ vị trí. Có thể dùng Extended controls > Location > Set location, hoặc adb -s emulator-5554 emu geo fix 106.7145 10.8017 (kinh độ trước, vĩ độ sau).
+
+
+
+
+
+## Lượt chạy tiếp sau khi phục hồi
+
+- Medium Phone chạy với thư mục QA riêng build/codex_gps_avd_20261219_160358. Ảnh userdata gốc còn lưu. Lượt thử đầu chỉ tách userdata đã gắn ảnh mã hóa gốc của emulator và vẫn offline. Lượt boot thành công dùng ảnh mã hóa mặc định được sao chép riêng từ system image hiện có. Lượt QA này dùng quyền vị trí khi mở ứng dụng và bật Location Accuracy trong máy ảo để nhận mẫu mô phỏng.
+- Cài lại APK mục tiêu lib/main_integration.dart. Chuyển thành công từ tài khoản trưởng đoàn sang thành viên B. Trên emulator chỉ có một phiên Android. Các bên còn lại dùng dữ liệu peer qua REST.
+- Dùng adb reverse tcp:18092 tcp:8092 sau phép thử REST fallback. Phiên thành viên đang dùng WS ws://127.0.0.1:18092 nối tới PHP 8092. WebSocket trở lại Trực tiếp. Có thể dùng ws://10.0.2.2:8092 trực tiếp trong lần đăng nhập khác.
+- Lỗi GPS timeout ban đầu tái hiện khi mở bản đồ trên dữ liệu Android mới, chọn bỏ qua Location Accuracy rồi bấm định vị. Sau khi bật Location Accuracy, yêu cầu lại và bơm tọa độ trong lúc ứng dụng đang định vị, UI hiển thị điểm GPS và độ chính xác ±5 m. Các điểm liên quan là lib/features/map/services/personal_gps_service.dart:64 và lib/features/map/screens/personal_map_screen.dart:539.
+- Khi bản đồ chuyển từ mức zoom ban đầu sang zoom 17, một số kết nối tới tile.openstreetmap.org báo SocketException / Connection refused trên Logcat, mặc dù REST và WebSocket QA vẫn chạy. Tái hiện bằng cách mở bản đồ rồi bấm định vị hoặc Tìm trưởng đoàn để đổi zoom. Cảnh báo tile do errorTileCallback trong lib/features/map/screens/personal_map_screen.dart:419 hiển thị. 07_group_map.png có tile ở mức zoom ban đầu và 21_find_leader.png có cảnh báo sau khi đổi zoom.
+- Logcat có ANR System UI lúc khởi động lượt QA. Trong các dòng sự kiện ứng dụng đã kiểm tra, chưa thấy FATAL EXCEPTION, ANR của com.example.android_project1 hoặc RenderFlex overflow.
+- Các ảnh 04–24 trong qa/codex_gps_android là ảnh mới của lượt phục hồi. Ảnh 15–16 ghi hộp thoại Location Accuracy trong lần thử mạng đầu. Ảnh 17–18 ghi trạng thái mạng thực tế đã xác nhận.
+- Bàn giao tại Bản đồ đoàn Đà Lạt trên emulator-5554 với tài khoản thành viên B, hiện trạng Trực tiếp và chia sẻ vị trí tắt. 24_map_handoff.png và 26_map_recentered.png.
