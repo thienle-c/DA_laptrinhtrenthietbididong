@@ -1,0 +1,236 @@
+﻿commit 9f978de4de91ff73901e064512718169d11beb2e
+Author: minhthien26102005 <minhthien26102005@gmail.com>
+Date:   Sat Dec 19 16:28:02 2026 +0700
+
+    add GPS test report, QA screenshots, and Windows geolocator plugin configuration
+
+diff --git a/codex_gps_test_report.txt b/codex_gps_test_report.txt
+new file mode 100644
+index 0000000..665fdb9
+--- /dev/null
++++ b/codex_gps_test_report.txt
+@@ -0,0 +1,87 @@
++∩╗┐# B├üO C├üO KIß╗éM THß╗¼ GPS ANDROID ΓÇö CMP177
++Ng├áy 19/12/2026 ┬╖ Nh├ính main ┬╖ HEAD d72ddb4859c260359b28fed42a1fe0de25ceb916
++
++## M├┤i tr╞░ß╗¥ng
++
++- AVD Medium Phone (Medium_Phone), thiß║┐t bß╗ï emulator-5554, Android 17/API 37. Sß╗¡ dß╗Ñng mß╗Öt emulator v├á peer ß╗ƒ tß║ºng backend.
++- Entrypoint lib/main_integration.dart. C├ái bß║▒ng ADB tß╗½ app-debug.apk c├│ metadata Flutter chß╗ë r├╡ target t├¡ch hß╗úp.
++- Flutter 3.50.0 / Dart 3.14.0. ─É├ú chß║íy doctor, devices, emulators v├á pub get. Doctor b├ío thiß║┐u Android cmdline-tools v├á trß║íng th├íi license ch╞░a x├íc ─æß╗ïnh.
++- flutter analyze --no-pub kß║┐t th├║c vß╗¢i 15 lß╗ùi trong test/map/group_realtime_hardening_test.dart (d├▓ng 494) v├á test/map/prompt_08_acceptance_test.dart (bß║»t ─æß║ºu d├▓ng 144).
++
++## Backend v├á t├ái khoß║ún
++
++- T├íi sß╗¡ dß╗Ñng MySQL 8.0.30 cß╗òng 3312, datadir D:\tmp_e2e_backend\data, database ri├¬ng cmp177_e2e_test_01.
++- T├íi sß╗¡ dß╗Ñng PHP REST cß╗òng 8091 v├á WebSocket cß╗òng 8092. ─Éß╗ïa chß╗ë tr├¬n emulator l├á http://10.0.2.2:8091 v├á ws://10.0.2.2:8092.
++- ─É├ú kiß╗âm tra outbox th├┤ng b├ío, category, c├íc cß╗Öt consent_version, r├áng buß╗Öc vß╗ï tr├¡ v├á outbox GPS cß╗ºa 002ΓÇô006.
++- QA thiß║┐u location_shares.state_revision. ─É├ú x├íc nhß║¡n datadir, sao l╞░u ri├¬ng database QA v├á ├íp dß╗Ñng 007, x├íc nhß║¡n state_revision bigint unsigned mß║╖c ─æß╗ïnh 0. Tß╗çp sao l╞░u nß║▒m trong build/cmp177-e2e-before-007-20261219-153335.sql.
++- Dß╗» liß╗çu c├│ sß║╡n cß╗ºa Anti gß╗ôm ─æo├án 10, tr╞░ß╗ƒng ─æo├án, mß╗Öt th├ánh vi├¬n v├á mß╗Öt ng╞░ß╗¥i ngo├ái ─æo├án 10. Seed gß╗æc 005a579 y├¬u cß║ºu mß╗Öt database cmp177_ws_test_<8 hex> trß╗æng v├á tß║ío role guide thay cho th├ánh vi├¬n thß╗⌐ hai. ─É├ú t├íi sß╗¡ dß╗Ñng fixture ─æang chß║íy, bß╗ò sung th├ánh vi├¬n thß╗⌐ hai v├áo ─æo├án QA v├á cß║Ñp th├┤ng tin truy cß║¡p ri├¬ng cho cß║ú bß╗æn t├ái khoß║ún. REST session_context trß║ú th├ánh c├┤ng cho cß║ú bß╗æn t├ái khoß║ún.
++- leader.e2e@test.local ΓÇö user 1, tr╞░ß╗ƒng ─æo├án 10.
++- member.e2e@test.local ΓÇö user 2, th├ánh vi├¬n ─æo├án 10.
++- member2.e2e@test.local ΓÇö user 4, th├ánh vi├¬n ─æo├án 10.
++- outsider.e2e@test.local ΓÇö user 3, tr╞░ß╗ƒng ─æo├án 20, ngo├ái ─æo├án 10.
++- WebSocket HTTP 101, auth_ok, joined_group. Peer th├ánh vi├¬n thß╗⌐ hai ghi vß╗ï tr├¡ qua REST, WebSocket gß╗¡i location.updated v├á location.revoked khi peer tß║»t chia sß║╗. Helper Anti hß╗ù trß╗ú peer user 2.
++- Quß║ún l├╜ ─æo├án, ─æiß╗âm danh QR v├á kß║┐t nß╗æi nghiß╗çp vß╗Ñ rß╗¥i ─æo├án cß╗ºa Thuß║¡n ΓÇö PENDING INTEGRATION.
++
++## Kß║┐t quß║ú GPS01ΓÇôGPS23
++
++23 PASS trong phß║ím vi l╞░ß╗út QA. GPS01ΓÇôGPS22 kiß╗âm tra tr├¬n mß╗Öt Android Emulator c├│ peer qua backend khi cß║ºn. GPS23 ─æ╞░ß╗úc x├íc nhß║¡n ß╗ƒ tß║ºng REST.
++
++GPS01 | PASS | Tr╞░ß╗ƒng ─æo├án ─æ─âng nhß║¡p tr├¬n emulator. 04_leader_signed_in.png.
++GPS02 | PASS | Mß╗ƒ Bß║ún ─æß╗ô ─æo├án ─É├á Lß║ít tß╗½ tab ─Éo├án cß╗ºa t├┤i. 07_group_map.png.
++GPS03 | PASS | Tile OpenStreetMap tß║úi ß╗ƒ mß╗⌐c zoom ban ─æß║ºu. 07_group_map.png. Mß╗Öt sß╗æ tile zoom 17 b├ío Connection refused sau khi ─æß╗ïnh vß╗ï v├á ph├│ng to.
++GPS04 | PASS | Hß╗Öp thoß║íi quyß╗ün Android xuß║Ñt hiß╗çn. Cß║Ñp quyß╗ün khi sß╗¡ dß╗Ñng ß╗⌐ng dß╗Ñng. 05_location_permission.png.
++GPS05 | PASS | C├│ marker c├í nh├ón v├á tß╗ìa ─æß╗Ö 10.802249, 106.715248, ─æß╗Ö ch├¡nh x├íc ┬▒5 m. 08_gps_and_peer.png.
++GPS06 | PASS | K├⌐o bß║ún ─æß╗ô rß╗ôi bß║Ñm Vß╗ü vß╗ï tr├¡ hiß╗çn tß║íi. Marker c├í nh├ón trß╗ƒ vß╗ü t├óm bß║ún ─æß╗ô, ß╗⌐ng dß╗Ñng cß║¡p nhß║¡t lß║íi thß╗¥i ─æiß╗âm mß║½u GPS. 25_map_panned.png v├á 26_map_recentered.png.
++GPS07 | PASS | Bß║¡t chia sß║╗ tr├¬n Android. REST trß║ú is_enabled=true v├á th├ánh vi├¬n thß║Ñy vß╗ï tr├¡ tr╞░ß╗ƒng ─æo├án. 14_self_sharing.png.
++GPS08 | PASS | Hß╗Öp thoß║íi Bß║¡t chia sß║╗ vß╗ï tr├¡ n├¬u phß║ím vi ─æo├án v├á c├ích tß║»t. 13_consent.png.
++GPS09 | PASS | T├ái khoß║ún th├ánh vi├¬n thß║Ñy marker cß╗¥ cam Tr╞░ß╗ƒng ─æo├án. Tr╞░ß╗ƒng ─æo├án ─æ╞░ß╗úc m├┤ phß╗Ång qua REST tr├¬n c├╣ng backend. 21_find_leader.png.
++GPS10 | PASS | Marker B xuß║Ñt hiß╗çn tr├¬n emulator khi helper gß╗¡i vß╗ï tr├¡. 08_gps_and_peer.png.
++GPS11 | PASS | Chß║ím B mß╗ƒ th├┤ng tin th├ánh vi├¬n, thß╗¥i gian cß║¡p nhß║¡t v├á ─æß╗Ö ch├¡nh x├íc ┬▒6,5 m. 09_member_details.png.
++GPS12 | PASS | Chß║ím T├¼m tr╞░ß╗ƒng ─æo├án (Truong doan E2E A) ─æ╞░a marker cß╗¥ cam vß╗ü giß╗»a khung. 21_find_leader.png.
++GPS13 | PASS | N├║t Hiß╗ân thß╗ï to├án bß╗Ö vß╗ï tr├¡ hß╗úp lß╗ç ─æ╞░a vß╗ï tr├¡ bß║ún th├ón v├á B v├áo khung. 10_fit_all.png.
++GPS14 | PASS | adb emu geo fix thay ─æß╗òi tß╗ìa ─æß╗Ö v├á ß╗⌐ng dß╗Ñng hiß╗ân thß╗ï mß║½u mß╗¢i 10.802300, 106.715298. 14_self_sharing.png.
++GPS15 | PASS | B di chuyß╗ân tr├¬n Android sau REST write cß╗ºa helper, trß║íng th├íi Trß╗▒c tiß║┐p qua WebSocket. 11_peer_moved.png.
++GPS16 | PASS | Tß║»t chia sß║╗ bß║▒ng c├┤ng tß║»c Android, REST x├íc nhß║¡n is_enabled=false.
++GPS17 | PASS | Peer B tß║»t qua REST, marker B biß║┐n mß║Ñt tr├¬n Android v├á sß╗æ ng╞░ß╗¥i chia sß║╗ trß╗ƒ vß╗ü 0. 12_peer_revoked.png.
++GPS18 | PASS | Tß║»t cß║ú Wi-Fi v├á dß╗» liß╗çu di ─æß╗Öng cß╗ºa emulator. Bß║ún ─æß╗ô b├ío mß║Ñt kß║┐t nß╗æi v├á vß║½n giß╗» tß╗ìa ─æß╗Ö c├í nh├ón. 17_offline_state.png.
++GPS19 | PASS | Giß╗» REST 8091, ─æß╗â cß╗òng WebSocket cß╗ºa phi├¬n th├ánh vi├¬n ch╞░a chuyß╗ân tiß║┐p. Bß║ún ─æß╗ô hiß╗ân thß╗ï ─æang cß║¡p nhß║¡t ─æß╗ïnh kß╗│ v├á nhß║¡n marker D c├╣ng marker tr╞░ß╗ƒng ─æo├án qua REST. 20_rest_fallback.png v├á 21_find_leader.png.
++GPS20 | PASS | Bß║¡t lß║íi Wi-Fi v├á dß╗» liß╗çu di ─æß╗Öng. Bß║ún ─æß╗ô tß╗▒ ─æß╗ông bß╗Ö lß║íi v├á trß╗ƒ vß╗ü Trß╗▒c tiß║┐p. 18_restored_state.png.
++GPS21 | PASS | Marker D c├│ tr╞░ß╗¢c TTL. ß╗₧ lß║ºn kiß╗âm tra sau 188,6 gi├óy, D biß║┐n mß║Ñt khß╗Åi bß║ún ─æß╗ô v├á snapshot REST, marker tr╞░ß╗ƒng ─æo├án vß║½n thß║Ñy v├á WebSocket vß║½n trß╗▒c tiß║┐p. 22_member_realtime.png v├á 23_peer_ttl_expired.png.
++GPS22 | PASS | Tß╗½ phi├¬n tr╞░ß╗ƒng ─æo├án chß╗ìn ─Éß╗òi t├ái khoß║ún, thß║Ñy lß║íi m├án h├¼nh truy cß║¡p v├á ─æ─âng nhß║¡p th├ánh c├┤ng bß║▒ng th├ánh vi├¬n B. 19_member_signed_in.png.
++GPS23 | PASS | Backend trß║ú HTTP 403 GROUP_ACCESS_DENIED cho t├ái khoß║ún ngo├ái ─æo├án 10. Lß║╖p lß║íi khi c├│ vß╗ï tr├¡ tr╞░ß╗ƒng ─æo├án ─æang chia sß║╗ vß║½n trß║ú 403. Ch╞░a quan s├ít tr├¬n Android.
++
++## Lß╗ùi v├á t├íi hiß╗çn
++
++- C├íc test hiß╗çn tß║íi tham chiß║┐u stateRevision, expectedStateRevision, sharingStateConflict, isRateLimitedCooldownActive v├á maxSyncRetries. C├íc API t╞░╞íng ß╗⌐ng ─æang thiß║┐u trong lib/features/map/ ß╗ƒ commit kiß╗âm thß╗¡. T├íi hiß╗çn bß║▒ng flutter analyze --no-pub.
++- Migration 007 bß╗ò sung cß╗Öt DB. Tß║íi commit n├áy backend/api/locations/sharing.php v├á backend/core/LocationRepository.php ch╞░a thß╗▒c thi kiß╗âm so├ít revision theo t├ái liß╗çu PROMPT 08.1.
++- System UI / process system ANR trong phi├¬n emulator ─æß║ºu khi khß╗ƒi chß║íy hoß║╖c nhß║¡p dß╗» liß╗çu. Android Logcat v├á ß║únh qa/codex_gps_android/00_system_ui_anr.png x├íc ─æß╗ïnh sß╗▒ cß╗æ xß║úy ra ß╗ƒ hß╗ç thß╗æng l├║c khß╗ƒi ─æß╗Öng.
++- Khß╗ƒi ─æß╗Öng nguß╗Öi lß║ºn ─æß║ºu thiß║┐u bß╗Ö nhß╗¢ cam kß║┐t, c├▓n khoß║úng 3825 MiB trong khi emulator y├¬u cß║ºu 4096 MiB. Cß╗¥ -memory 3072 bß╗ï emulator n├óng lß║íi l├¬n 4096 MiB; lß║ºn thß╗¡ ─æ├│ c├▓n khoß║úng 3712 MiB.
++
++## ß║ónh chß╗Ñp
++
++- qa/codex_gps_android/00_system_ui_anr.png ΓÇö Hß╗Öp thoß║íi ANR System UI.
++- qa/codex_gps_android/01_launch.png ΓÇö M├án h├¼nh truy cß║¡p t├ái khoß║ún kiß╗âm thß╗¡.
++- qa/codex_gps_android/02_login_input_retry.png ΓÇö Trß║íng th├íi nhß║¡p URL dß╗ƒ dang trong lß║ºn thß╗¡ ─æß║ºu, tr╞░ß╗¥ng token che k├╜ tß╗▒.
++- qa/codex_gps_android/03_boot_loop.png ΓÇö Boot animation trong lß║ºn khß╗ƒi chß║íy sau c├╣ng.
++
++## Trß║íng th├íi b├án giao
++
++- MySQL QA, REST v├á WebSocket vß║½n hoß║ít ─æß╗Öng tr├¬n c├íc cß╗òng 3312, 8091 v├á 8092. ─É├ú tß║»t chia sß║╗ cho c├íc fixture ─æ├ú bß║¡t trong qu├í tr├¼nh ─æo thß╗¡.
++- Khi khß╗ƒi chß║íy lß║íi vß╗¢i ß║únh dß╗» liß╗çu gß╗æc, ADB nhß║¡n emulator-5554 nh╞░ng sys.boot_completed ch╞░a ─æ╞░ß╗úc ─æß║╖t. Logcat lß║╖p FATAL EXCEPTION IN SYSTEM PROCESS trong system_server khi ─æß╗ìc /data/misc_de/0/apexdata/com.android.permission/roles.xml, lß╗ùi Missing <roles> tß║íi RolesPersistenceImpl.java:137. T├íi hiß╗çn bß║▒ng adb -s emulator-5554 shell getprop sys.boot_completed v├á adb -s emulator-5554 logcat -d -b crash.
++- ß║ónh dß╗» liß╗çu gß╗æc gß║╖p lß╗ùi boot. Android d├╣ng bß║ún ro.debuggable=0, ADB shell bß╗ï tß╗½ chß╗æi truy cß║¡p file hß╗ç thß╗æng, v├á bß║úng snapshot cß╗ºa emulator trß╗æng. L╞░ß╗út tiß║┐p theo chß║íy c├╣ng AVD v├á system image vß╗¢i ß║únh userdata v├á ß║únh m├ú h├│a khß╗ƒi tß║ío d├ánh ri├¬ng cho QA trong build/codex_gps_avd_20261219_160358. Android b├ío boot=1 v├á bß║ún t├¡ch hß╗úp ─æ╞░ß╗úc c├ái lß║íi qua ADB.
++- Khi cß║ºn ─æß╗òi phi├¬n, nhß║¡p Bearer token demo trong m├án h├¼nh truy cß║¡p, sß╗¡a REST th├ánh http://10.0.2.2:8091 v├á WebSocket th├ánh ws://10.0.2.2:8092. Chß╗ìn ─Éo├án cß╗ºa t├┤i > Bß║ún ─æß╗ô v├á chia sß║╗ vß╗ï tr├¡. C├│ thß╗â d├╣ng Extended controls > Location > Set location, hoß║╖c adb -s emulator-5554 emu geo fix 106.7145 10.8017 (kinh ─æß╗Ö tr╞░ß╗¢c, v─⌐ ─æß╗Ö sau).
++
++
++
++
++
++## L╞░ß╗út chß║íy tiß║┐p sau khi phß╗Ñc hß╗ôi
++
++- Medium Phone chß║íy vß╗¢i th╞░ mß╗Ñc QA ri├¬ng build/codex_gps_avd_20261219_160358. ß║ónh userdata gß╗æc c├▓n l╞░u. L╞░ß╗út thß╗¡ ─æß║ºu chß╗ë t├ích userdata ─æ├ú gß║»n ß║únh m├ú h├│a gß╗æc cß╗ºa emulator v├á vß║½n offline. L╞░ß╗út boot th├ánh c├┤ng d├╣ng ß║únh m├ú h├│a mß║╖c ─æß╗ïnh ─æ╞░ß╗úc sao ch├⌐p ri├¬ng tß╗½ system image hiß╗çn c├│. L╞░ß╗út QA n├áy d├╣ng quyß╗ün vß╗ï tr├¡ khi mß╗ƒ ß╗⌐ng dß╗Ñng v├á bß║¡t Location Accuracy trong m├íy ß║úo ─æß╗â nhß║¡n mß║½u m├┤ phß╗Ång.
++- C├ái lß║íi APK mß╗Ñc ti├¬u lib/main_integration.dart. Chuyß╗ân th├ánh c├┤ng tß╗½ t├ái khoß║ún tr╞░ß╗ƒng ─æo├án sang th├ánh vi├¬n B. Tr├¬n emulator chß╗ë c├│ mß╗Öt phi├¬n Android. C├íc b├¬n c├▓n lß║íi d├╣ng dß╗» liß╗çu peer qua REST.
++- D├╣ng adb reverse tcp:18092 tcp:8092 sau ph├⌐p thß╗¡ REST fallback. Phi├¬n th├ánh vi├¬n ─æang d├╣ng WS ws://127.0.0.1:18092 nß╗æi tß╗¢i PHP 8092. WebSocket trß╗ƒ lß║íi Trß╗▒c tiß║┐p. C├│ thß╗â d├╣ng ws://10.0.2.2:8092 trß╗▒c tiß║┐p trong lß║ºn ─æ─âng nhß║¡p kh├íc.
++- Lß╗ùi GPS timeout ban ─æß║ºu t├íi hiß╗çn khi mß╗ƒ bß║ún ─æß╗ô tr├¬n dß╗» liß╗çu Android mß╗¢i, chß╗ìn bß╗Å qua Location Accuracy rß╗ôi bß║Ñm ─æß╗ïnh vß╗ï. Sau khi bß║¡t Location Accuracy, y├¬u cß║ºu lß║íi v├á b╞ím tß╗ìa ─æß╗Ö trong l├║c ß╗⌐ng dß╗Ñng ─æang ─æß╗ïnh vß╗ï, UI hiß╗ân thß╗ï ─æiß╗âm GPS v├á ─æß╗Ö ch├¡nh x├íc ┬▒5 m. C├íc ─æiß╗âm li├¬n quan l├á lib/features/map/services/personal_gps_service.dart:64 v├á lib/features/map/screens/personal_map_screen.dart:539.
++- Khi bß║ún ─æß╗ô chuyß╗ân tß╗½ mß╗⌐c zoom ban ─æß║ºu sang zoom 17, mß╗Öt sß╗æ kß║┐t nß╗æi tß╗¢i tile.openstreetmap.org b├ío SocketException / Connection refused tr├¬n Logcat, mß║╖c d├╣ REST v├á WebSocket QA vß║½n chß║íy. T├íi hiß╗çn bß║▒ng c├ích mß╗ƒ bß║ún ─æß╗ô rß╗ôi bß║Ñm ─æß╗ïnh vß╗ï hoß║╖c T├¼m tr╞░ß╗ƒng ─æo├án ─æß╗â ─æß╗òi zoom. Cß║únh b├ío tile do errorTileCallback trong lib/features/map/screens/personal_map_screen.dart:419 hiß╗ân thß╗ï. 07_group_map.png c├│ tile ß╗ƒ mß╗⌐c zoom ban ─æß║ºu v├á 21_find_leader.png c├│ cß║únh b├ío sau khi ─æß╗òi zoom.
++- Logcat c├│ ANR System UI l├║c khß╗ƒi ─æß╗Öng l╞░ß╗út QA. Trong c├íc d├▓ng sß╗▒ kiß╗çn ß╗⌐ng dß╗Ñng ─æ├ú kiß╗âm tra, ch╞░a thß║Ñy FATAL EXCEPTION, ANR cß╗ºa com.example.android_project1 hoß║╖c RenderFlex overflow.
++- C├íc ß║únh 04ΓÇô24 trong qa/codex_gps_android l├á ß║únh mß╗¢i cß╗ºa l╞░ß╗út phß╗Ñc hß╗ôi. ß║ónh 15ΓÇô16 ghi hß╗Öp thoß║íi Location Accuracy trong lß║ºn thß╗¡ mß║íng ─æß║ºu. ß║ónh 17ΓÇô18 ghi trß║íng th├íi mß║íng thß╗▒c tß║┐ ─æ├ú x├íc nhß║¡n.
++- B├án giao tß║íi Bß║ún ─æß╗ô ─æo├án ─É├á Lß║ít tr├¬n emulator-5554 vß╗¢i t├ái khoß║ún th├ánh vi├¬n B, hiß╗çn trß║íng Trß╗▒c tiß║┐p v├á chia sß║╗ vß╗ï tr├¡ tß║»t. 24_map_handoff.png v├á 26_map_recentered.png.
+diff --git a/qa/codex_gps_android/00_system_ui_anr.png b/qa/codex_gps_android/00_system_ui_anr.png
+new file mode 100644
+index 0000000..5f1bc91
+Binary files /dev/null and b/qa/codex_gps_android/00_system_ui_anr.png differ
+diff --git a/qa/codex_gps_android/01_launch.png b/qa/codex_gps_android/01_launch.png
+new file mode 100644
+index 0000000..621230e
+Binary files /dev/null and b/qa/codex_gps_android/01_launch.png differ
+diff --git a/qa/codex_gps_android/02_login_input_retry.png b/qa/codex_gps_android/02_login_input_retry.png
+new file mode 100644
+index 0000000..e5b87b0
+Binary files /dev/null and b/qa/codex_gps_android/02_login_input_retry.png differ
+diff --git a/qa/codex_gps_android/03_boot_loop.png b/qa/codex_gps_android/03_boot_loop.png
+new file mode 100644
+index 0000000..f08c990
+Binary files /dev/null and b/qa/codex_gps_android/03_boot_loop.png differ
+diff --git a/qa/codex_gps_android/04_leader_signed_in.png b/qa/codex_gps_android/04_leader_signed_in.png
+new file mode 100644
+index 0000000..f069c17
+Binary files /dev/null and b/qa/codex_gps_android/04_leader_signed_in.png differ
+diff --git a/qa/codex_gps_android/05_location_permission.png b/qa/codex_gps_android/05_location_permission.png
+new file mode 100644
+index 0000000..f06e82e
+Binary files /dev/null and b/qa/codex_gps_android/05_location_permission.png differ
+diff --git a/qa/codex_gps_android/06_location_accuracy_prompt.png b/qa/codex_gps_android/06_location_accuracy_prompt.png
+new file mode 100644
+index 0000000..bebd232
+Binary files /dev/null and b/qa/codex_gps_android/06_location_accuracy_prompt.png differ
+diff --git a/qa/codex_gps_android/07_group_map.png b/qa/codex_gps_android/07_group_map.png
+new file mode 100644
+index 0000000..34280dd
+Binary files /dev/null and b/qa/codex_gps_android/07_group_map.png differ
+diff --git a/qa/codex_gps_android/08_gps_and_peer.png b/qa/codex_gps_android/08_gps_and_peer.png
+new file mode 100644
+index 0000000..ed88340
+Binary files /dev/null and b/qa/codex_gps_android/08_gps_and_peer.png differ
+diff --git a/qa/codex_gps_android/09_member_details.png b/qa/codex_gps_android/09_member_details.png
+new file mode 100644
+index 0000000..366ab0a
+Binary files /dev/null and b/qa/codex_gps_android/09_member_details.png differ
+diff --git a/qa/codex_gps_android/10_fit_all.png b/qa/codex_gps_android/10_fit_all.png
+new file mode 100644
+index 0000000..78331e2
+Binary files /dev/null and b/qa/codex_gps_android/10_fit_all.png differ
+diff --git a/qa/codex_gps_android/11_peer_moved.png b/qa/codex_gps_android/11_peer_moved.png
+new file mode 100644
+index 0000000..6d9167e
+Binary files /dev/null and b/qa/codex_gps_android/11_peer_moved.png differ
+diff --git a/qa/codex_gps_android/12_peer_revoked.png b/qa/codex_gps_android/12_peer_revoked.png
+new file mode 100644
+index 0000000..4d3ffa3
+Binary files /dev/null and b/qa/codex_gps_android/12_peer_revoked.png differ
+diff --git a/qa/codex_gps_android/13_consent.png b/qa/codex_gps_android/13_consent.png
+new file mode 100644
+index 0000000..bb3516d
+Binary files /dev/null and b/qa/codex_gps_android/13_consent.png differ
+diff --git a/qa/codex_gps_android/14_self_sharing.png b/qa/codex_gps_android/14_self_sharing.png
+new file mode 100644
+index 0000000..de1683e
+Binary files /dev/null and b/qa/codex_gps_android/14_self_sharing.png differ
+diff --git a/qa/codex_gps_android/15_network_attempt_location_prompt.png b/qa/codex_gps_android/15_network_attempt_location_prompt.png
+new file mode 100644
+index 0000000..8ebd530
+Binary files /dev/null and b/qa/codex_gps_android/15_network_attempt_location_prompt.png differ
+diff --git a/qa/codex_gps_android/16_network_restore_location_prompt.png b/qa/codex_gps_android/16_network_restore_location_prompt.png
+new file mode 100644
+index 0000000..706e0fd
+Binary files /dev/null and b/qa/codex_gps_android/16_network_restore_location_prompt.png differ
+diff --git a/qa/codex_gps_android/17_offline_state.png b/qa/codex_gps_android/17_offline_state.png
+new file mode 100644
+index 0000000..8117ef9
+Binary files /dev/null and b/qa/codex_gps_android/17_offline_state.png differ
+diff --git a/qa/codex_gps_android/18_restored_state.png b/qa/codex_gps_android/18_restored_state.png
+new file mode 100644
+index 0000000..2ba9402
+Binary files /dev/null and b/qa/codex_gps_android/18_restored_state.png differ
+diff --git a/qa/codex_gps_android/19_member_signed_in.png b/qa/codex_gps_android/19_member_signed_in.png
+new file mode 100644
+index 0000000..9e44ae2
+Binary files /dev/null and b/qa/codex_gps_android/19_member_signed_in.png differ
+diff --git a/qa/codex_gps_android/20_rest_fallback.png b/qa/codex_gps_android/20_rest_fallback.png
+new file mode 100644
+index 0000000..d4ca06f
+Binary files /dev/null and b/qa/codex_gps_android/20_rest_fallback.png differ
+diff --git a/qa/codex_gps_android/21_find_leader.png b/qa/codex_gps_android/21_find_leader.png
+new file mode 100644
+index 0000000..a8d41e1
+Binary files /dev/null and b/qa/codex_gps_android/21_find_leader.png differ
+diff --git a/qa/codex_gps_android/22_member_realtime.png b/qa/codex_gps_android/22_member_realtime.png
+new file mode 100644
+index 0000000..fa2f171
+Binary files /dev/null and b/qa/codex_gps_android/22_member_realtime.png differ
+diff --git a/qa/codex_gps_android/23_peer_ttl_expired.png b/qa/codex_gps_android/23_peer_ttl_expired.png
+new file mode 100644
+index 0000000..76a02ff
+Binary files /dev/null and b/qa/codex_gps_android/23_peer_ttl_expired.png differ
+diff --git a/qa/codex_gps_android/24_map_handoff.png b/qa/codex_gps_android/24_map_handoff.png
+new file mode 100644
+index 0000000..14e01c4
+Binary files /dev/null and b/qa/codex_gps_android/24_map_handoff.png differ
+diff --git a/qa/codex_gps_android/25_map_panned.png b/qa/codex_gps_android/25_map_panned.png
+new file mode 100644
+index 0000000..a21d312
+Binary files /dev/null and b/qa/codex_gps_android/25_map_panned.png differ
+diff --git a/qa/codex_gps_android/26_map_recentered.png b/qa/codex_gps_android/26_map_recentered.png
+new file mode 100644
+index 0000000..bb6d45d
+Binary files /dev/null and b/qa/codex_gps_android/26_map_recentered.png differ
+diff --git a/windows/flutter/generated_plugin_registrant.cc b/windows/flutter/generated_plugin_registrant.cc
+index a7bdd4b..1ece8f2 100644
+--- a/windows/flutter/generated_plugin_registrant.cc
++++ b/windows/flutter/generated_plugin_registrant.cc
+@@ -6,12 +6,9 @@
+ 
+ #include "generated_plugin_registrant.h"
+ 
+-#include <flutter_secure_storage_windows/flutter_secure_storage_windows_plugin.h>
+ #include <geolocator_windows/geolocator_windows.h>
+ 
+ void RegisterPlugins(flutter::PluginRegistry* registry) {
+-  FlutterSecureStorageWindowsPluginRegisterWithRegistrar(
+-      registry->GetRegistrarForPlugin("FlutterSecureStorageWindowsPlugin"));
+   GeolocatorWindowsRegisterWithRegistrar(
+       registry->GetRegistrarForPlugin("GeolocatorWindows"));
+ }
+diff --git a/windows/flutter/generated_plugins.cmake b/windows/flutter/generated_plugins.cmake
+index 77c4ba6..a49b9f6 100644
+--- a/windows/flutter/generated_plugins.cmake
++++ b/windows/flutter/generated_plugins.cmake
+@@ -3,7 +3,6 @@
+ #
+ 
+ list(APPEND FLUTTER_PLUGIN_LIST
+-  flutter_secure_storage_windows
+   geolocator_windows
+ )
+ 
