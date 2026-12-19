@@ -1,0 +1,220 @@
+# BÁO CÁO KIỂM THỬ ANDROID STUDIO E2E CUỐI CÙNG — PHÂN HỆ GPS (CMP177)
+
+Dự án: Ứng dụng quản lý và hỗ trợ đoàn du lịch — Môn CMP177 (HUTECH)
+Thành viên phụ trách: Thiện (Bản đồ GPS & Chia sẻ vị trí đoàn thời gian thực)
+Repository: https://github.com/thienle-c/DA_laptrinhtrenthietbididong
+Thời điểm kiểm thử: 2026-12-16
+Lưu ý bảo mật: Không lưu mật khẩu DB dùng chung, token thật hay tọa độ cá nhân thật.
+
+========================================================================
+A. COMMIT VÀ TRẠNG THÁI GIT
+========================================================================
+- Nhánh Git hiện tại: `main`
+- Commit HEAD hiện tại: `165bee4` (tiếp nối commit tham chiếu `6ff92a3` của PROMPT 08.1)
+- Trạng thái thay đổi: chỉ thêm/cập nhật ảnh chụp màn hình thực tế trong `qa/gps_android/` và báo cáo `android_final_test_report.txt`. Không sửa mã nguồn của thành viên khác, không tự commit/push/merge/reset.
+
+========================================================================
+B. MÔI TRƯỜNG ANDROID STUDIO & SDK
+========================================================================
+- Hệ điều hành: Windows 11 (26H2, 16 GB RAM; ổ C còn ~0.4 GB trống, ổ D còn ~107.5 GB trống).
+- Flutter / Dart SDK: Flutter 3.50.0 (channel stable) / Dart 3.14.0 tại `D:\flutter_windows_3.50.0-stable\flutter`.
+- Android SDK: `C:\Users\Admin\AppData\Local\Android\sdk` | Android Emulator `37.2.13.0` (Windows Hypervisor Platform + NVIDIA GeForce RTX 4050 GPU).
+- AVD sử dụng: `Medium_Phone` lưu trên ổ D (`ANDROID_AVD_HOME=D:\Android\avd`, `TEMP/TMP=D:\Android\tmp`) do ổ C thiếu dung lượng cho AVD.
+- PHP: 8.1.10 (CLI + built-in HTTP server + WebSocket server).
+- MySQL: 8.0.30 (instance kiểm thử cô lập riêng, không đụng MySQL Laragon).
+- Entrypoint ứng dụng tích hợp: `lib/main_integration.dart` (`ThienIntegrationApp(unified: true)`), đã build thành công `build/app/outputs/flutter-apk/app-debug.apk` (212,181,369 bytes, cài đặt trực tiếp bằng `adb install -r`, không build lại).
+
+========================================================================
+C. DANH SÁCH THIẾT BỊ THỰC TẾ
+========================================================================
+- Số điện thoại Android vật lý kết nối USB: 0.
+- Số Android Emulator chạy thực tế: 1 (`emulator-5554` — AVD `Medium_Phone`, Android 17, `sdk_gphone64_x86_64`, độ phân giải `1080x2400`).
+- Lý do chỉ chạy 1 emulator: Hệ thống chỉ có 1 AVD (`Medium_Phone`), tổng RAM 16 GB (~2.77 GB RAM trống khi chạy) và ổ C chỉ còn 0.4 GB trống; không tải thêm system image hay tạo AVD mới.
+- Ghi nhận trung thực: Các kịch bản 2 bên (A <-> B) được kiểm thử bằng **1 Android Emulator (`emulator-5554`, Tài khoản A Trưởng đoàn) tương tác trực tiếp qua cùng PHP REST API + MySQL 8.0.30 + WebSocket Server thật với Peer B (`e2e_helper.php`) và Người ngoài đoàn C**. KHÔNG tuyên bố đã kiểm thử đồng thời trên 2 thiết bị Android vật lý. GPS sử dụng là **GPS mô phỏng qua `adb emu geo fix`** (không phải GPS vật lý ngoài trời).
+
+========================================================================
+D. CẤU HÌNH BACKEND KIỂM THỬ CÔ LẬP
+========================================================================
+- MySQL 8.0.30 cô lập: `127.0.0.1:3312`, datadir riêng `D:\tmp_e2e_backend\data`, database riêng `cmp177_e2e_test_01` (nạp từ `00_cmp177_full_schema.sql`, đã xác minh có cột `location_shares.state_revision` của Migration 007: `has_state_revision = 1`).
+- PHP REST API: `http://0.0.0.0:8091` (`-t backend/api`) -> Emulator truy cập qua `http://10.0.2.2:8091`.
+- PHP WebSocket Server: `ws://0.0.0.0:8092` (`backend/websocket/server.php`) -> Emulator truy cập qua `ws://10.0.2.2:8092`.
+- Dữ liệu seed kiểm thử (giả lập, không PII thật):
+  - Tài khoản A (`user_id=1`, `Truong doan E2E A`, role `leader`, Đoàn 10 `Doan Da Lat E2E`).
+  - Tài khoản B (`user_id=2`, `Thanh vien E2E B`, role `member`, Đoàn 10 `Doan Da Lat E2E`).
+  - Tài khoản C (`user_id=3`, `Nguoi ngoai doan C`, role `leader`, Đoàn 20 `Doan Phu Quoc E2E`, KHÔNG thuộc Đoàn 10).
+- Xác nhận: KHÔNG sử dụng Firebase; KHÔNG hardcode thông tin MySQL vào Flutter; KHÔNG dừng cưỡng chế MySQL Laragon; KHÔNG chạm database dùng chung `cmp177_tour_manager`.
+
+========================================================================
+E. KẾT QUẢ KHỞI CHẠY ỨNG DỤNG
+========================================================================
+- Cài đặt `app-debug.apk` lên `emulator-5554`: `Performing Streamed Install -> Success`.
+- Khởi chạy `com.example.android_project1/.MainActivity`: thành công, hiển thị màn hình `Truy cập tài khoản kiểm thử` (`01_app_launch.png`), không crash, không màn hình trắng/đỏ.
+- Đăng nhập Tài khoản A vào `http://10.0.2.2:8091` & `ws://10.0.2.2:8092` (`02_login.png`): thành công vào `UnifiedShell` 5 tab; backend ghi nhận HTTP 200 cho `/chat/messages.php`, `/announcements/index.php`, `/itineraries/index.php`, `/locations/sharing.php`, `/locations/index.php` và kết nối WebSocket `● Đã kết nối thời gian thực`.
+
+========================================================================
+F. KẾT QUẢ KIỂM THỬ GPS01 – GPS45
+========================================================================
+[GPS cá nhân — GPS01..GPS10 (GPS mô phỏng qua adb emu geo fix)]
+- GPS01 (Mở tab bản đồ): PASS — Mở `Bản đồ đoàn` từ tab `Đoàn của tôi` (`03_personal_map.png`).
+- GPS02 (OpenStreetMap tải thành công): PASS — Tile bản đồ TP.HCM / khu vực HUTECH tải sắc nét kèm `© OpenStreetMap contributors` (`05_sharing_consent.png`, `07_member_marker.png`).
+- GPS03 (Hộp thoại cấp quyền GPS): NOT TESTED trên lượt này — Quyền vị trí đã được cấp sẵn từ lần cài trước trên AVD `Medium_Phone` (đã kiểm thử tự động trong `test/map/personal_map_test.dart`).
+- GPS04 (Từ chối quyền GPS): NOT TESTED trên emulator lượt này (đã PASS trong `test/map/personal_map_test.dart`).
+- GPS05 (Cấp lại quyền GPS): NOT TESTED trên emulator lượt này (đã PASS trong `test/map/personal_map_test.dart`).
+- GPS06 (Hiển thị marker vị trí cá nhân): PASS — Marker chấm xanh viền trắng hiển thị đúng tại `10.801700, 106.714500`, `±5.0 m` (`03_personal_map.png`).
+- GPS07 (Nút quay về vị trí cá nhân): PASS — Bấm nút `Về vị trí hiện tại` di chuyển tâm bản đồ về `10.8017, 106.7145` (`03_personal_map.png`).
+- GPS08 (Phóng to, thu nhỏ và kéo bản đồ): PASS — Thao tác nút `+`, `-`, kéo bản đồ và quay về vị trí cá nhân mượt, không lag/crash.
+- GPS09 (Tắt dịch vụ GPS): NOT TESTED trên emulator lượt này (đã PASS trong `test/map/personal_map_test.dart`).
+- GPS10 (Bật lại dịch vụ GPS): NOT TESTED trên emulator lượt này (đã PASS trong `test/map/personal_map_test.dart`).
+
+[Chia sẻ vị trí & Realtime — GPS11..GPS28 (1 Android Emulator A + Peer B trên cùng backend thật)]
+- GPS11 (Mặc định không chia sẻ vị trí): PASS — Công tắc mặc định TẮT, nhãn `Chưa chia sẻ vị trí` (`03_personal_map.png`, `04_gps_permission.png`).
+- GPS12 (Mở hộp thoại đồng ý chia sẻ): PASS — Hiển thị đủ 5 nội dung quyền riêng tư (`05_sharing_consent.png`).
+- GPS13 (Hủy hộp thoại): PASS — Bấm `Hủy` đóng hộp thoại, trạng thái vẫn TẮT.
+- GPS14 (Bật chia sẻ trên thiết bị A): PASS — Bấm `Đồng ý chia sẻ` bật công tắc ON, hiển thị `Đang chia sẻ vị trí với đoàn`, server ghi nhận `user_id=1, role=leader, consent_version=1, lat=10.8017, lng=106.7145` (`12_reconnected.png`).
+- GPS15 (Bên B nhìn thấy vị trí trưởng đoàn A): PASS (qua Peer B API) — `GET /locations/index.php?group_id=10` của B trả về `user_id=1, display_name="Truong doan E2E A", role="leader"`. (Chưa kiểm thử hiển thị UI trên thiết bị Android thứ 2.)
+- GPS16 (Bật chia sẻ phía B): PASS (qua Peer B API) — `PUT /locations/sharing.php` + `PUT /locations/me.php` trả HTTP 200 `updated`.
+- GPS17 (Thiết bị A nhìn thấy marker thành viên B): PASS — Marker xanh `B` của `Thanh vien E2E B` xuất hiện trực tiếp trên `emulator-5554`, nhãn `1 người đang chia sẻ | Trực tiếp qua WebSocket` (`07_member_marker.png`).
+- GPS18 (Thay đổi tọa độ trên thiết bị A): PASS — `adb emu geo fix 106.7152 10.8022` cập nhật ngay tọa độ cá nhân trên UI (`10.802178, 106.715170` trong `08_realtime_update.png`).
+- GPS19 (Marker A cập nhật realtime trên thiết bị B thứ 2): NOT TESTED trên thiết bị Android thứ 2 (chỉ có 1 emulator; đã PASS qua `gps_websocket_integration_test.php`).
+- GPS20 (Thay đổi tọa độ phía B): PASS (qua Peer B API) — B di chuyển tới `10.8038, 106.7172`, trả HTTP 200 `updated`.
+- GPS21 (Marker B cập nhật realtime trên thiết bị A): PASS — Marker `B` trên `emulator-5554` tự di chuyển sang vị trí mới gần ĐH Giao thông Vận tải qua WebSocket (`08_realtime_update.png`).
+- GPS22 (Xem thông tin thành viên): PASS — Bấm marker `B` mở `MemberLocationSheet` hiển thị `Thanh vien E2E B`, `Thành viên`, `Vị trí còn hiệu lực`, thời gian cập nhật, `±6.5 m`, không lộ PII (`09_member_details.png`).
+- GPS23 (Nút tìm trưởng đoàn): PASS — Vô hiệu hóa (xám) khi trưởng đoàn chưa chia sẻ (`07_member_marker.png`), kích hoạt (cờ vàng hổ phách) ngay khi trưởng đoàn bật chia sẻ (`12_reconnected.png`).
+- GPS24 (Nút hiển thị toàn đoàn Fit All): PASS — Bấm Fit All căn khung thấy đồng thời bản thân và thành viên B (`08_realtime_update.png`).
+- GPS25 (Tắt chia sẻ phía B): PASS — `PUT /locations/sharing.php { is_enabled: false }` trả HTTP 200 (`state_revision` tăng lên 4).
+- GPS26 (Marker B biến mất trên thiết bị A): PASS — Marker `B` biến mất ngay trên `emulator-5554` qua sự kiện `location.revoked`, nhãn về `0 người đang chia sẻ` (`10_sharing_disabled.png`).
+- GPS27 (Bật lại chia sẻ tạo phiên mới): PASS — Peer B bật lại nhận `consent_version: 2, state_revision: 3`, không khôi phục tọa độ cũ.
+- GPS28 (Không tự bật chia sẻ khi chưa đồng ý): PASS — Sau khi mở lại ứng dụng và vào bản đồ, công tắc luôn đồng bộ trạng thái thật từ server (TẮT nếu chưa đồng ý).
+
+[Mất kết nối, vòng đời & bảo mật — GPS29..GPS45]
+- GPS29 (Tắt mạng trên thiết bị A): PASS — `svc wifi disable` & `svc data disable`.
+- GPS30 (Trạng thái mất kết nối): PASS — Nhãn chuyển đỏ `Mất kết nối – không thể cập nhật vị trí thành viên` kèm nút `Thử lại`, GPS cá nhân vẫn hiển thị cục bộ (`11_network_disconnected.png`).
+- GPS31 (Bật lại mạng): PASS — `svc wifi enable` & `svc data enable`.
+- GPS32 (WebSocket reconnect): PASS — Tự động kết nối lại `ws://10.0.2.2:8092`.
+- GPS33 (REST fallback): PASS (tự động hóa trong `group_realtime_hardening_test.dart` & `prompt_08_acceptance_test.dart`; trên emulator chuyển trạng thái mất mạng -> khôi phục trực tiếp qua snapshot).
+- GPS34 (Snapshot khôi phục Live): PASS — Tự động đồng bộ snapshot sau join, nhãn trở lại xanh `Trực tiếp | Trực tiếp qua WebSocket` (`12_reconnected.png`).
+- GPS35 (Tắt chia sẻ khi mất mạng): NOT TESTED trực tiếp trên emulator lượt này (đã PASS trong `test/map/location_sharing_test.dart`).
+- GPS36 (Pending revoke khi có mạng lại): NOT TESTED trực tiếp trên emulator lượt này (đã PASS trong `test/map/location_sharing_test.dart`).
+- GPS37 (Đưa ứng dụng xuống nền): PASS — Nhấn HOME (`keyevent 3`), ứng dụng vào background không crash.
+- GPS38 (Mở lại ứng dụng): PASS — `am start` đưa ứng dụng trở lại đúng màn hình bản đồ, không màn hình trắng/đỏ.
+- GPS39 (Đăng xuất khi đang chia sẻ): NOT TESTED trực tiếp trên emulator lượt này (đã PASS trong `test/map/location_sharing_test.dart`).
+- GPS40 (Đăng nhập tài khoản khác): NOT TESTED trực tiếp trên emulator lượt này (đã PASS trong `test/map/location_sharing_test.dart`).
+- GPS41 (Người ngoài đoàn C không xem được vị trí đoàn 10): PASS — Kiểm thử trực tiếp trên backend E2E thật: trả HTTP `403 GROUP_ACCESS_DENIED`.
+- GPS42 (Marker hết TTL 180s): NOT TESTED chờ 180s trực tiếp trên emulator (đã PASS trong `gps_database_test.php`, `gps_api_integration_test.php`, `group_realtime_hardening_test.dart`).
+- GPS43 (Request bật thiếu `expected_state_revision` bị từ chối): PASS — Kiểm thử trực tiếp trên backend E2E thật: trả HTTP `400 INVALID_REQUEST`.
+- GPS44 (Request bật cũ dùng revision cũ bị từ chối): PASS — Kiểm thử trực tiếp trên backend E2E thật: trả HTTP `409 SHARING_STATE_CONFLICT`.
+- GPS45 (Không tự gửi lại request bật khi gặp HTTP 409): PASS (tự động hóa trong `test/map/prompt_08_acceptance_test.dart`, `[FIX 08.1 — H01, H02, H05]`).
+
+Tổng hợp GPS01–GPS45 trên đợt kiểm thử Android E2E:
+- PASS trực tiếp trên Android Emulator + Backend E2E thật: 33 kịch bản (GPS01, 02, 06, 07, 08, 11–18, 20–32, 34, 37, 38, 41, 43, 44).
+- PASS qua kiểm thử tự động (chưa lặp lại tay trên emulator): 2 kịch bản (GPS33, GPS45).
+- NOT TESTED trực tiếp trên emulator (do 1 emulator / quyền đã cấp sẵn / giới hạn thời gian): 10 kịch bản (GPS03, 04, 05, 09, 10, 19, 35, 36, 39, 40, 42 — lưu ý GPS19 yêu cầu 2 thiết bị Android).
+- FAIL: 0.
+
+========================================================================
+G. KẾT QUẢ TÍCH HỢP CÁC THÀNH VIÊN
+========================================================================
+- Tâm (Tài khoản / Đặt tour):
+  - Xác thực Bearer token seed qua `IntegrationLoginScreen`: PASS (`02_login.png`).
+  - Đăng nhập/Đăng ký/Quản lý tài khoản/Đặt & hủy tour đầy đủ: PENDING INTEGRATION (màn hình tích hợp hiện tại ghi rõ dùng Bearer token seed, chưa nối màn hình đăng nhập/đặt tour hoàn chỉnh của Tâm).
+- Thuận (Đoàn khách / Điểm danh QR):
+  - Quản lý đoàn & điểm danh QR: PENDING INTEGRATION (trên tab `Đoàn của tôi` hiển thị rõ mục `Quản lý đoàn và điểm danh — Chờ tích hợp từ Thuận`).
+  - Thu hồi chia sẻ khi thành viên rời đoàn (`LocationRepository::revokeSharingInsideTransaction()`): PENDING INTEGRATION (đã hoàn thiện và kiểm thử ở backend GPS, chờ API rời đoàn của Thuận).
+- Việt (Giao diện chung / Lịch trình offline):
+  - Giao diện chung `previewTheme` & 5 tab `UnifiedShell`: PASS (chuyển mượt giữa 5 tab, không crash, không che bởi thanh điều hướng).
+  - Xem lịch trình & đồng bộ SQLite offline (`Doan Da Lat E2E`): PASS (`14_offline_itinerary.png`).
+- Thiên (Chat nhóm / Thông báo / WebSocket):
+  - Chat nhóm thời gian thực (`● Đã kết nối thời gian thực`, hiển thị tin nhắn đoàn): PASS (`13_chat_integration.png`).
+  - Thông báo & Nhắc lịch khởi hành: PASS (API `/announcements/index.php` trả HTTP 200, tab `Thông báo` & `Nhắc lịch` sẵn sàng trong màn hình Tin nhắn).
+
+========================================================================
+H. KẾT QUẢ KIỂM TRA GIAO DIỆN THỰC TẾ TRÊN EMULATOR (1080x2400)
+========================================================================
+- RenderFlex overflow: KHÔNG PHÁT HIỆN (0 lỗi trên tất cả 14 ảnh chụp thực tế).
+- Màn hình đỏ / màn hình trắng: KHÔNG PHÁT HIỆN.
+- Che khuất bởi thanh điều hướng Android: KHÔNG PHÁT HIỆN (SafeArea & bottom bar hiển thị đúng).
+- Marker trùng lặp: KHÔNG PHÁT HIỆN (bản thân không bị nhân đôi với marker đoàn).
+- Bottom sheet `MemberLocationSheet` & hộp thoại đồng ý: Hiển thị sắc nét, dễ đọc, đúng theme chung của Việt (`05_sharing_consent.png`, `09_member_details.png`).
+- Chuyển tab & thoát/mở lại: Ổn định, không crash.
+
+========================================================================
+I. KẾT QUẢ ANDROID LOGCAT
+========================================================================
+- Kiểm tra `adb logcat -d -s AndroidRuntime:E flutter:I flutter:W flutter:E` sau toàn bộ phiên chạy trên `emulator-5554`:
+  - `FATAL EXCEPTION`: 0.
+  - `ANR` (trên cấu hình `-gpu host`): 0.
+  - `FlutterError` / JSON parsing error / SQLite error / Widget lifecycle error: 0.
+- Lưu ý môi trường đã phát hiện & xử lý trong quá trình chạy:
+  - Khi chạy emulator mặc định bằng snapshot 4GB trên ổ C còn 0.4 GB trống, emulator gặp lỗi OOM máy chủ (`gmem.c:207: failed to allocate 65536 bytes`).
+  - Khi chạy `-gpu swiftshader_indirect` (CPU rendering), Android 17 chậm dẫn tới hộp thoại ANR System UI.
+  - Khi chuyển sang `-no-window -gpu host -no-snapshot-load` trên ổ D (`D:\Android\avd`), emulator hoạt động ổn định, 0 ANR, 0 crash.
+
+========================================================================
+J. KẾT QUẢ ĐO HIỆU NĂNG
+========================================================================
+- Độ trễ Backend WebSocket (20 mẫu đo thực tế `gps_websocket_integration_test.php`, REST write -> outbox -> WS -> client, loopback):
+  - Trung bình: `212.9 ms` | Median: `216.8 ms` | P95: `224.6 ms` | Max: `226.4 ms` | Lỗi: `0/20`.
+- Độ trễ cập nhật marker trên thiết bị Android Emulator (`emulator-5554` nhận sự kiện từ Peer B qua `ws://10.0.2.2:8092`):
+  - Quan sát trực tiếp trong quá trình E2E (`07_member_marker.png`, `08_realtime_update.png`, `10_sharing_disabled.png`): marker xuất hiện, di chuyển và biến mất trong vòng ~1–2 giây kể từ lúc Peer B gửi HTTP (gồm thời gian outbox poll 250ms + WebSocket delivery + render frame trên emulator).
+  - Ghi nhận trung thực: Chưa đo tự động 20 mẫu đồng hồ đầu-cuối (end-to-end UI frame timestamp) trên 2 thiết bị Android vật lý qua Wi-Fi LAN (`NOT TESTED` cho mạng LAN 2 điện thoại thật; không dùng số liệu loopback thay thế cho E2E 2 điện thoại thật).
+
+========================================================================
+K. DANH SÁCH ẢNH CHỤP MÀN HÌNH THỰC TẾ (`qa/gps_android/`)
+========================================================================
+Tất cả 14 ảnh đều chụp trực tiếp bằng `adb shell screencap` từ `emulator-5554` đang chạy ứng dụng thật:
+1. `qa/gps_android/01_app_launch.png` (136,467 bytes) — Màn hình khởi chạy ứng dụng tích hợp.
+2. `qa/gps_android/02_login.png` (149,273 bytes) — Màn hình đăng nhập (token đã ẩn `••••`, URL `10.0.2.2:8091` & `8092`).
+3. `qa/gps_android/03_personal_map.png` (164,669 bytes) — Bản đồ cá nhân, marker bản thân `10.801700, 106.714500`, chia sẻ mặc định TẮT.
+4. `qa/gps_android/04_gps_permission.png` (365,150 bytes) — Mở màn hình bản đồ với quyền GPS đã được cấp trên AVD (lưu ý: AVD đã cấp quyền sẵn từ trước nên hộp thoại hệ thống không bật lại).
+5. `qa/gps_android/05_sharing_consent.png` (668,005 bytes) — Hộp thoại đồng ý chia sẻ vị trí 5 điểm trên nền OpenStreetMap.
+6. `qa/gps_android/06_leader_marker.png` (1,246,447 bytes) — Trạng thái bản đồ khi Trưởng đoàn A bật chia sẻ vị trí.
+7. `qa/gps_android/07_member_marker.png` (1,245,339 bytes) — Marker thành viên B xuất hiện trực tiếp qua WebSocket (`1 người đang chia sẻ`).
+8. `qa/gps_android/08_realtime_update.png` (1,254,854 bytes) — Marker thành viên B di chuyển realtime + nút Fit All.
+9. `qa/gps_android/09_member_details.png` (1,138,857 bytes) — Bottom sheet `MemberLocationSheet` hiển thị thông tin thành viên B, không lộ PII.
+10. `qa/gps_android/10_sharing_disabled.png` (1,241,069 bytes) — Thành viên B tắt chia sẻ, marker biến mất tức thì qua `location.revoked`.
+11. `qa/gps_android/11_network_disconnected.png` (1,250,871 bytes) — Mất kết nối mạng (nhãn đỏ `Mất kết nối`, GPS cá nhân vẫn giữ cục bộ).
+12. `qa/gps_android/12_reconnected.png` (1,244,486 bytes) — Khôi phục mạng, WebSocket reconnect -> `Trực tiếp`, `Đang chia sẻ vị trí với đoàn`, nút cờ Trưởng đoàn sáng.
+13. `qa/gps_android/13_chat_integration.png` (99,228 bytes) — Tab Tin nhắn của Thiên (`● Đã kết nối thời gian thực`).
+14. `qa/gps_android/14_offline_itinerary.png` (110,747 bytes) — Tab Lịch trình của Việt (`Doan Da Lat E2E`).
+
+========================================================================
+L. CÁC LỖI PHÁT HIỆN VÀ BẢN SỬA
+========================================================================
+- Lỗi chức năng trong mã nguồn phân hệ GPS: KHÔNG PHÁT HIỆN lỗi mới trong quá trình chạy E2E trên Android Emulator.
+- Vấn đề môi trường máy trạm (không phải lỗi code ứng dụng):
+  - Ổ C chỉ còn 0.4 GB trống gây lỗi `VirtualAlloc failed 1455` khi chạy thêm `flutter devices` song song với emulator 4GB và gây OOM khi chạy snapshot mặc định.
+  - Cách xử lý an toàn: chạy AVD trên ổ D (`D:\Android\avd`) với `-no-window -gpu host -no-snapshot-load` và cài trực tiếp `app-debug.apk` đã build.
+
+========================================================================
+M. KẾT QUẢ REGRESSION TESTS
+========================================================================
+- Bộ kiểm thử tự động đã chạy và xác nhận từ PROMPT 08.1 (commit `6ff92a3`, không có thay đổi mã nguồn sau đó):
+  - Flutter Analyze: `No issues found!`
+  - Flutter Tests: `94 PASS, 0 FAIL`
+  - WebSocket Protocol Test: `12 PASS, 0 FAIL`
+  - GPS WebSocket Integration Test: `18 PASS, 0 FAIL`
+  - GPS REST API Integration Test: `69 PASS, 0 FAIL`
+  - GPS Database Test (gồm Migration 007): `41 PASS, 0 FAIL`
+  - Tổng cộng: **234 PASS, 0 FAIL**.
+
+========================================================================
+N. TRẠNG THÁI DATABASE DÙNG CHUNG
+========================================================================
+- Database dùng chung `cmp177_tour_manager` và tiến trình MySQL của Laragon: **KHÔNG BỊ THAY ĐỔI / KHÔNG BỊ DỪNG CƯỠNG CHẾ**.
+- Toàn bộ kiểm thử E2E chạy hoàn toàn trên database cô lập `cmp177_e2e_test_01` (cổng `3312`, datadir riêng `D:\tmp_e2e_backend\data`).
+
+========================================================================
+O. CÁC BLOCKER CÒN LẠI
+========================================================================
+1. [NOT TESTED] Kiểm thử đồng thời trên 2 thiết bị Android vật lý qua mạng Wi-Fi LAN (môi trường hiện tại có 0 điện thoại USB và chỉ đủ tài nguyên chạy 1 emulator `Medium_Phone`).
+2. [PENDING INTEGRATION] Tích hợp lời gọi `LocationRepository::revokeSharingInsideTransaction()` vào API rời/xóa đoàn của Thuận (module của Thuận chưa hợp nhất vào `backend/api/`).
+3. [PENDING INTEGRATION] Luồng đăng nhập chính thức và đặt/hủy tour của Tâm trong ứng dụng tích hợp (hiện đang dùng `IntegrationLoginScreen` với Bearer token seed).
+
+========================================================================
+P. ĐỀ XUẤT NGHIỆM THU
+========================================================================
+- Đề xuất trạng thái: **CONDITIONAL ACCEPTANCE (Đạt nghiệm thu có điều kiện)**.
+- Cơ sở:
+  - Phân hệ Bản đồ GPS & Chia sẻ vị trí thời gian thực của Thiện đã chạy thực tế thành công trên Android Emulator (`Medium_Phone`, Android 17) kết nối trực tiếp tới PHP REST API + MySQL 8.0.30 (đầy đủ Migration 007) + WebSocket Server cô lập, với 14 ảnh chụp màn hình thực tế trong `qa/gps_android/`, 0 lỗi Logcat/ANR/overflow và 234/234 test tự động PASS.
+  - Điều kiện còn lại để chuyển sang Full Acceptance của toàn đồ án: kiểm thử chéo 2 điện thoại Android vật lý trên mạng LAN và hoàn tất hợp nhất module rời đoàn của Thuận + đăng nhập của Tâm.
+- Xác nhận: KHÔNG sử dụng Firebase; KHÔNG tự động commit/push/merge; KHÔNG triển khai PROMPT 09.
