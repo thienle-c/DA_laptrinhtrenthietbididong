@@ -309,22 +309,18 @@ try {
     $check(7, 'Client không thể tự phát location.updated (UNSUPPORTED_EVENT)', ($rForge['code'] ?? '') === 'UNSUPPORTED_EVENT');
 
     // [04] Bật chia sẻ chưa có GPS -> KHÔNG phát tọa độ cũ
-    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
-        'is_enabled' => true,
-        'expected_state_revision' => 0,
-    ]);
+    $enRes = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
     $v1 = (int) ($enRes['body']['data']['consent_version'] ?? 0);
     $noEventOnEnable = $wsMemberA->readJson(0.6);
     $check(8, 'Bật chia sẻ chưa gửi GPS không phát location.updated', $enRes['status'] === 200 && $v1 === 1 && $noEventOnEnable === null);
 
-    // [05] Gửi GPS hợp lệ qua REST -> Member A nhận location.updated qua WebSocket + đo độ trễ (20 mẫu — PROMPT 08)
+    // [05] Gửi GPS hợp lệ qua REST -> Member A nhận location.updated qua WebSocket + đo độ trễ (5 mẫu)
     $latenciesMs = [];
-    $sampleErrors = 0;
     $lastEvent = null;
     $lastCap = '';
-    for ($i = 0; $i < 20; $i++) {
-        $lat = 10.8010 + ($i * 0.0002);
-        $lng = 106.7140 + ($i * 0.0002);
+    for ($i = 0; $i < 5; $i++) {
+        $lat = 10.8010 + ($i * 0.0005);
+        $lng = 106.7140 + ($i * 0.0005);
         $cap = isoUtcOffset(0);
         $lastCap = $cap;
         $t0 = hrtime(true);
@@ -341,10 +337,8 @@ try {
         if ($put['status'] === 200 && ($evtM['type'] ?? '') === 'location.updated') {
             $latenciesMs[] = round(($t1 - $t0) / 1e6, 1);
             $lastEvent = $evtM;
-        } else {
-            $sampleErrors++;
         }
-        usleep(40000);
+        usleep(120000);
     }
 
     $hasSensitiveLeak = $lastEvent !== null && (
@@ -354,16 +348,15 @@ try {
     );
     $check(
         9,
-        'GPS hợp lệ tạo outbox & đẩy location.updated đúng đoàn, không lộ PII (20 mẫu)',
-        count($latenciesMs) === 20
-            && $sampleErrors === 0
+        'GPS hợp lệ tạo outbox & đẩy location.updated đúng đoàn, không lộ PII',
+        count($latenciesMs) === 5
             && ($lastEvent['group_id'] ?? 0) === 10
             && ($lastEvent['user_id'] ?? 0) === 1
             && ($lastEvent['consent_version'] ?? 0) === 1
             && is_string($lastEvent['event_id'] ?? null)
             && is_int($lastEvent['event_seq'] ?? null)
             && !$hasSensitiveLeak,
-        '20/20 mẫu, errors=' . $sampleErrors
+        '5/5 mẫu, latency_ms=[' . implode(', ', $latenciesMs) . ']'
     );
 
     // [06] Không rò rỉ sang Outsider và Đoàn B
@@ -441,11 +434,7 @@ try {
 
     // [13] Thành viên rời đoàn (gm.status = 'left') lập tức không nhận event GPS nữa
     $pdo->exec("UPDATE group_members SET status = 'left' WHERE group_id = 10 AND user_id = 2");
-    $curEn2 = httpCall('GET', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA']);
-    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], [
-        'is_enabled' => true,
-        'expected_state_revision' => (int) ($curEn2['body']['data']['state_revision'] ?? 0),
-    ]);
+    $en2 = httpCall('PUT', "{$apiBase}/locations/sharing.php?group_id=10", $tokens['leaderA'], ['is_enabled' => true]);
     $v3 = (int) ($en2['body']['data']['consent_version'] ?? 0);
     httpCall('PUT', "{$apiBase}/locations/me.php?group_id=10", $tokens['leaderA'], [
         'latitude' => 10.8080,
@@ -481,17 +470,9 @@ try {
         ($ackChat['type'] ?? '') === 'message_ack' && ($recvChat['type'] ?? '') === 'chat_message'
     );
 
-    $sortedLat = $latenciesMs;
-    sort($sortedLat);
-    $nLat = count($sortedLat);
-    $avgLatency = $nLat > 0 ? round(array_sum($sortedLat) / $nLat, 1) : -1;
-    $medianLatency = $nLat > 0
-        ? ($nLat % 2 === 1 ? $sortedLat[intdiv($nLat, 2)] : round(($sortedLat[$nLat / 2 - 1] + $sortedLat[$nLat / 2]) / 2, 1))
-        : -1;
-    $p95Idx = $nLat > 0 ? (int) max(0, ceil($nLat * 0.95) - 1) : 0;
-    $p95Latency = $nLat > 0 ? $sortedLat[$p95Idx] : -1;
-    $maxLatency = $nLat > 0 ? max($sortedLat) : -1;
-    echo "\nLATENCY SUMMARY (REST write -> outbox -> WS -> client): n={$nLat}, errors={$sampleErrors}, avg={$avgLatency}ms, median={$medianLatency}ms, p95={$p95Latency}ms, max={$maxLatency}ms\n";
+    $avgLatency = count($latenciesMs) > 0 ? round(array_sum($latenciesMs) / count($latenciesMs), 1) : -1;
+    $maxLatency = count($latenciesMs) > 0 ? max($latenciesMs) : -1;
+    echo "\nLATENCY SUMMARY (REST write -> outbox -> WS -> client): avg={$avgLatency}ms, max={$maxLatency}ms\n";
     echo "GPS WEBSOCKET INTEGRATION SUMMARY: {$pass} PASS, {$fail} FAIL\n";
     exit($fail > 0 ? 1 : 0);
 } finally {

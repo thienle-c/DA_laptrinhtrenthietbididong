@@ -97,7 +97,6 @@ class _FakeGroupLocationApi implements LocationApiService {
   Future<LocationSharingState> setSharingEnabled({
     required int groupId,
     required bool isEnabled,
-    int? expectedStateRevision,
     String? overrideAccessToken,
     Duration? timeout,
   }) async => LocationSharingState(
@@ -483,14 +482,13 @@ void main() {
           );
         };
 
-      var fakeNow = baseNow;
       final controller = GroupLocationsController(
         authProvider: auth,
         apiService: api,
         initialGroupId: 10,
         pollingInterval: const Duration(seconds: 10),
         retryBackoffDelays: const [Duration(seconds: 5), Duration(seconds: 12)],
-        clockUtc: () => fakeNow,
+        clockUtc: () => baseNow,
       );
       addTearDown(controller.dispose);
 
@@ -502,8 +500,7 @@ void main() {
       await controller.refresh();
       expect(controller.lastScheduledDelay, const Duration(seconds: 25));
 
-      // Hết thời gian chờ Retry-After (26s) -> C35: HTTP 500 -> backoff theo cấu hình.
-      fakeNow = fakeNow.add(const Duration(seconds: 26));
+      // C35: HTTP 500 -> backoff theo cấu hình.
       mode = '500';
       await controller.refresh();
       expect(controller.lastScheduledDelay, const Duration(seconds: 5));

@@ -5,41 +5,29 @@ class LocationSharingState {
     required this.isEnabled,
     required this.consentVersion,
     required this.consentUpdatedAtUtc,
-    this.stateRevision = 0,
   });
 
   final int groupId;
   final bool isEnabled;
   final int consentVersion;
-  final int stateRevision;
   final DateTime? consentUpdatedAtUtc;
 
   factory LocationSharingState.fromJson(Map<String, dynamic> json) {
     final rawGroupId = json['group_id'];
     final rawEnabled = json['is_enabled'];
     final rawVersion = json['consent_version'];
-    final hasRevision = json.containsKey('state_revision');
-    final rawRevision = json['state_revision'];
     final rawUpdated = json['consent_updated_at_utc'];
 
-    // FIX 08.1.2: Bắt buộc state_revision là số nguyên không âm, không mặc định 0 khi thiếu
-    // và không tự ép kiểu từ số thực (double).
-    if (rawGroupId is! int ||
-        rawEnabled is! bool ||
-        rawVersion is! int ||
-        !hasRevision ||
-        rawRevision is! int) {
+    if (rawGroupId is! num || rawEnabled is! bool || rawVersion is! num) {
       throw const FormatException('Dữ liệu trạng thái chia sẻ không hợp lệ.');
     }
-    final groupId = rawGroupId;
-    final consentVersion = rawVersion;
-    final stateRevision = rawRevision;
+    final groupId = rawGroupId.toInt();
+    final consentVersion = rawVersion.toInt();
     if (groupId < 1 ||
         consentVersion < 0 ||
-        stateRevision < 0 ||
         (rawEnabled && consentVersion < 1)) {
       throw const FormatException(
-        'group_id, consent_version hoặc state_revision trong phản hồi không hợp lệ.',
+        'group_id hoặc consent_version trong phản hồi không hợp lệ.',
       );
     }
 
@@ -57,7 +45,6 @@ class LocationSharingState {
       groupId: groupId,
       isEnabled: rawEnabled,
       consentVersion: consentVersion,
-      stateRevision: stateRevision,
       consentUpdatedAtUtc: parsedUpdated,
     );
   }
@@ -211,7 +198,6 @@ enum LocationApiErrorKind {
   forbidden,
   sharingDisabled,
   consentVersionMismatch,
-  sharingStateConflict,
   validation,
   rateLimited,
   server,

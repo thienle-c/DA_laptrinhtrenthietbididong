@@ -383,36 +383,17 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
             final showTopProgress =
                 _controller.isLoading || (groupCtrl?.isLoading ?? false);
 
-            final screenHeight = MediaQuery.sizeOf(context).height;
-            final topMaxHeight = (screenHeight * 0.28).clamp(110.0, 240.0);
-            final bottomMaxHeight = (screenHeight * 0.36).clamp(140.0, 320.0);
-
             return Column(
               children: [
                 if (showTopProgress) const LinearProgressIndicator(),
-                if (groupCtrl != null ||
-                    _controller.hasTileError ||
-                    _controller.hasLocationError)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: topMaxHeight),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (groupCtrl != null)
-                            GroupMapStatusBar(
-                              controller: groupCtrl,
-                              onManualRefresh: () =>
-                                  unawaited(groupCtrl.refresh()),
-                            ),
-                          if (_controller.hasTileError)
-                            _buildTileErrorBanner(context),
-                          if (_controller.hasLocationError)
-                            _buildLocationErrorBanner(context),
-                        ],
-                      ),
-                    ),
+                if (groupCtrl != null)
+                  GroupMapStatusBar(
+                    controller: groupCtrl,
+                    onManualRefresh: () => unawaited(groupCtrl.refresh()),
                   ),
+                if (_controller.hasTileError) _buildTileErrorBanner(context),
+                if (_controller.hasLocationError)
+                  _buildLocationErrorBanner(context),
                 Expanded(
                   child: Stack(
                     children: [
@@ -575,22 +556,12 @@ class _PersonalMapScreenState extends State<PersonalMapScreen>
                     ],
                   ),
                 ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: bottomMaxHeight),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_sharingController case final sharing?)
-                          LocationSharingPanel(
-                            controller: sharing,
-                            groupName: widget.groupName,
-                          ),
-                        _buildBottomStatusCard(context, location),
-                      ],
-                    ),
+                if (_sharingController case final sharing?)
+                  LocationSharingPanel(
+                    controller: sharing,
+                    groupName: widget.groupName,
                   ),
-                ),
+                _buildBottomStatusCard(context, location),
               ],
             );
           },

@@ -234,7 +234,6 @@ CREATE TABLE location_shares (
   user_id BIGINT UNSIGNED NOT NULL,
   is_enabled TINYINT(1) NOT NULL DEFAULT 0,
   consent_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  state_revision BIGINT UNSIGNED NOT NULL DEFAULT 0,
   consent_updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (group_id, user_id),
   KEY idx_location_shares_group_enabled (group_id, is_enabled, user_id),

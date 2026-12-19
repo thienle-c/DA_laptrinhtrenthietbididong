@@ -176,11 +176,11 @@ try {
         'longitude'=>108.4583,'accuracy_m'=>8,'measured_at_utc'=>nowAdd('-2 days'),
         'distance_m'=>0,'checked_at_utc'=>nowAdd('-2 days')
     ]);
-    insertRow($pdo, 'location_shares', ['group_id'=>$group1,'user_id'=>$leader,'is_enabled'=>1,'consent_version'=>1]);
+    insertRow($pdo, 'location_shares', ['group_id'=>$group1,'user_id'=>$leader,'is_enabled'=>1]);
     insertRow($pdo, 'location_shares', ['group_id'=>$group1,'user_id'=>$member,'is_enabled'=>0]);
     insertRow($pdo, 'location_shares', ['group_id'=>$group2,'user_id'=>$outsider,'is_enabled'=>0]);
     insertRow($pdo, 'group_locations', [
-        'group_id'=>$group1,'user_id'=>$leader,'consent_version'=>1,'latitude'=>11.9404,'longitude'=>108.4583,
+        'group_id'=>$group1,'user_id'=>$leader,'latitude'=>11.9404,'longitude'=>108.4583,
         'accuracy_m'=>12,'captured_at_utc'=>nowAdd('-1 minute')
     ]);
 

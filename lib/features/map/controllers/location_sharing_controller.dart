@@ -96,9 +96,6 @@ class LocationSharingController extends ChangeNotifier {
   static String _targetKey(int userId, int groupId) => '$userId:$groupId';
 
   int? get groupId => _groupId;
-  int? get currentUserId => _auth.currentSession?.userId;
-  int get contextGeneration => _generation;
-  bool get isPausedInBackground => _isPausedInBackground;
   LocationSharingPhase get phase => _phase;
   LocationSharingState? get serverState => _serverState;
   int get consentVersion => _serverState?.consentVersion ?? 0;
@@ -306,52 +303,10 @@ class LocationSharingController extends ChangeNotifier {
     }
 
     if (_isLoggingOut) return;
-
-    // FIX 08.1.2: Không gửi request bật nếu chưa có state_revision hợp lệ từ máy chủ.
-    if (_serverState == null || _serverState!.groupId != gid) {
-      try {
-        final preSync = await _api.getSharingState(groupId: gid);
-        if (!_isValidContext(
-          generation: gen,
-          userId: session.userId,
-          groupId: gid,
-        )) {
-          return;
-        }
-        if (preSync.groupId != gid) {
-          _statusDetail = 'Phản hồi máy chủ không khớp đoàn hiện tại.';
-          _setState(LocationSharingPhase.error);
-          return;
-        }
-        _serverState = preSync;
-      } on LocationApiException catch (e) {
-        if (!_isValidContext(
-          generation: gen,
-          userId: session.userId,
-          groupId: gid,
-        )) {
-          return;
-        }
-        _handleApiError(e, whileSharing: false);
-        return;
-      }
-    }
-
-    final expectedRev = _serverState?.stateRevision;
-    if (expectedRev == null || expectedRev < 0) {
-      _statusDetail = 'Chưa đồng bộ được phiên bản trạng thái chia sẻ.';
-      _setState(LocationSharingPhase.error);
-      return;
-    }
-
     final targetKey = _targetKey(session.userId, gid);
     _possiblyEnabledTargets.add(targetKey);
     try {
-      final state = await _api.setSharingEnabled(
-        groupId: gid,
-        isEnabled: true,
-        expectedStateRevision: expectedRev,
-      );
+      final state = await _api.setSharingEnabled(groupId: gid, isEnabled: true);
       if (!state.isEnabled) {
         _possiblyEnabledTargets.remove(targetKey);
       }
@@ -435,28 +390,8 @@ class LocationSharingController extends ChangeNotifier {
       )) {
         return;
       }
-      if (e.kind == LocationApiErrorKind.sharingStateConflict) {
-        // FIX 08.1.2: Khi gặp 409 SHARING_STATE_CONFLICT, không tự lấy revision mới để bật lại;
-        // đồng bộ trạng thái thật và yêu cầu người dùng xác nhận lại nếu muốn bật.
-        await _syncFromServer(
-          userId: session.userId,
-          groupId: gid,
-          generation: gen,
-        );
-        if (_isValidContext(
-              generation: gen,
-              userId: session.userId,
-              groupId: gid,
-            ) &&
-            !isServerSharingEnabled) {
-          _statusDetail = 'Trạng thái chia sẻ đã thay đổi trên máy chủ. Vui lòng xác nhận lại nếu muốn bật.';
-          if (!_disposed) {
-            notifyListeners();
-          }
-        }
-        return;
-      }
       if (e.kind == LocationApiErrorKind.timeout) {
+        // Nếu request bật bị timeout nhưng máy chủ có thể đã thực thi, đồng bộ lại trạng thái thật.
         await _syncFromServer(
           userId: session.userId,
           groupId: gid,
@@ -1226,7 +1161,6 @@ class LocationSharingController extends ChangeNotifier {
         _statusDetail = error.message;
         _setState(LocationSharingPhase.disabled);
       case LocationApiErrorKind.consentVersionMismatch:
-      case LocationApiErrorKind.sharingStateConflict:
       case LocationApiErrorKind.validation:
       case LocationApiErrorKind.rateLimited:
       case LocationApiErrorKind.server:

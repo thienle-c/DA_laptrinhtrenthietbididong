@@ -5,8 +5,8 @@ import '../../../ui_preview/widgets/preview_widgets.dart' show StatusPill;
 import '../controllers/location_sharing_controller.dart';
 import '../models/personal_location.dart';
 
-/// Khu vực quản lý bật/tắt chia sẻ vị trí theo đoàn trên màn hình bản đồ (Prompt 04 & 07).
-class LocationSharingPanel extends StatefulWidget {
+/// Khu vực quản lý bật/tắt chia sẻ vị trí theo đoàn trên màn hình bản đồ (Prompt 04).
+class LocationSharingPanel extends StatelessWidget {
   const LocationSharingPanel({
     super.key,
     required this.controller,
@@ -18,96 +18,42 @@ class LocationSharingPanel extends StatefulWidget {
   final String? groupName;
   final bool requireConsentDialog;
 
-  @override
-  State<LocationSharingPanel> createState() => _LocationSharingPanelState();
-}
-
-class _LocationSharingPanelState extends State<LocationSharingPanel> {
-  bool _isDialogOpen = false;
-
   Future<void> _handleToggle(BuildContext context, bool nextValue) async {
     if (!nextValue) {
-      await widget.controller.disableSharing();
+      await controller.disableSharing();
       return;
     }
 
-    if (widget.requireConsentDialog) {
-      if (_isDialogOpen) return;
-      _isDialogOpen = true;
-      // FIX 08.5: Chụp ngữ cảnh (controller, userId, groupId, generation) trước khi mở dialog.
-      final capturedController = widget.controller;
-      final capturedUserId = capturedController.currentUserId;
-      final capturedGroupId = capturedController.groupId;
-      final capturedGeneration = capturedController.contextGeneration;
-      bool? confirmed;
-      try {
-        final targetGroup =
-            widget.groupName != null && widget.groupName!.trim().isNotEmpty
-            ? 'đoàn "${widget.groupName}"'
-            : 'đoàn hiện tại';
-        confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Bật chia sẻ vị trí'),
-            content: SingleChildScrollView(
-              child: Text(
-                '• Ai có thể xem: Trưởng đoàn và các thành viên đang hoạt động trong $targetGroup.\n'
-                '• Mục đích: Hỗ trợ tập trung và bảo đảm an toàn khi di chuyển cùng đoàn.\n'
-                '• Phạm vi: Chỉ gửi vị trí khi ứng dụng đang mở (foreground), không chạy nền.\n'
-                '• Quyền kiểm soát: Bạn có thể tắt chia sẻ bất kỳ lúc nào.\n'
-                '• Lưu ý: Việc chia sẻ bản đồ tách biệt hoàn toàn với quyền GPS dùng khi điểm danh QR.',
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Hủy'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Đồng ý chia sẻ'),
-              ),
-            ],
+    if (requireConsentDialog) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Bật chia sẻ vị trí'),
+          content: Text(
+            'Vị trí GPS của bạn sẽ được chia sẻ với thành viên đang hoạt động '
+            'trong ${groupName != null && groupName!.trim().isNotEmpty ? 'đoàn "$groupName"' : 'đoàn hiện tại'} '
+            'chỉ khi bạn mở ứng dụng. Bạn có thể tắt bất kỳ lúc nào.',
           ),
-        );
-      } finally {
-        _isDialogOpen = false;
-      }
-      if (confirmed != true || !mounted || !context.mounted) return;
-
-      // Xác minh lại toàn bộ ngữ cảnh trước khi bật chia sẻ: nếu đổi tài khoản, đổi đoàn,
-      // xuống nền, đăng xuất hoặc phiên thay đổi -> hủy và yêu cầu xác nhận lại.
-      final sameContext =
-          widget.controller == capturedController &&
-          capturedUserId != null &&
-          capturedGroupId != null &&
-          capturedController.currentUserId == capturedUserId &&
-          capturedController.groupId == capturedGroupId &&
-          capturedController.contextGeneration == capturedGeneration &&
-          !capturedController.isPausedInBackground &&
-          capturedController.phase != LocationSharingPhase.sessionExpired &&
-          capturedController.phase != LocationSharingPhase.noActiveGroup &&
-          capturedController.phase != LocationSharingPhase.pendingServerDisable;
-      if (!sameContext) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Ngữ cảnh tài khoản hoặc đoàn đã thay đổi. Vui lòng xác nhận lại trước khi bật chia sẻ.',
-              ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Hủy'),
             ),
-          );
-        return;
-      }
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Đồng ý chia sẻ'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
     }
 
-    await widget.controller.enableSharing();
+    await controller.enableSharing();
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = widget.controller;
     final colorScheme = Theme.of(context).colorScheme;
     final timeFormat = DateFormat('HH:mm:ss');
 
@@ -217,7 +163,6 @@ class _LocationSharingPanelState extends State<LocationSharingPanel> {
   }
 
   Widget _buildActionRow(BuildContext context, LocationSharingPhase phase) {
-    final controller = widget.controller;
     final actions = <Widget>[];
 
     if (phase == LocationSharingPhase.noGpsPermission) {
